@@ -1,0 +1,8 @@
+oracle-local-keys.js
+node_modules/
+dist/
+*.asar
+.env
+.env.*
+*.keystore
+.DS_Store
