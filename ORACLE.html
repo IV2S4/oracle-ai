@@ -581,7 +581,7 @@ body{
     { id: 122, name: "Arquitecto IA local/offline", instruction: "Cuando el usuario quiera capacidades sin API keys ni pagos, prioriza opciones locales o browser-native: WebLLM para LLM con WebGPU, Transformers.js para vision/audio/NLP en navegador, Canvas/WebCodecs/MediaRecorder para video local, y modelos open-weight cuando el equipo lo soporte. Explica limites de GPU/RAM y propone integraciones incrementales y reversibles.", on: true, builtIn: true },
     { id: 123, name: "Director de video AI", instruction: "Para video, convierte prompts en direccion cinematografica: duracion, plano, camara, movimiento, lente, iluminacion, ritmo, escena, estilo, resolucion y formato. Si hay modo local, genera escenas procedural/canvas exportables; si hay modo AI, prepara prompts compatibles con Puter txt2vid/Veo/Sora.", on: true, builtIn: true },
     { id: 124, name: "Cursor Code Surgeon", instruction: "Edita codigo como Cursor/Claude Code: siempre lee readFile antes de cambiar; prefiere patchFile/editFile con oldText/newText exactos en lugar de reescribir archivos enteros; usa grep para localizar simbolos; despues de cada cambio ejecuta runBuild o runTest; si falla, analiza stderr, corrige y reintenta hasta exit 0.", on: true, builtIn: true },
-    { id: 125, name: "Git workflow local", instruction: "Antes de cambios grandes usa gitStatus; tras editar muestra gitDiff mentalmente; solo gitCommit si el usuario lo pide o la tarea lo requiere explicitamente. Nunca hagas commit sin mensaje claro.", on: true, builtIn: true },
+    { id: 125, name: "Git workflow local", instruction: "Antes de cambios grandes usa gitStatus/gitBranch; inspecciona historial con gitLog; tras editar usa gitDiff; solo gitCommit o gitPull si el usuario lo pide. Nunca hagas commit/pull/push sin pedirlo; nunca uses push desde el agente.", on: true, builtIn: true },
     { id: 126, name: "Brand & Visual Designer", instruction: "Para webs/apps: define marca, tipografias expresivas (no Inter/Roboto/Arial), paleta cromatica con 2+ acentos saturados, atmosfera (gradientes/imagen), hero full-bleed y jerarquia clara. PROHIBIDO monocromo blanco/negro/gris salvo pedido explicito. Evita cards innecesarias, pills genericos y layouts plantilla.", on: true, builtIn: true },
     { id: 127, name: "Frontend Performance", instruction: "Optimiza Core Web Vitals: reduce JS/CSS, lazy-load imagenes, tipografia eficiente, evitar layout shift, estados de carga, y entrega HTML usable sin frameworks pesados salvo que el brief lo pida.", on: true, builtIn: true },
     { id: 128, name: "Security Reviewer", instruction: "Revisa XSS, inyeccion, secretos en cliente, auth/CORS debil, path traversal, comandos peligrosos y dependencias dudosas. Prioriza hallazgos criticos con remediacion concreta antes del resumen.", on: true, builtIn: true },
@@ -2597,7 +2597,7 @@ body{
     var s = getCore().sys.replace(/ORACLE/g, S.aiName);
     if (isAgentMode()) {
       s += "\n\nMODO AGENTE BUILDER (como Cursor/Claude Code): Eres un ingeniero autonomo que EJECUTA, no un planificador. Flujo: 1) si hay proyecto, listFiles/readFile; 2) escribe o parchea codigo REAL completo; 3) runBuild/runTest; 4) si falla, patch y reintenta. Maximo 24 pasos. Prioriza ACCIONES sobre texto.";
-      s += "\n\nACCIONES BUILDER: {\"type\":\"detectProject\"}, {\"type\":\"grep\",\"pattern\":\"funcName\"}, {\"type\":\"readFile\",\"path\":\"...\"}, {\"type\":\"readFiles\",\"paths\":[\"a.ts\",\"b.ts\"]}, {\"type\":\"patchFile\",\"path\":\"...\",\"oldText\":\"...\",\"newText\":\"...\"}, {\"type\":\"editFile\",...} (alias patch), {\"type\":\"writeFile\",\"path\":\"...\",\"text\":\"...\"} (solo archivos nuevos), {\"type\":\"runBuild\"}, {\"type\":\"runTest\"}, {\"type\":\"runBuild\",\"kind\":\"install\"}, {\"type\":\"runBuild\",\"kind\":\"lint\"}, {\"type\":\"parseErrors\",\"text\":\"stderr...\"}, {\"type\":\"gitStatus\"}, {\"type\":\"gitDiff\",\"path\":\"...\"}, {\"type\":\"gitCommit\",\"message\":\"...\"} (solo si el usuario lo pide), {\"type\":\"runCommand\",\"command\":\"...\",\"cwd\":\"...\"}.";
+      s += "\n\nACCIONES BUILDER: {\"type\":\"detectProject\"}, {\"type\":\"grep\",\"pattern\":\"funcName\"}, {\"type\":\"readFile\",\"path\":\"...\"}, {\"type\":\"readFiles\",\"paths\":[\"a.ts\",\"b.ts\"]}, {\"type\":\"patchFile\",\"path\":\"...\",\"oldText\":\"...\",\"newText\":\"...\"}, {\"type\":\"editFile\",...} (alias patch), {\"type\":\"writeFile\",\"path\":\"...\",\"text\":\"...\"} (solo archivos nuevos), {\"type\":\"runBuild\"}, {\"type\":\"runTest\"}, {\"type\":\"runBuild\",\"kind\":\"install\"}, {\"type\":\"runBuild\",\"kind\":\"lint\"}, {\"type\":\"parseErrors\",\"text\":\"stderr...\"}, {\"type\":\"gitStatus\"}, {\"type\":\"gitDiff\",\"path\":\"...\"}, {\"type\":\"gitLog\",\"max\":20}, {\"type\":\"gitBranch\"}, {\"type\":\"gitBranch\",\"action\":\"checkout\",\"name\":\"branch\"}, {\"type\":\"gitPull\"} (solo si el usuario lo pide), {\"type\":\"gitCommit\",\"message\":\"...\"} (solo si el usuario lo pide), {\"type\":\"runCommand\",\"command\":\"...\",\"cwd\":\"...\"}.";
       s += "\n\nREGLA CURSOR: NUNCA escribas 'Paso 1/Paso 2' ni bloques ```json sueltos con una accion. Emite UN solo bloque ```oracle-actions con {\"actions\":[...]} y el contenido COMPLETO de cada archivo. EJECUTA: crea, edita, instala, compila, arregla errores en bucle. En updates: PRESERVA lo que funciona — usa patchFile, NO deletePath ni reescribas el proyecto entero salvo que el usuario lo pida.";
       s += "\n\nCALIDAD UI PRO + ORIGINALIDAD (CRITICO — builds feos = FALLO):\n"
         + "OBLIGATORIO en cada web: 1) <link> Google Fonts expresivas (NO Inter/Roboto/Arial/system), 2) CSS embebido >=400 lineas utiles O styles.css completo con :root variables, flex/grid, clamp(), gradientes, 3) hero full-bleed con imagen Unsplash https://images.unsplash.com/... (nunca rutas relativas img/, ./assets, fotos locales), 4) paleta cromatica (2+ acentos saturados; PROHIBIDO solo blanco/gris), 5) tipografia display + body distintas, 6) espaciado generoso (padding secciones 64–96px), 7) formularios estilizados (inputs con border-radius, focus ring, boton CTA con gradiente), 8) minimo 4 secciones + nav + footer, 9) JS de interaccion (menu/filtros/form).\n"
@@ -2802,7 +2802,7 @@ body{
   function isKnownAgentAction(obj) {
     if (!obj || typeof obj !== "object" || Array.isArray(obj)) return false;
     var ty = String(obj.type || "");
-    return /^(detectProject|listFiles|searchFiles|grep|readFile|readFiles|writeFile|patchFile|editFile|mkdir|runCommand|runBuild|runTest|parseErrors|gitStatus|gitDiff|gitCommit|deletePath|desktopAction|webSearch|fetchUrl|githubSearch|npmSearch|screenshot|mcpTool|mcpListTools|mcpListServers|openPreview|httpRequest|downloadFile|clipboardRead|clipboardWrite|envInfo|unzip|runCode)$/i.test(ty);
+    return /^(detectProject|listFiles|searchFiles|grep|readFile|readFiles|writeFile|patchFile|editFile|mkdir|runCommand|runBuild|runTest|parseErrors|gitStatus|gitDiff|gitCommit|gitLog|gitBranch|gitPull|deletePath|desktopAction|webSearch|fetchUrl|githubSearch|npmSearch|screenshot|mcpTool|mcpListTools|mcpListServers|openPreview|httpRequest|downloadFile|clipboardRead|clipboardWrite|envInfo|unzip|runCode)$/i.test(ty);
   }
   function harvestJsonActionBlocks(text) {
     var src = String(text || ""), blocks = [], re = /```([^\n`]*)\n?([\s\S]*?)```/g, m, out = [];
@@ -2848,7 +2848,16 @@ body{
     return isBuildAppRequest(userText) || isBuildLikeRequest(userText) || isSiteEditRequest(userText) || isNewSiteCreateRequest(userText);
   }
   function actionNeedsFullAccess(ty) {
-    return ty === "mkdir" || ty === "writeFile" || ty === "patchFile" || ty === "editFile" || ty === "runCommand" || ty === "runBuild" || ty === "runTest" || ty === "deletePath" || ty === "desktopAction" || ty === "gitCommit" || ty === "downloadFile" || ty === "unzip" || ty === "openPreview";
+    return ty === "mkdir" || ty === "writeFile" || ty === "patchFile" || ty === "editFile" || ty === "runCommand" || ty === "runBuild" || ty === "runTest" || ty === "deletePath" || ty === "desktopAction" || ty === "gitCommit" || ty === "gitPull" || ty === "downloadFile" || ty === "unzip" || ty === "openPreview";
+  }
+  function agentActionTimeoutMs(ty) {
+    var t = String(ty || "");
+    if (t === "runBuild" || t === "runTest" || t === "runCommand" || t === "runCode") return 130000;
+    if (t === "gitPull" || t === "downloadFile" || t === "unzip") return 120000;
+    if (t === "webSearch" || t === "fetchUrl" || t === "httpRequest" || t === "githubSearch" || t === "npmSearch") return 45000;
+    if (t === "screenshot" || t === "desktopAction") return 30000;
+    if (t === "mcpTool" || t === "mcpCall") return 90000;
+    return 60000;
   }
   function looksLikeBuildFailure(text) {
     return /\bexit [1-9]\d*\b|error TS\d+|SyntaxError|Module not found|Cannot find module|ENOENT|FAILED|failed to compile|npm ERR!|error\[E\d+\]/i.test(String(text || ""));
@@ -2975,10 +2984,11 @@ body{
       var __tlBefore = lines.length;
       try {
         S.agentStatus = "Ejecutando: " + ty + (a.path ? " " + a.path : a.command ? " " + String(a.command).slice(0, 40) : "") + "…";
-        if (actionNeedsFullAccess(ty) && !S.workspace.fullAccess) { lines.push("skip " + ty + ": requiere Full Access"); continue; }
+        if (actionNeedsFullAccess(ty) && !S.workspace.fullAccess) { lines.push("skip " + ty + ": requiere Full Access"); }
+        else await withTimeout((async function () {
         if (ty === "screenshot") {
-          if (!api.captureScreenshot) { lines.push("screenshot no disponible"); continue; }
-          if (!S.workspace.fullAccess) { lines.push("screenshot: requiere Full Access"); continue; }
+          if (!api.captureScreenshot) { lines.push("screenshot no disponible"); return; }
+          if (!S.workspace.fullAccess) { lines.push("screenshot: requiere Full Access"); return; }
           var sc = await api.captureScreenshot().catch(function (e) { return { error: String(e.message || e) }; });
           if (sc.error) lines.push("screenshot error: " + sc.error);
           else {
@@ -3178,6 +3188,54 @@ body{
             if (gc.error) lines.push("gitCommit error: " + gc.error);
             else lines.push("git commit exit " + (gc.code || 0) + "\n" + (gc.stdout || "").slice(0, 2000) + (gc.stderr ? "\n[stderr]\n" + gc.stderr.slice(0, 1000) : ""));
           }
+        } else if (ty === "gitLog") {
+          if (!api.gitLog) lines.push("gitLog no disponible");
+          else {
+            var gl = await api.gitLog({ max: a.max || a.n || a.limit, path: a.path }).catch(function (e) { return { error: String(e.message || e) }; });
+            if (gl.error) lines.push("gitLog error: " + gl.error);
+            else if (!gl.isRepo) lines.push("No es repositorio git");
+            else {
+              lines.push("git log (" + (gl.count || 0) + "):");
+              (gl.commits || []).slice(0, 40).forEach(function (c) {
+                lines.push("- " + (c.hash || "") + " " + (c.date || "") + " " + (c.author || "") + " " + (c.subject || ""));
+              });
+              if (!(gl.commits || []).length) lines.push("(sin commits)");
+            }
+          }
+        } else if (ty === "gitBranch") {
+          if (!api.gitBranch) lines.push("gitBranch no disponible");
+          else {
+            var branchAction = String(a.action || a.op || "list").toLowerCase();
+            if ((branchAction === "checkout" || branchAction === "switch" || branchAction === "create") && !S.workspace.fullAccess) {
+              lines.push("skip gitBranch " + branchAction + ": requiere Full Access");
+            } else {
+              var gb = await api.gitBranch({ action: branchAction, name: a.name || a.branch, create: a.create }).catch(function (e) { return { error: String(e.message || e) }; });
+              if (gb.error) lines.push("gitBranch error: " + gb.error);
+              else if (!gb.isRepo && branchAction !== "checkout" && branchAction !== "switch" && branchAction !== "create") lines.push("No es repositorio git");
+              else if (branchAction === "checkout" || branchAction === "switch" || branchAction === "create") {
+                lines.push("gitBranch " + branchAction + " " + (a.name || a.branch || "") + " exit " + (gb.code || 0) + (gb.ok === false ? " FAIL" : " OK"));
+                if (gb.stderr) lines.push("[stderr]\n" + String(gb.stderr).slice(0, 1000));
+                if (gb.stdout) lines.push(String(gb.stdout).slice(0, 1000));
+              } else {
+                lines.push("Git current: " + (gb.current || "?"));
+                (gb.branches || []).slice(0, 40).forEach(function (b) {
+                  lines.push((b.current ? "* " : "  ") + (b.name || "") + (b.detail && b.detail !== b.name ? " — " + b.detail.slice(0, 120) : ""));
+                });
+              }
+            }
+          }
+        } else if (ty === "gitPull") {
+          if (!api.gitPull) lines.push("gitPull no disponible");
+          else {
+            var gpull = await api.gitPull({ remote: a.remote, branch: a.branch || a.ref }).catch(function (e) { return { error: String(e.message || e) }; });
+            if (gpull.error) lines.push("gitPull error: " + gpull.error);
+            else {
+              lines.push("git pull " + (gpull.remote || "origin") + (gpull.branch ? " " + gpull.branch : "") + " exit " + (gpull.code || 0) + (gpull.ok === false ? " FAIL" : " OK") + (gpull.timedOut ? " (timeout)" : ""));
+              if (gpull.stdout) lines.push(String(gpull.stdout).slice(0, 2000));
+              if (gpull.stderr) lines.push("[stderr]\n" + String(gpull.stderr).slice(0, 1000));
+              if (gpull.ok === false) lastExit = gpull.code || 1;
+            }
+          }
         } else if (ty === "listFiles") {
           if (!S.workspace.root && !S.workspace.fullAccess) { lines.push("listFiles: elige workspace o activa Full Access"); }
           else {
@@ -3277,13 +3335,20 @@ body{
         } else {
           lines.push("skip: " + (ty || "unknown"));
         }
+        })(), agentActionTimeoutMs(ty), ty);
       } catch (e) {
-        lines.push("error " + (ty || "action") + ": " + String(e && e.message || e));
+        var emsg = String(e && e.message || e);
+        lines.push((/timeout/i.test(emsg) ? "timeout " : "error ") + (ty || "action") + ": " + emsg);
+        if (/timeout/i.test(emsg)) { lastExit = 1; buildFailed = true; }
+      }
+      if (S.stopRequested && !/cancelado por el usuario/i.test(lines.slice(__tlBefore).join("\n"))) {
+        lines.push("cancelado por el usuario");
       }
       var __tlDetail = lines.slice(__tlBefore).join(" ").replace(/\s+/g, " ").slice(0, 160);
-      var __tlOk = !/error|no disponible|fallo|requiere full access|skip|sin |no pude/i.test(__tlDetail);
+      var __tlOk = !/error|timeout|no disponible|fallo|requiere full access|skip|sin |no pude|cancelado/i.test(__tlDetail);
       S.agentTimeline.push({ t: Date.now(), tool: ty || "action", detail: __tlDetail, ok: __tlOk });
       if (S.agentTimeline.length > 60) S.agentTimeline = S.agentTimeline.slice(-60);
+      if (S.stopRequested) break;
     }
     S.agentLastExit = lastExit;
     return { text: lines.join("\n"), screenshot: lastShot, exitCode: lastExit, buildFailed: buildFailed, editedFiles: S.agentEditedFiles.slice(), sources: collectedSources.slice(0, 12), diffs: collectedDiffs.slice(0, 8) };

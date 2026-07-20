@@ -15,7 +15,7 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Electron shell + static UI server (`ORACLE.html`) | Working |
 | Workspace FS tools (list/search/read/write/patch/grep/exec) | Working |
 | Project detect / build / test / parseErrors | Working |
-| Git status / diff / commit | Working (no push/pull/log yet) |
+| Git status / diff / commit / log / branch / pull | Working (no push; pull is ff-only + Full Access) |
 | Web search / fetch / media download | Working |
 | GitHub / npm search helpers | Working |
 | Gmail + Calendar (OAuth) | Working (needs Google client id) |
@@ -26,18 +26,19 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Desktop screenshot | Cross-platform via Electron `desktopCapturer` (Windows PowerShell fallback) |
 | Desktop mouse/keyboard | Windows-only (clear error elsewhere) |
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
+| Agent tool timeouts | Per-action UI timeouts + clearer timeout errors |
+| Smoke tests | `npm run check` = HTML syntax + preload/agent API assert |
 
-## Done this run (v2.9.14)
-- Cross-platform screenshots via Electron `desktopCapturer` (PowerShell fallback on Windows).
-- Non-Windows desktop UI actions return an explicit `DESKTOP_UI_UNSUPPORTED` error instead of a silent PowerShell failure.
-- Agent UI reports `desktopAction` failures correctly (`ok: false`).
-- `runCode` python picks `python3` on non-Windows (with `python` fallback).
-- Added `README.md`, `npm start` / `npm run check`, and Electron as a devDependency.
-- Documented feature map for future automation runs.
+## Done this run (v2.9.15)
+- Agent git helpers: `gitLog`, `gitBranch` (list/checkout/create), `gitPull` (`--ff-only`, Full Access).
+- Wired new git actions into preload, agent prompts, skill "Git workflow local", and `executeOracleActions`.
+- Per-action timeouts in the agent loop (`agentActionTimeoutMs` + `withTimeout`) so long tools surface clear timeout errors; stop breaks between actions more reliably.
+- `gitExec` reports `timedOut` and clearer exit codes.
+- Smoke test `scripts/check-preload-api.js`; `npm run check` now runs HTML syntax + API surface asserts.
 
 ## Next priorities
-1. Harden agent tool reliability (timeouts, clearer errors, cancel/abort mid-run).
-2. Add git log / branch / pull helpers for the agent (still no push without user ask).
-3. Improve settings UX for local keys + provider status (Ollama/LM Studio readiness).
-4. Linux Wayland screenshot edge cases / optional permission guidance.
-5. Lightweight smoke tests beyond `npm run check` (preload API surface assert).
+1. Hard-cancel in-flight IPC/exec (main-process abort of child processes), not only between actions.
+2. Improve settings UX for local keys + provider status (Ollama/LM Studio readiness).
+3. Linux Wayland screenshot edge cases / optional permission guidance.
+4. Optional staged-only git commit / richer branch UI in the workspace panel.
+5. Provider failover polish when active model is offline.

@@ -716,22 +716,38 @@ ipcMain.handle("workspace:build", async (_evt, opts = {}) => {
   return result;
 });
 
-function gitExec(cwd, args) {
+function gitExec(cwd, args, timeoutMs) {
   return new Promise((resolve) => {
-    exec("git " + args, { cwd, windowsHide: true, timeout: 60000, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
+    exec("git " + args, { cwd, windowsHide: true, timeout: timeoutMs || 60000, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
+      const timedOut = !!(error && (error.killed || error.signal === "SIGTERM"));
+      let code = 0;
+      if (error) {
+        if (typeof error.code === "number") code = error.code;
+        else if (timedOut) code = 124;
+        else code = 1;
+      }
       resolve({
-        code: error && typeof error.code === "number" ? error.code : 0,
+        code,
         stdout: String(stdout || "").slice(0, 30000),
-        stderr: String(stderr || "").slice(0, 15000)
+        stderr: String(stderr || "").slice(0, 15000),
+        timedOut
       });
     });
   });
+}
+
+function isSafeGitRef(name) {
+  const s = String(name || "").trim();
+  if (!s || s.length > 200) return false;
+  if (s.startsWith("-") || s.includes("..") || s.includes("\\")) return false;
+  return /^[A-Za-z0-9._/@+-]+$/.test(s);
 }
 
 ipcMain.handle("git:status", async () => {
   if (!workspaceRoot) throw new Error("NO_WORKSPACE");
   const r = await gitExec(workspaceRoot, "status --porcelain -b");
   if (r.code !== 0 && /not a git repository/i.test(r.stderr)) return { ok: false, isRepo: false, error: "NOT_GIT_REPO" };
+  if (r.timedOut) return { ok: false, isRepo: true, error: "GIT_TIMEOUT", stderr: r.stderr };
   const branchLine = (r.stdout.split("\n").find((l) => l.startsWith("##")) || "").replace(/^##\s*/, "");
   const files = r.stdout.split("\n").filter((l) => l && !l.startsWith("##")).map((l) => ({
     status: l.slice(0, 2).trim(),
@@ -745,6 +761,7 @@ ipcMain.handle("git:diff", async (_evt, opts = {}) => {
   const staged = opts.staged ? " --staged" : "";
   const file = opts.path ? " -- " + JSON.stringify(String(opts.path)) : "";
   const r = await gitExec(workspaceRoot, "diff" + staged + file);
+  if (r.timedOut) return { code: 124, error: "GIT_TIMEOUT", diff: "", stderr: r.stderr };
   return { code: r.code, diff: (r.stdout || r.stderr || "").slice(0, 40000) };
 });
 
@@ -755,7 +772,91 @@ ipcMain.handle("git:commit", async (_evt, opts = {}) => {
   if (!message) throw new Error("NO_MESSAGE");
   if (opts.addAll !== false) await gitExec(workspaceRoot, "add -A");
   const r = await gitExec(workspaceRoot, "commit -m " + JSON.stringify(message));
-  return { code: r.code, stdout: r.stdout, stderr: r.stderr };
+  return { code: r.code, stdout: r.stdout, stderr: r.stderr, timedOut: !!r.timedOut };
+});
+
+ipcMain.handle("git:log", async (_evt, opts = {}) => {
+  if (!workspaceRoot) throw new Error("NO_WORKSPACE");
+  const max = Math.min(Math.max(Number(opts.max || opts.n || opts.limit) || 20, 1), 100);
+  const pathArg = opts.path ? " -- " + JSON.stringify(String(opts.path)) : "";
+  const r = await gitExec(
+    workspaceRoot,
+    "log -n " + max + " --pretty=format:%h%x09%an%x09%ad%x09%s --date=short" + pathArg
+  );
+  if (r.code !== 0 && /not a git repository/i.test(r.stderr)) return { ok: false, isRepo: false, error: "NOT_GIT_REPO" };
+  if (r.timedOut) return { ok: false, error: "GIT_TIMEOUT", commits: [], stderr: r.stderr };
+  const commits = r.stdout.split("\n").filter(Boolean).map((line) => {
+    const parts = line.split("\t");
+    return {
+      hash: parts[0] || "",
+      author: parts[1] || "",
+      date: parts[2] || "",
+      subject: parts.slice(3).join("\t") || ""
+    };
+  });
+  return { ok: true, isRepo: true, commits, count: commits.length, raw: r.stdout.slice(0, 20000) };
+});
+
+ipcMain.handle("git:branch", async (_evt, opts = {}) => {
+  if (!workspaceRoot) throw new Error("NO_WORKSPACE");
+  const action = String(opts.action || opts.op || "list").toLowerCase();
+  if (action === "list" || action === "current" || action === "show") {
+    const cur = await gitExec(workspaceRoot, "rev-parse --abbrev-ref HEAD");
+    if (cur.code !== 0 && /not a git repository/i.test(cur.stderr)) return { ok: false, isRepo: false, error: "NOT_GIT_REPO" };
+    const list = await gitExec(workspaceRoot, "branch -vv");
+    if (list.timedOut || cur.timedOut) return { ok: false, error: "GIT_TIMEOUT", stderr: list.stderr || cur.stderr };
+    const branches = list.stdout.split("\n").filter(Boolean).map((line) => {
+      const current = line.startsWith("*");
+      const rest = line.replace(/^\*?\s+/, "");
+      const name = rest.split(/\s+/)[0] || "";
+      return { name, current, detail: rest.slice(0, 240) };
+    }).filter((b) => b.name);
+    return {
+      ok: true,
+      isRepo: true,
+      current: String(cur.stdout || "").trim(),
+      branches,
+      raw: list.stdout.slice(0, 20000)
+    };
+  }
+  if (action === "checkout" || action === "switch" || action === "create") {
+    if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
+    const name = String(opts.name || opts.branch || "").trim();
+    if (!isSafeGitRef(name)) throw new Error("INVALID_BRANCH");
+    const create = action === "create" || opts.create === true;
+    const r = await gitExec(workspaceRoot, "checkout " + (create ? "-b " : "") + JSON.stringify(name));
+    return {
+      ok: r.code === 0,
+      code: r.code,
+      current: name,
+      created: create,
+      stdout: r.stdout,
+      stderr: r.stderr,
+      timedOut: !!r.timedOut
+    };
+  }
+  throw new Error("UNKNOWN_BRANCH_ACTION");
+});
+
+ipcMain.handle("git:pull", async (_evt, opts = {}) => {
+  if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
+  if (!workspaceRoot) throw new Error("NO_WORKSPACE");
+  const remote = String(opts.remote || "origin").trim() || "origin";
+  const branch = String(opts.branch || opts.ref || "").trim();
+  if (!isSafeGitRef(remote)) throw new Error("INVALID_REMOTE");
+  if (branch && !isSafeGitRef(branch)) throw new Error("INVALID_BRANCH");
+  let args = "pull --ff-only --no-edit " + JSON.stringify(remote);
+  if (branch) args += " " + JSON.stringify(branch);
+  const r = await gitExec(workspaceRoot, args, 120000);
+  return {
+    ok: r.code === 0,
+    code: r.code,
+    stdout: r.stdout,
+    stderr: r.stderr,
+    timedOut: !!r.timedOut,
+    remote,
+    branch: branch || null
+  };
 });
 
 ipcMain.handle("workspace:parseErrors", async (_evt, opts = {}) => {
