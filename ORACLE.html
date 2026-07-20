@@ -1308,7 +1308,13 @@ body{
       var tmp = "_oracle_run_" + Date.now() + ".py";
       var wr = await api.writeFile({ path: tmp, text: code }).catch(function (e) { return { error: String(e.message || e) }; });
       if (wr && wr.error) return { ok: false, text: "runCode write: " + wr.error };
-      var rr = await api.runCommand({ command: "python \"" + tmp + "\"", cwd: S.workspace.root }).catch(function (e) { return { error: String(e.message || e) }; });
+      var isWin = /Win/i.test(navigator.platform || "") || /Windows/i.test(navigator.userAgent || "");
+      var pyBin = isWin ? "python" : "python3";
+      var rr = await api.runCommand({ command: pyBin + " \"" + tmp + "\"", cwd: S.workspace.root }).catch(function (e) { return { error: String(e.message || e) }; });
+      if ((!rr || rr.error || (rr.code || 0) !== 0) && !isWin && api.runCommand) {
+        var rr2 = await api.runCommand({ command: "python \"" + tmp + "\"", cwd: S.workspace.root }).catch(function (e) { return null; });
+        if (rr2 && !rr2.error && (rr2.code || 0) === 0) rr = rr2;
+      }
       if (rr && rr.error) return { ok: false, text: "runCode python: " + rr.error };
       return { ok: (rr.code || 0) === 0, text: "runCode python exit " + (rr.code || 0) + "\n" + String(rr.stdout || "").slice(0, 8000) + (rr.stderr ? "\n[stderr]\n" + String(rr.stderr).slice(0, 2000) : "") };
     }
@@ -3047,7 +3053,15 @@ body{
           var rd = await api.deletePath(a.path); lines.push("deleted: " + rd.path);
         } else if (ty === "desktopAction") {
           if (!api.desktopAction) { lines.push("desktopAction no disponible"); }
-          else { var da = await api.desktopAction(a); lines.push("desktopAction OK: " + (a.action || "") + (da.path ? " " + da.path : da.url ? " " + da.url : "")); if (da.stderr) lines.push("[stderr]\n" + da.stderr.slice(0, 1200)); }
+          else {
+            var da = await api.desktopAction(a).catch(function (e) { return { ok: false, error: String(e.message || e) }; });
+            if (da && da.ok === false) {
+              lines.push("desktopAction error: " + (da.error || da.stderr || a.action || "failed"));
+            } else {
+              lines.push("desktopAction OK: " + (a.action || "") + (da.path ? " " + da.path : da.url ? " " + da.url : ""));
+            }
+            if (da && da.stderr) lines.push("[stderr]\n" + String(da.stderr).slice(0, 1200));
+          }
         } else if (ty === "webSearch") {
           if (!api.webSearch) { lines.push("webSearch no disponible en esta version"); }
           else { var rw = await api.webSearch(a.query || a.q || ""); if (rw.error) lines.push("webSearch error: " + rw.error); else { lines.push('webSearch "' + (a.query || a.q || "") + '":'); (rw.results || []).forEach(function (x, ix) { lines.push((ix + 1) + ". " + x.title + " -> " + x.url + (x.snippet ? "\n   " + x.snippet : "")); collectedSources.push({ title: x.title || x.url, url: x.url, snippet: x.snippet || "" }); }); if (!(rw.results || []).length) lines.push("(sin resultados)"); } }
