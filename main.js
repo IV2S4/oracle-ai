@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, clipboard } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, desktopCapturer, screen } = require("electron");
 const http = require("http");
 const crypto = require("crypto");
 const fs = require("fs");
@@ -782,11 +782,58 @@ function psQuote(s) {
 }
 
 function runPowerShell(script, timeout = 20000) {
+  if (process.platform !== "win32") {
+    return Promise.resolve({
+      code: 1,
+      stdout: "",
+      stderr: "POWERSHELL_UNAVAILABLE: desktop UI automation via PowerShell requires Windows"
+    });
+  }
   return new Promise((resolve) => {
     exec(`powershell -NoProfile -ExecutionPolicy Bypass -Command ${JSON.stringify(script)}`, { windowsHide: true, timeout, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
       resolve({ code: error && typeof error.code === "number" ? error.code : 0, stdout: String(stdout || "").slice(0, 12000), stderr: String(stderr || "").slice(0, 12000) });
     });
   });
+}
+
+async function captureScreenshotElectron() {
+  const primary = screen.getPrimaryDisplay();
+  const scale = primary.scaleFactor || 1;
+  const width = Math.max(1, Math.round((primary.size && primary.size.width ? primary.size.width : 1280) * scale));
+  const height = Math.max(1, Math.round((primary.size && primary.size.height ? primary.size.height : 720) * scale));
+  const sources = await desktopCapturer.getSources({
+    types: ["screen"],
+    thumbnailSize: { width, height }
+  });
+  if (!sources || !sources.length) throw new Error("NO_SCREEN_SOURCE");
+  const primaryId = String(primary.id);
+  const source = sources.find((s) => String(s.display_id || "") === primaryId)
+    || sources.find((s) => /screen|display|monitor|entire/i.test(String(s.name || "")))
+    || sources[0];
+  const png = source.thumbnail && source.thumbnail.toPNG ? source.thumbnail.toPNG() : null;
+  if (!png || !png.length) throw new Error("EMPTY_SCREEN_THUMBNAIL");
+  return { ok: true, base64: png.toString("base64"), mime: "image/png", via: "electron" };
+}
+
+async function captureScreenshotWindows() {
+  const tmp = path.join(os.tmpdir(), "oracle-shot-" + Date.now() + ".png");
+  const safe = tmp.replace(/'/g, "''");
+  const ps = [
+    "Add-Type -AssemblyName System.Windows.Forms,System.Drawing",
+    "$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds",
+    "$bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height",
+    "$g=[System.Drawing.Graphics]::FromImage($bmp)",
+    "$g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size)",
+    "$bmp.Save('" + safe + "',[System.Drawing.Imaging.ImageFormat]::Png)",
+    "$g.Dispose();$bmp.Dispose()",
+    "Write-Output OK"
+  ].join(";");
+  const r = await runPowerShell(ps, 30000);
+  if (r.code !== 0) throw new Error(r.stderr || "SCREENSHOT_FAILED");
+  const data = await fsp.readFile(tmp);
+  const b64 = data.toString("base64");
+  await fsp.unlink(tmp).catch(() => {});
+  return { ok: true, base64: b64, mime: "image/png", via: "powershell" };
 }
 
 ipcMain.handle("desktop:action", async (_evt, opts = {}) => {
@@ -802,6 +849,19 @@ ipcMain.handle("desktop:action", async (_evt, opts = {}) => {
     if (!/^https?:\/\//i.test(url)) throw new Error("BAD_URL");
     await shell.openExternal(url);
     return { ok: true, url };
+  }
+  if (type === "wait") {
+    const ms = Math.min(Math.max(Number(opts.ms) || 500, 0), 30000);
+    await new Promise((r) => setTimeout(r, ms));
+    return { ok: true, type, ms };
+  }
+  const uiActions = type === "moveMouse" || type === "click" || type === "typeText" || type === "hotkey";
+  if (uiActions && process.platform !== "win32") {
+    return {
+      ok: false,
+      type,
+      error: "DESKTOP_UI_UNSUPPORTED: mouse/keyboard automation is Windows-only. Use openPath, openUrl, wait, or screenshot on " + process.platform + "."
+    };
   }
   if (type === "moveMouse" || type === "click") {
     const x = Math.max(0, Math.round(Number(opts.x) || 0));
@@ -821,34 +881,23 @@ ipcMain.handle("desktop:action", async (_evt, opts = {}) => {
     const ps = "Add-Type -AssemblyName System.Windows.Forms;[System.Windows.Forms.SendKeys]::SendWait(" + psQuote(keys) + ")";
     return Object.assign({ ok: true, type, keys }, await runPowerShell(ps));
   }
-  if (type === "wait") {
-    const ms = Math.min(Math.max(Number(opts.ms) || 500, 0), 30000);
-    await new Promise((r) => setTimeout(r, ms));
-    return { ok: true, type, ms };
-  }
   throw new Error("UNKNOWN_DESKTOP_ACTION");
 });
 
 ipcMain.handle("desktop:screenshot", async () => {
   if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
-  const tmp = path.join(os.tmpdir(), "oracle-shot-" + Date.now() + ".png");
-  const safe = tmp.replace(/'/g, "''");
-  const ps = [
-    "Add-Type -AssemblyName System.Windows.Forms,System.Drawing",
-    "$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds",
-    "$bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height",
-    "$g=[System.Drawing.Graphics]::FromImage($bmp)",
-    "$g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size)",
-    "$bmp.Save('" + safe + "',[System.Drawing.Imaging.ImageFormat]::Png)",
-    "$g.Dispose();$bmp.Dispose()",
-    "Write-Output OK"
-  ].join(";");
-  const r = await runPowerShell(ps, 30000);
-  if (r.code !== 0) throw new Error(r.stderr || "SCREENSHOT_FAILED");
-  const data = await fsp.readFile(tmp);
-  const b64 = data.toString("base64");
-  await fsp.unlink(tmp).catch(() => {});
-  return { ok: true, base64: b64, mime: "image/png" };
+  try {
+    return await captureScreenshotElectron();
+  } catch (electronErr) {
+    if (process.platform === "win32") {
+      try {
+        return await captureScreenshotWindows();
+      } catch (winErr) {
+        throw new Error(String(winErr.message || winErr) + " | electron: " + String(electronErr.message || electronErr));
+      }
+    }
+    throw new Error("SCREENSHOT_FAILED: " + String(electronErr.message || electronErr));
+  }
 });
 
 ipcMain.handle("workspace:importPaths", async (_evt, paths = []) => {
