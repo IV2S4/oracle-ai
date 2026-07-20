@@ -25,6 +25,94 @@ let automationTimer = null;
 let storedAutomations = [];
 const ORACLE_PORT = 17830;
 const MCP_BRIDGE_PORT = 17831;
+const activeChildProcs = new Set();
+
+function summarizeExecError(error, stdout, stderr, limits = {}) {
+  const outLim = limits.stdout || 20000;
+  const errLim = limits.stderr || 20000;
+  const timedOut = !!(error && (error.killed || /ETIMEDOUT|timed out/i.test(String(error.message || ""))));
+  let code = 0;
+  if (error) {
+    if (typeof error.code === "number") code = error.code;
+    else if (timedOut) code = 124;
+    else code = 1;
+  }
+  let errText = String(stderr || "");
+  if (timedOut) {
+    const tip = "TIMEOUT: comando cancelado por tiempo limite";
+    errText = errText ? (tip + "\n" + errText) : tip;
+  } else if (error && error.message && !errText) {
+    errText = String(error.message);
+  }
+  return {
+    code,
+    stdout: String(stdout || "").slice(0, outLim),
+    stderr: errText.slice(0, errLim),
+    timedOut,
+    canceled: false,
+    signal: (error && error.signal) || null
+  };
+}
+
+function killChildTree(child) {
+  if (!child || !child.pid) return;
+  try {
+    if (process.platform === "win32") {
+      exec("taskkill /pid " + child.pid + " /T /F", { windowsHide: true }, () => {});
+    } else {
+      try { child.kill("SIGTERM"); } catch (_) {}
+      setTimeout(() => {
+        try { child.kill("SIGKILL"); } catch (_) {}
+      }, 1500);
+    }
+  } catch (_) {}
+}
+
+function trackedExec(command, options = {}) {
+  const opts = Object.assign({ windowsHide: true, maxBuffer: 1024 * 1024 }, options);
+  const outLim = opts.__stdoutLimit || 20000;
+  const errLim = opts.__stderrLimit || 20000;
+  delete opts.__stdoutLimit;
+  delete opts.__stderrLimit;
+  return new Promise((resolve) => {
+    const child = exec(command, opts, (error, stdout, stderr) => {
+      activeChildProcs.delete(child);
+      const result = summarizeExecError(error, stdout, stderr, { stdout: outLim, stderr: errLim });
+      if (child.__oracleCanceled) {
+        result.canceled = true;
+        result.timedOut = false;
+        if (!result.code) result.code = 130;
+        if (!/CANCELED:/i.test(result.stderr)) {
+          result.stderr = ("CANCELED: comando abortado por el usuario\n" + result.stderr).slice(0, errLim);
+        }
+      }
+      resolve(result);
+    });
+    activeChildProcs.add(child);
+    child.__oracleCancel = () => {
+      child.__oracleCanceled = true;
+      killChildTree(child);
+    };
+  });
+}
+
+function cancelAllTrackedExecs() {
+  let killed = 0;
+  for (const child of Array.from(activeChildProcs)) {
+    try {
+      if (typeof child.__oracleCancel === "function") child.__oracleCancel();
+      else killChildTree(child);
+      killed += 1;
+    } catch (_) {}
+  }
+  return { ok: true, killed };
+}
+
+function sanitizeGitRef(name) {
+  const s = String(name || "").trim();
+  if (!s || s.includes("..") || !/^[A-Za-z0-9._\-\/]+$/.test(s)) throw new Error("BAD_GIT_REF");
+  return s;
+}
 
 function getOracleWindows() {
   return BrowserWindow.getAllWindows().filter((w) => w && !w.isDestroyed());
@@ -497,15 +585,17 @@ ipcMain.handle("workspace:exec", async (_evt, opts = {}) => {
       stdout: "",
       stderr: "SKIP_LONG_LIVED: no se ejecutan servidores (dev/start/vite) en el agente — cuelgan la UI. Usa runBuild kind=build o abre vista previa del index.html.",
       command,
-      skipped: true
+      skipped: true,
+      timedOut: false,
+      canceled: false
     };
   }
-  return await new Promise((resolve) => {
-    exec(command, { cwd, windowsHide: true, timeout: 90000, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
-      resolve({ code: error && typeof error.code === "number" ? error.code : 0, stdout: String(stdout || "").slice(0, 20000), stderr: String(stderr || "").slice(0, 20000) });
-    });
-  });
+  const timeout = Math.min(Math.max(Number(opts.timeout) || 90000, 1000), 300000);
+  const result = await trackedExec(command, { cwd, timeout, __stdoutLimit: 20000, __stderrLimit: 20000 });
+  return Object.assign({ command }, result);
 });
+
+ipcMain.handle("workspace:cancelExec", async () => cancelAllTrackedExecs());
 
 async function profileAtDir(dir) {
   const out = { type: "unknown", install: null, build: null, test: null, start: null, lint: null, pm: "npm" };
@@ -701,30 +791,20 @@ ipcMain.handle("workspace:build", async (_evt, opts = {}) => {
       skipped: true
     };
   }
-  const result = await new Promise((resolve) => {
-    exec(cmd, { cwd, windowsHide: true, timeout: 120000, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
-      resolve({
-        code: error && typeof error.code === "number" ? error.code : 0,
-        stdout: String(stdout || "").slice(0, 25000),
-        stderr: String(stderr || "").slice(0, 25000),
-        command: cmd,
-        profile: local,
-        cwd: relPath(workspaceRoot, cwd)
-      });
-    });
-  });
-  return result;
+  const result = await trackedExec(cmd, { cwd, timeout: 120000, __stdoutLimit: 25000, __stderrLimit: 25000 });
+  return Object.assign({
+    command: cmd,
+    profile: local,
+    cwd: relPath(workspaceRoot, cwd)
+  }, result);
 });
 
-function gitExec(cwd, args) {
-  return new Promise((resolve) => {
-    exec("git " + args, { cwd, windowsHide: true, timeout: 60000, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
-      resolve({
-        code: error && typeof error.code === "number" ? error.code : 0,
-        stdout: String(stdout || "").slice(0, 30000),
-        stderr: String(stderr || "").slice(0, 15000)
-      });
-    });
+function gitExec(cwd, args, timeout = 60000) {
+  return trackedExec("git " + args, {
+    cwd,
+    timeout,
+    __stdoutLimit: 30000,
+    __stderrLimit: 15000
   });
 }
 
@@ -732,6 +812,8 @@ ipcMain.handle("git:status", async () => {
   if (!workspaceRoot) throw new Error("NO_WORKSPACE");
   const r = await gitExec(workspaceRoot, "status --porcelain -b");
   if (r.code !== 0 && /not a git repository/i.test(r.stderr)) return { ok: false, isRepo: false, error: "NOT_GIT_REPO" };
+  if (r.timedOut) return { ok: false, isRepo: true, error: "TIMEOUT", stderr: r.stderr };
+  if (r.canceled) return { ok: false, isRepo: true, error: "CANCELED", stderr: r.stderr };
   const branchLine = (r.stdout.split("\n").find((l) => l.startsWith("##")) || "").replace(/^##\s*/, "");
   const files = r.stdout.split("\n").filter((l) => l && !l.startsWith("##")).map((l) => ({
     status: l.slice(0, 2).trim(),
@@ -745,7 +827,13 @@ ipcMain.handle("git:diff", async (_evt, opts = {}) => {
   const staged = opts.staged ? " --staged" : "";
   const file = opts.path ? " -- " + JSON.stringify(String(opts.path)) : "";
   const r = await gitExec(workspaceRoot, "diff" + staged + file);
-  return { code: r.code, diff: (r.stdout || r.stderr || "").slice(0, 40000) };
+  return {
+    code: r.code,
+    diff: (r.stdout || r.stderr || "").slice(0, 40000),
+    timedOut: !!r.timedOut,
+    canceled: !!r.canceled,
+    stderr: r.stderr || ""
+  };
 });
 
 ipcMain.handle("git:commit", async (_evt, opts = {}) => {
@@ -755,7 +843,79 @@ ipcMain.handle("git:commit", async (_evt, opts = {}) => {
   if (!message) throw new Error("NO_MESSAGE");
   if (opts.addAll !== false) await gitExec(workspaceRoot, "add -A");
   const r = await gitExec(workspaceRoot, "commit -m " + JSON.stringify(message));
-  return { code: r.code, stdout: r.stdout, stderr: r.stderr };
+  return { code: r.code, stdout: r.stdout, stderr: r.stderr, timedOut: !!r.timedOut, canceled: !!r.canceled };
+});
+
+ipcMain.handle("git:log", async (_evt, opts = {}) => {
+  if (!workspaceRoot) throw new Error("NO_WORKSPACE");
+  const n = Math.min(Math.max(Number(opts.limit) || 20, 1), 100);
+  const pathArg = opts.path ? " -- " + JSON.stringify(String(opts.path)) : "";
+  const r = await gitExec(workspaceRoot, "log -n " + n + " --pretty=format:%H%x09%h%x09%an%x09%ae%x09%cI%x09%s" + pathArg);
+  if (r.code !== 0 && /not a git repository/i.test(r.stderr)) {
+    return { ok: false, isRepo: false, error: "NOT_GIT_REPO", commits: [] };
+  }
+  if (r.timedOut) return { ok: false, isRepo: true, error: "TIMEOUT", commits: [], stderr: r.stderr };
+  if (r.canceled) return { ok: false, isRepo: true, error: "CANCELED", commits: [], stderr: r.stderr };
+  if (r.code !== 0) return { ok: false, isRepo: true, error: r.stderr || "GIT_LOG_FAILED", commits: [], code: r.code };
+  const commits = String(r.stdout || "").split("\n").filter(Boolean).map((line) => {
+    const p = line.split("\t");
+    return {
+      hash: p[0] || "",
+      short: p[1] || "",
+      author: p[2] || "",
+      email: p[3] || "",
+      date: p[4] || "",
+      subject: p.slice(5).join("\t") || ""
+    };
+  });
+  return { ok: true, isRepo: true, commits, count: commits.length };
+});
+
+ipcMain.handle("git:branch", async () => {
+  if (!workspaceRoot) throw new Error("NO_WORKSPACE");
+  const cur = await gitExec(workspaceRoot, "branch --show-current");
+  if (cur.code !== 0 && /not a git repository/i.test(cur.stderr)) {
+    return { ok: false, isRepo: false, error: "NOT_GIT_REPO", branches: [] };
+  }
+  if (cur.timedOut || cur.canceled) {
+    return { ok: false, isRepo: true, error: cur.timedOut ? "TIMEOUT" : "CANCELED", branches: [], stderr: cur.stderr };
+  }
+  const list = await gitExec(workspaceRoot, "branch -a --no-color");
+  const branches = String(list.stdout || "").split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
+    const current = l.startsWith("*");
+    const raw = l.replace(/^\*\s+/, "");
+    return {
+      name: raw.replace(/^remotes\//, ""),
+      current,
+      remote: /remotes\//.test(raw)
+    };
+  });
+  return {
+    ok: true,
+    isRepo: true,
+    current: String(cur.stdout || "").trim(),
+    branches
+  };
+});
+
+ipcMain.handle("git:pull", async (_evt, opts = {}) => {
+  if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
+  if (!workspaceRoot) throw new Error("NO_WORKSPACE");
+  let args = "pull --ff-only --no-edit";
+  if (opts.remote || opts.branch) {
+    const remote = sanitizeGitRef(opts.remote || "origin");
+    args = "pull --ff-only --no-edit " + remote;
+    if (opts.branch) args += " " + sanitizeGitRef(opts.branch);
+  }
+  const r = await gitExec(workspaceRoot, args, 120000);
+  return {
+    ok: r.code === 0 && !r.timedOut && !r.canceled,
+    code: r.code,
+    stdout: r.stdout,
+    stderr: r.stderr,
+    timedOut: !!r.timedOut,
+    canceled: !!r.canceled
+  };
 });
 
 ipcMain.handle("workspace:parseErrors", async (_evt, opts = {}) => {
@@ -1590,7 +1750,11 @@ const ORACLE_BUILTIN_MCP_TOOLS = [
   { name: "build", description: "Ejecutar build/install/test del proyecto", server: "oracle-builtin" },
   { name: "git_status", description: "Estado git del workspace", server: "oracle-builtin" },
   { name: "git_diff", description: "Diff git del workspace", server: "oracle-builtin" },
+  { name: "git_log", description: "Historial git (log) del workspace", server: "oracle-builtin" },
+  { name: "git_branch", description: "Rama actual y lista de ramas", server: "oracle-builtin" },
+  { name: "git_pull", description: "git pull --ff-only (Full Access; sin push)", server: "oracle-builtin" },
   { name: "git_commit", description: "Commit git (Full Access)", server: "oracle-builtin" },
+  { name: "cancel_exec", description: "Cancelar comandos locales en curso", server: "oracle-builtin" },
   { name: "desktop_action", description: "Control de escritorio (Full Access)", server: "oracle-builtin" },
   { name: "open_preview", description: "Servir carpeta estatica y abrir navegador", server: "oracle-builtin" },
   { name: "http_request", description: "HTTP GET/POST generico con timeout", server: "oracle-builtin" },
@@ -1652,7 +1816,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.13",
+          version: "2.9.15",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -1758,11 +1922,12 @@ async function executeBuiltinMcpTool(tool, args) {
     if (isLongLivedCmd(command)) {
       return { code: 0, stdout: "", stderr: "SKIP_LONG_LIVED: usa open_preview o build", command, skipped: true };
     }
-    return await new Promise((resolve) => {
-      exec(command, { cwd, windowsHide: true, timeout: 90000, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
-        resolve({ code: error && typeof error.code === "number" ? error.code : 0, stdout: String(stdout || "").slice(0, 20000), stderr: String(stderr || "").slice(0, 20000) });
-      });
-    });
+    const timeout = Math.min(Math.max(Number(args.timeout) || 90000, 1000), 300000);
+    const result = await trackedExec(command, { cwd, timeout, __stdoutLimit: 20000, __stderrLimit: 20000 });
+    return Object.assign({ command }, result);
+  }
+  if (tool === "cancel_exec") {
+    return cancelAllTrackedExecs();
   }
   if (tool === "grep") {
     if (!workspaceRoot) throw new Error("NO_WORKSPACE");
@@ -1808,11 +1973,8 @@ async function executeBuiltinMcpTool(tool, args) {
     if (kind === "start" || kind === "dev" || isLongLivedCmd(cmd)) {
       return { code: 0, stdout: "", stderr: "SKIP_LONG_LIVED: usa open_preview", command: cmd, skipped: true };
     }
-    return await new Promise((resolve) => {
-      exec(cmd, { cwd, windowsHide: true, timeout: 120000, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
-        resolve({ code: error && typeof error.code === "number" ? error.code : 0, stdout: String(stdout || "").slice(0, 25000), stderr: String(stderr || "").slice(0, 25000), command: cmd, cwd: relPath(workspaceRoot, cwd) });
-      });
-    });
+    const result = await trackedExec(cmd, { cwd, timeout: 120000, __stdoutLimit: 25000, __stderrLimit: 25000 });
+    return Object.assign({ command: cmd, cwd: relPath(workspaceRoot, cwd) }, result);
   }
   if (tool === "git_status") {
     if (!workspaceRoot) throw new Error("NO_WORKSPACE");
@@ -1820,13 +1982,49 @@ async function executeBuiltinMcpTool(tool, args) {
     if (r.code !== 0 && /not a git repository/i.test(r.stderr)) return { isRepo: false };
     const branchLine = (r.stdout.split("\n").find((l) => l.startsWith("##")) || "").replace(/^##\s*/, "");
     const files = r.stdout.split("\n").filter((l) => l && !l.startsWith("##")).map((l) => ({ status: l.slice(0, 2).trim(), path: l.slice(3).trim() }));
-    return { isRepo: true, branch: branchLine, files };
+    return { isRepo: true, branch: branchLine, files, timedOut: !!r.timedOut, canceled: !!r.canceled };
   }
   if (tool === "git_diff") {
     if (!workspaceRoot) throw new Error("NO_WORKSPACE");
     const p = String(args.path || "").trim();
     const r = await gitExec(workspaceRoot, p ? ("diff -- " + JSON.stringify(p)) : "diff");
-    return { diff: String(r.stdout || "").slice(0, 30000), code: r.code || 0, stderr: r.stderr || "" };
+    return { diff: String(r.stdout || "").slice(0, 30000), code: r.code || 0, stderr: r.stderr || "", timedOut: !!r.timedOut, canceled: !!r.canceled };
+  }
+  if (tool === "git_log") {
+    if (!workspaceRoot) throw new Error("NO_WORKSPACE");
+    const n = Math.min(Math.max(Number(args.limit) || 20, 1), 100);
+    const pathArg = args.path ? " -- " + JSON.stringify(String(args.path)) : "";
+    const r = await gitExec(workspaceRoot, "log -n " + n + " --pretty=format:%H%x09%h%x09%an%x09%ae%x09%cI%x09%s" + pathArg);
+    if (r.code !== 0 && /not a git repository/i.test(r.stderr)) return { isRepo: false, commits: [] };
+    const commits = String(r.stdout || "").split("\n").filter(Boolean).map((line) => {
+      const p = line.split("\t");
+      return { hash: p[0] || "", short: p[1] || "", author: p[2] || "", email: p[3] || "", date: p[4] || "", subject: p.slice(5).join("\t") || "" };
+    });
+    return { isRepo: true, commits, count: commits.length, timedOut: !!r.timedOut, canceled: !!r.canceled };
+  }
+  if (tool === "git_branch") {
+    if (!workspaceRoot) throw new Error("NO_WORKSPACE");
+    const cur = await gitExec(workspaceRoot, "branch --show-current");
+    if (cur.code !== 0 && /not a git repository/i.test(cur.stderr)) return { isRepo: false, branches: [] };
+    const list = await gitExec(workspaceRoot, "branch -a --no-color");
+    const branches = String(list.stdout || "").split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
+      const current = l.startsWith("*");
+      const raw = l.replace(/^\*\s+/, "");
+      return { name: raw.replace(/^remotes\//, ""), current, remote: /remotes\//.test(raw) };
+    });
+    return { isRepo: true, current: String(cur.stdout || "").trim(), branches };
+  }
+  if (tool === "git_pull") {
+    if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
+    if (!workspaceRoot) throw new Error("NO_WORKSPACE");
+    let gargs = "pull --ff-only --no-edit";
+    if (args.remote || args.branch) {
+      const remote = sanitizeGitRef(args.remote || "origin");
+      gargs = "pull --ff-only --no-edit " + remote;
+      if (args.branch) gargs += " " + sanitizeGitRef(args.branch);
+    }
+    const r = await gitExec(workspaceRoot, gargs, 120000);
+    return { ok: r.code === 0 && !r.timedOut && !r.canceled, code: r.code, stdout: r.stdout, stderr: r.stderr, timedOut: !!r.timedOut, canceled: !!r.canceled };
   }
   if (tool === "git_commit") {
     if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
@@ -1834,7 +2032,7 @@ async function executeBuiltinMcpTool(tool, args) {
     const msg = String(args.message || args.msg || "oracle commit").replace(/"/g, "'");
     await gitExec(workspaceRoot, "add -A");
     const r = await gitExec(workspaceRoot, "commit -m \"" + msg + "\"");
-    return { code: r.code || 0, stdout: r.stdout || "", stderr: r.stderr || "" };
+    return { code: r.code || 0, stdout: r.stdout || "", stderr: r.stderr || "", timedOut: !!r.timedOut, canceled: !!r.canceled };
   }
   if (tool === "desktop_action") {
     if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");

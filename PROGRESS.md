@@ -15,7 +15,9 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Electron shell + static UI server (`ORACLE.html`) | Working |
 | Workspace FS tools (list/search/read/write/patch/grep/exec) | Working |
 | Project detect / build / test / parseErrors | Working |
-| Git status / diff / commit | Working (no push/pull/log yet) |
+| Git status / diff / commit / log / branch / pull | Working (pull is ff-only; no push) |
+| Agent cancel mid-run (`cancelExec` + Stop button) | Working |
+| Exec timeouts report `timedOut` / exit 124 (not fake success) | Working |
 | Web search / fetch / media download | Working |
 | GitHub / npm search helpers | Working |
 | Gmail + Calendar (OAuth) | Working (needs Google client id) |
@@ -26,18 +28,19 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Desktop screenshot | Cross-platform via Electron `desktopCapturer` (Windows PowerShell fallback) |
 | Desktop mouse/keyboard | Windows-only (clear error elsewhere) |
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
+| Smoke tests | `npm run check` (HTML JS syntax + preload API surface) |
 
-## Done this run (v2.9.14)
-- Cross-platform screenshots via Electron `desktopCapturer` (PowerShell fallback on Windows).
-- Non-Windows desktop UI actions return an explicit `DESKTOP_UI_UNSUPPORTED` error instead of a silent PowerShell failure.
-- Agent UI reports `desktopAction` failures correctly (`ok: false`).
-- `runCode` python picks `python3` on non-Windows (with `python` fallback).
-- Added `README.md`, `npm start` / `npm run check`, and Electron as a devDependency.
-- Documented feature map for future automation runs.
+## Done this run (v2.9.15)
+- Tracked child processes for workspace exec/build/git with `cancelExec` IPC; Stop button aborts in-flight commands.
+- Exec timeouts no longer report exit code `0`; return `timedOut: true` and code `124`, with clear stderr.
+- Agent actions: `gitLog`, `gitBranch`, `gitPull` (ff-only, Full Access, no push) wired in UI + MCP builtins + MCP stdio server.
+- Optional `timeout` on `runCommand`; agent reports TIMEOUT/CANCELED distinctly.
+- Added `scripts/check-preload-api.js`; `npm run check` runs HTML + API smoke tests.
+- Bumped app/bridge version to 2.9.15.
 
 ## Next priorities
-1. Harden agent tool reliability (timeouts, clearer errors, cancel/abort mid-run).
-2. Add git log / branch / pull helpers for the agent (still no push without user ask).
-3. Improve settings UX for local keys + provider status (Ollama/LM Studio readiness).
-4. Linux Wayland screenshot edge cases / optional permission guidance.
-5. Lightweight smoke tests beyond `npm run check` (preload API surface assert).
+1. Improve settings UX for local keys + provider status (Ollama/LM Studio readiness).
+2. Linux Wayland screenshot edge cases / optional permission guidance.
+3. Provider chat cancel/abort (stream abort) to match tool cancel.
+4. Harden gitPull conflict messaging + optional fetch-only helper.
+5. Lightweight unit tests for `summarizeExecError` / git ref sanitizer without Electron.
