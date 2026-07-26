@@ -14,6 +14,7 @@ const requiredApis = [
   ["chooseWorkspace", "workspace:choose"],
   ["runCommand", "workspace:exec"],
   ["cancelExec", "workspace:cancelExec"],
+  ["cancelChat", "provider:cancelChat"],
   ["runBuild", "workspace:build"],
   ["gitStatus", "git:status"],
   ["gitDiff", "git:diff"],
@@ -49,6 +50,21 @@ if (!/trackedExec\s*\(/.test(main) || !/cancelAllTrackedExecs\s*\(/.test(main)) 
 
 if (!/summarizeExecError\s*\(/.test(main)) {
   console.error("MISSING summarizeExecError helper in main.js");
+  failed += 1;
+}
+
+if (!/cancelAllProviderChats\s*\(/.test(main) || !/fetchJsonCancellable\s*\(/.test(main)) {
+  console.error("MISSING provider chat cancel helpers in main.js");
+  failed += 1;
+}
+
+const html = fs.readFileSync(path.join(root, "ORACLE.html"), "utf8");
+if (!/function\s+abortProviderRequest\s*\(/.test(html) || !/function\s+beginProviderRequest\s*\(/.test(html)) {
+  console.error("MISSING provider abort helpers in ORACLE.html");
+  failed += 1;
+}
+if (!/signal:\s*providerSignal\s*\(\s*\)/.test(html)) {
+  console.error("MISSING fetch signal wiring in ORACLE.html streams");
   failed += 1;
 }
 

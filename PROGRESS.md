@@ -17,6 +17,7 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Project detect / build / test / parseErrors | Working |
 | Git status / diff / commit / log / branch / pull | Working (pull is ff-only; no push) |
 | Agent cancel mid-run (`cancelExec` + Stop button) | Working |
+| Provider chat/stream abort (Stop cancels in-flight LLM calls) | Working |
 | Exec timeouts report `timedOut` / exit 124 (not fake success) | Working |
 | Web search / fetch / media download | Working |
 | GitHub / npm search helpers | Working |
@@ -31,17 +32,18 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
 | Smoke tests | `npm run check` (HTML JS syntax + preload API surface) |
 
-## Done this run (v2.9.16)
-- Models settings UX: key presence badges (empty / set / from file), `oracle-local-keys.js` load status, OpenRouter + Pollinations in health grid.
-- Local provider readiness cards for Ollama / LM Studio with error + actionable hint; probing state on Detect.
-- Status IPC uses 4s timeouts and returns `hint` for offline/timeout/404 cases.
-- Debounced re-probe when local base URLs change; optional model selects when servers report models.
-- Bundled keys also seed Anthropic; example file documents `google`.
-- Bumped app/bridge/fallback version to 2.9.16.
+## Done this run (v2.9.17)
+- Stop now aborts in-flight provider chat/stream requests (Claude/OpenAI/Gemini SSE + non-stream fetches).
+- Main-process `provider:cancelChat` + tracked AbortControllers for Ollama/LM Studio/Groq/OpenRouter/Pollinations IPC chats.
+- `cancelExec` also aborts provider chats so one Stop path clears tools + LLM calls.
+- Cancel errors skip provider failover / retry and show a calm "Generacion cancelada." message (no false connection failure).
+- Puter calls race against the shared abort signal.
+- Smoke checks assert cancelChat IPC + renderer abort helpers.
+- Bumped app/bridge/fallback version to 2.9.17.
 
 ## Next priorities
-1. Provider chat cancel/abort (stream abort) to match tool cancel.
-2. Linux Wayland screenshot edge cases / optional permission guidance.
-3. Harden gitPull conflict messaging + optional fetch-only helper.
-4. Lightweight unit tests for `summarizeExecError` / git ref sanitizer without Electron.
-5. Persist preferred Ollama/LM model across model-card presets more explicitly in agent prompts.
+1. Linux Wayland screenshot edge cases / optional permission guidance.
+2. Harden gitPull conflict messaging + optional fetch-only helper.
+3. Lightweight unit tests for `summarizeExecError` / git ref sanitizer without Electron.
+4. Persist preferred Ollama/LM model across model-card presets more explicitly in agent prompts.
+5. Optional staged-only git commit / richer branch UI in the workspace panel.

@@ -26,6 +26,50 @@ let storedAutomations = [];
 const ORACLE_PORT = 17830;
 const MCP_BRIDGE_PORT = 17831;
 const activeChildProcs = new Set();
+const activeChatAborts = new Set();
+
+function trackChatAbort() {
+  const ctrl = new AbortController();
+  activeChatAborts.add(ctrl);
+  return ctrl;
+}
+
+function releaseChatAbort(ctrl) {
+  if (ctrl) activeChatAborts.delete(ctrl);
+}
+
+function cancelAllProviderChats() {
+  let aborted = 0;
+  for (const ctrl of Array.from(activeChatAborts)) {
+    try {
+      ctrl.abort();
+      aborted += 1;
+    } catch (_) {}
+  }
+  activeChatAborts.clear();
+  return { ok: true, aborted };
+}
+
+function isAbortError(err) {
+  const msg = String((err && err.message) || err || "");
+  return (err && err.name === "AbortError") || /abort(ed)?|CANCELED:/i.test(msg);
+}
+
+async function fetchJsonCancellable(url, opts) {
+  const ctrl = trackChatAbort();
+  try {
+    return await fetchJson(url, Object.assign({}, opts || {}, { signal: ctrl.signal }));
+  } catch (e) {
+    if (ctrl.signal.aborted || isAbortError(e)) {
+      const err = new Error("CANCELED: provider chat aborted");
+      err.code = "CANCELED";
+      throw err;
+    }
+    throw e;
+  } finally {
+    releaseChatAbort(ctrl);
+  }
+}
 
 function summarizeExecError(error, stdout, stderr, limits = {}) {
   const outLim = limits.stdout || 20000;
@@ -105,7 +149,8 @@ function cancelAllTrackedExecs() {
       killed += 1;
     } catch (_) {}
   }
-  return { ok: true, killed };
+  const chats = cancelAllProviderChats();
+  return { ok: true, killed, abortedChats: chats.aborted || 0 };
 }
 
 function sanitizeGitRef(name) {
@@ -596,6 +641,7 @@ ipcMain.handle("workspace:exec", async (_evt, opts = {}) => {
 });
 
 ipcMain.handle("workspace:cancelExec", async () => cancelAllTrackedExecs());
+ipcMain.handle("provider:cancelChat", async () => cancelAllProviderChats());
 
 async function profileAtDir(dir) {
   const out = { type: "unknown", install: null, build: null, test: null, start: null, lint: null, pm: "npm" };
@@ -1601,7 +1647,7 @@ ipcMain.handle("local:ollamaChat", async (_evt, opts = {}) => {
   const base = String(opts.base || "http://127.0.0.1:11434").replace(/\/+$/, "");
   const model = String(opts.model || "llama3.2");
   const prompt = chatMessagesToPrompt(opts.system, opts.messages);
-  const data = await fetchJson(base + "/api/generate", {
+  const data = await fetchJsonCancellable(base + "/api/generate", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ model, prompt, stream: false, options: { temperature: opts.temperature ?? 0.7 } })
@@ -1628,7 +1674,7 @@ ipcMain.handle("local:lmStudioChat", async (_evt, opts = {}) => {
   for (const m of opts.messages || []) {
     msgs.push({ role: m.role === "assistant" ? "assistant" : "user", content: typeof m.content === "string" ? m.content : JSON.stringify(m.content || "") });
   }
-  const data = await fetchJson(base + "/chat/completions", {
+  const data = await fetchJsonCancellable(base + "/chat/completions", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ model, messages: msgs, temperature: opts.temperature ?? 0.7, max_tokens: opts.max_tokens || 4096 })
@@ -1645,7 +1691,7 @@ ipcMain.handle("local:groqChat", async (_evt, opts = {}) => {
   for (const m of opts.messages || []) {
     msgs.push({ role: m.role === "assistant" ? "assistant" : "user", content: typeof m.content === "string" ? m.content : JSON.stringify(m.content || "") });
   }
-  const data = await fetchJson("https://api.groq.com/openai/v1/chat/completions", {
+  const data = await fetchJsonCancellable("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST",
     headers: { "content-type": "application/json", Authorization: "Bearer " + key },
     body: JSON.stringify({ model, messages: msgs, temperature: opts.temperature ?? 0.7, max_tokens: opts.max_tokens || 4096 })
@@ -1676,23 +1722,42 @@ ipcMain.handle("local:pollinationsChat", async (_evt, opts = {}) => {
     max_tokens: opts.max_tokens || 4096
   });
   let lastErr = null;
-  for (const base of ["https://gen.pollinations.ai/v1/chat/completions", "https://text.pollinations.ai/v1/chat/completions"]) {
-    try {
-      const data = await fetchJson(base, { method: "POST", headers, body });
-      const text = (((data.choices || [])[0] || {}).message || {}).content || data.text || data.output || "";
-      if (String(text).trim()) return { text: String(text).trim(), model, provider: "pollinations" };
-    } catch (e) { lastErr = e; }
-  }
-  const lastUser = [...msgs].reverse().find((m) => m.role === "user")?.content || "";
-  const prompt = lastUser.slice(-1200);
-  if (prompt.length < 900) {
-    const url = "https://text.pollinations.ai/" + encodeURIComponent(prompt) + "?model=" + encodeURIComponent(model) + "&temperature=" + encodeURIComponent(String(opts.temperature ?? 0.7));
-    try {
-      const res = await fetch(url, { headers: { accept: "text/plain", "user-agent": "ORACLE/2.6.6" } });
-      const text = await res.text();
-      if (res.ok && text.trim()) return { text: text.trim(), model, provider: "pollinations" };
-      if (!res.ok) throw new Error("Pollinations " + res.status);
-    } catch (e) { lastErr = e; }
+  const ctrl = trackChatAbort();
+  try {
+    for (const base of ["https://gen.pollinations.ai/v1/chat/completions", "https://text.pollinations.ai/v1/chat/completions"]) {
+      try {
+        const data = await fetchJson(base, { method: "POST", headers, body, signal: ctrl.signal });
+        const text = (((data.choices || [])[0] || {}).message || {}).content || data.text || data.output || "";
+        if (String(text).trim()) return { text: String(text).trim(), model, provider: "pollinations" };
+      } catch (e) {
+        if (ctrl.signal.aborted || isAbortError(e)) {
+          const err = new Error("CANCELED: provider chat aborted");
+          err.code = "CANCELED";
+          throw err;
+        }
+        lastErr = e;
+      }
+    }
+    const lastUser = [...msgs].reverse().find((m) => m.role === "user")?.content || "";
+    const prompt = lastUser.slice(-1200);
+    if (prompt.length < 900) {
+      const url = "https://text.pollinations.ai/" + encodeURIComponent(prompt) + "?model=" + encodeURIComponent(model) + "&temperature=" + encodeURIComponent(String(opts.temperature ?? 0.7));
+      try {
+        const res = await fetch(url, { headers: { accept: "text/plain", "user-agent": "ORACLE/2.6.6" }, signal: ctrl.signal });
+        const text = await res.text();
+        if (res.ok && text.trim()) return { text: text.trim(), model, provider: "pollinations" };
+        if (!res.ok) throw new Error("Pollinations " + res.status);
+      } catch (e) {
+        if (ctrl.signal.aborted || isAbortError(e)) {
+          const err = new Error("CANCELED: provider chat aborted");
+          err.code = "CANCELED";
+          throw err;
+        }
+        lastErr = e;
+      }
+    }
+  } finally {
+    releaseChatAbort(ctrl);
   }
   throw lastErr || new Error("Pollinations failed");
 });
@@ -1705,7 +1770,7 @@ ipcMain.handle("local:openRouterChat", async (_evt, opts = {}) => {
   for (const m of opts.messages || []) {
     msgs.push({ role: m.role === "assistant" ? "assistant" : "user", content: typeof m.content === "string" ? m.content : JSON.stringify(m.content || "") });
   }
-  const data = await fetchJson("https://openrouter.ai/api/v1/chat/completions", {
+  const data = await fetchJsonCancellable("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -1851,7 +1916,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.16",
+          version: "2.9.17",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,

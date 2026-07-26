@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld("oracleLocal", {
   deletePath: (path) => ipcRenderer.invoke("workspace:delete", path),
   runCommand: (opts) => ipcRenderer.invoke("workspace:exec", opts || {}),
   cancelExec: () => ipcRenderer.invoke("workspace:cancelExec"),
+  cancelChat: () => ipcRenderer.invoke("provider:cancelChat"),
   grepCode: (opts) => ipcRenderer.invoke("workspace:grep", opts || {}),
   patchFile: (opts) => ipcRenderer.invoke("workspace:patch", opts || {}),
   detectProject: (opts) => ipcRenderer.invoke("workspace:detectProject", opts || {}),
