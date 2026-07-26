@@ -1002,23 +1002,128 @@ function runPowerShell(script, timeout = 20000) {
   });
 }
 
+function detectDisplayServer() {
+  if (process.platform === "win32") {
+    return { platform: "win32", sessionType: "windows", wayland: false, x11: false, display: "", waylandDisplay: "" };
+  }
+  if (process.platform === "darwin") {
+    return { platform: "darwin", sessionType: "aqua", wayland: false, x11: false, display: "", waylandDisplay: "" };
+  }
+  const session = String(process.env.XDG_SESSION_TYPE || "").toLowerCase();
+  const waylandDisplay = String(process.env.WAYLAND_DISPLAY || "");
+  const xDisplay = String(process.env.DISPLAY || "");
+  const wayland = session === "wayland" || (!!waylandDisplay && session !== "x11");
+  const x11 = session === "x11" || (!!xDisplay && !wayland);
+  return {
+    platform: process.platform,
+    sessionType: session || (wayland ? "wayland" : (x11 ? "x11" : "unknown")),
+    wayland,
+    x11,
+    display: xDisplay,
+    waylandDisplay
+  };
+}
+
+function waylandScreenshotHint() {
+  return [
+    "Linux Wayland often blocks Electron desktopCapturer until screen-share is allowed.",
+    "When the portal/prompt appears, allow ORACLE / Electron to share the screen.",
+    "Install/enable xdg-desktop-portal + a backend (e.g. xdg-desktop-portal-gnome/kde/wlr).",
+    "Workarounds: log into an X11 session, or launch with ELECTRON_OZONE_PLATFORM_HINT=x11.",
+    "PipeWire must be running for modern Wayland capture."
+  ].join(" ");
+}
+
+function enrichScreenshotError(code, detail) {
+  const display = detectDisplayServer();
+  const parts = [String(code || "SCREENSHOT_FAILED")];
+  if (detail) parts.push(String(detail));
+  parts.push("session=" + (display.sessionType || "unknown"));
+  if (display.wayland) {
+    parts.push("WAYLAND_SCREEN_CAPTURE: " + waylandScreenshotHint());
+  } else if (display.platform === "linux" && !display.x11 && !display.wayland) {
+    parts.push("HINT: could not detect X11/Wayland (check DISPLAY / WAYLAND_DISPLAY / XDG_SESSION_TYPE).");
+  }
+  const err = new Error(parts.join(" | "));
+  err.code = String(code || "SCREENSHOT_FAILED");
+  err.displayServer = display;
+  return err;
+}
+
+function thumbnailLooksBlank(nativeImage) {
+  if (!nativeImage) return true;
+  try {
+    if (typeof nativeImage.isEmpty === "function" && nativeImage.isEmpty()) return true;
+  } catch (_) {}
+  let size = { width: 0, height: 0 };
+  try { size = nativeImage.getSize() || size; } catch (_) {}
+  if (!size.width || !size.height || size.width < 2 || size.height < 2) return true;
+  try {
+    if (typeof nativeImage.toBitmap !== "function") return false;
+    const bitmap = nativeImage.toBitmap();
+    if (!bitmap || !bitmap.length) return true;
+    const step = Math.max(16, Math.floor(bitmap.length / 6000) * 4) || 16;
+    let lit = 0;
+    for (let i = 0; i + 3 < bitmap.length; i += step) {
+      const b = bitmap[i];
+      const g = bitmap[i + 1];
+      const r = bitmap[i + 2];
+      const a = bitmap[i + 3];
+      if (a > 10 && (r > 12 || g > 12 || b > 12)) {
+        lit += 1;
+        if (lit > 4) return false;
+      }
+    }
+    return lit <= 4;
+  } catch (_) {
+    return false;
+  }
+}
+
 async function captureScreenshotElectron() {
   const primary = screen.getPrimaryDisplay();
   const scale = primary.scaleFactor || 1;
   const width = Math.max(1, Math.round((primary.size && primary.size.width ? primary.size.width : 1280) * scale));
   const height = Math.max(1, Math.round((primary.size && primary.size.height ? primary.size.height : 720) * scale));
-  const sources = await desktopCapturer.getSources({
-    types: ["screen"],
-    thumbnailSize: { width, height }
-  });
-  if (!sources || !sources.length) throw new Error("NO_SCREEN_SOURCE");
+  let sources = [];
+  try {
+    sources = await desktopCapturer.getSources({
+      types: ["screen"],
+      thumbnailSize: { width, height },
+      fetchWindowIcons: false
+    });
+  } catch (e) {
+    throw enrichScreenshotError("DESKTOP_CAPTURER_FAILED", e && e.message ? e.message : e);
+  }
+  if (!sources || !sources.length) {
+    throw enrichScreenshotError("NO_SCREEN_SOURCE", "desktopCapturer returned no screen sources");
+  }
   const primaryId = String(primary.id);
   const source = sources.find((s) => String(s.display_id || "") === primaryId)
     || sources.find((s) => /screen|display|monitor|entire/i.test(String(s.name || "")))
     || sources[0];
-  const png = source.thumbnail && source.thumbnail.toPNG ? source.thumbnail.toPNG() : null;
-  if (!png || !png.length) throw new Error("EMPTY_SCREEN_THUMBNAIL");
-  return { ok: true, base64: png.toString("base64"), mime: "image/png", via: "electron" };
+  if (!source || !source.thumbnail) {
+    throw enrichScreenshotError("EMPTY_SCREEN_THUMBNAIL", "selected source has no thumbnail");
+  }
+  if (thumbnailLooksBlank(source.thumbnail)) {
+    throw enrichScreenshotError(
+      "BLANK_SCREEN_THUMBNAIL",
+      "capture looked empty/black (common when Wayland screen-share permission was denied)"
+    );
+  }
+  const png = source.thumbnail.toPNG ? source.thumbnail.toPNG() : null;
+  if (!png || !png.length) {
+    throw enrichScreenshotError("EMPTY_SCREEN_THUMBNAIL", "toPNG produced no bytes");
+  }
+  const display = detectDisplayServer();
+  return {
+    ok: true,
+    base64: png.toString("base64"),
+    mime: "image/png",
+    via: "electron",
+    displayServer: display.sessionType,
+    wayland: !!display.wayland
+  };
 }
 
 async function captureScreenshotWindows() {
@@ -1039,7 +1144,28 @@ async function captureScreenshotWindows() {
   const data = await fsp.readFile(tmp);
   const b64 = data.toString("base64");
   await fsp.unlink(tmp).catch(() => {});
-  return { ok: true, base64: b64, mime: "image/png", via: "powershell" };
+  return { ok: true, base64: b64, mime: "image/png", via: "powershell", displayServer: "windows", wayland: false };
+}
+
+async function captureScreenshotWithFallback() {
+  try {
+    return await captureScreenshotElectron();
+  } catch (electronErr) {
+    if (process.platform === "win32") {
+      try {
+        return await captureScreenshotWindows();
+      } catch (winErr) {
+        throw enrichScreenshotError(
+          "SCREENSHOT_FAILED",
+          String(winErr.message || winErr) + " | electron: " + String(electronErr.message || electronErr)
+        );
+      }
+    }
+    if (electronErr && electronErr.code && /WAYLAND_SCREEN_CAPTURE|BLANK_|NO_SCREEN_|DESKTOP_CAPTURER_|EMPTY_SCREEN_/i.test(String(electronErr.message || ""))) {
+      throw electronErr;
+    }
+    throw enrichScreenshotError("SCREENSHOT_FAILED", electronErr && electronErr.message ? electronErr.message : electronErr);
+  }
 }
 
 ipcMain.handle("desktop:action", async (_evt, opts = {}) => {
@@ -1092,18 +1218,7 @@ ipcMain.handle("desktop:action", async (_evt, opts = {}) => {
 
 ipcMain.handle("desktop:screenshot", async () => {
   if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
-  try {
-    return await captureScreenshotElectron();
-  } catch (electronErr) {
-    if (process.platform === "win32") {
-      try {
-        return await captureScreenshotWindows();
-      } catch (winErr) {
-        throw new Error(String(winErr.message || winErr) + " | electron: " + String(electronErr.message || electronErr));
-      }
-    }
-    throw new Error("SCREENSHOT_FAILED: " + String(electronErr.message || electronErr));
-  }
+  return await captureScreenshotWithFallback();
 });
 
 ipcMain.handle("workspace:importPaths", async (_evt, paths = []) => {
@@ -1916,7 +2031,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.17",
+          version: "2.9.18",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -2220,10 +2335,11 @@ async function executeBuiltinMcpTool(tool, args) {
         resolve(err ? "" : String(stdout || "").trim().split(/\r?\n/)[0] || "");
       });
     });
+    const display = detectDisplayServer();
     const [node, npm, python, git] = await Promise.all([
       run("node -v"),
       run("npm -v"),
-      run("python --version"),
+      run(process.platform === "win32" ? "python --version" : "python3 --version"),
       run("git --version")
     ]);
     return {
@@ -2236,7 +2352,12 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.13"
+      version: "2.9.18",
+      displayServer: display.sessionType,
+      wayland: !!display.wayland,
+      x11: !!display.x11,
+      display: display.display || "",
+      waylandDisplay: display.waylandDisplay || ""
     };
   }
   if (tool === "list_mcp_servers") {
@@ -2248,22 +2369,15 @@ async function executeBuiltinMcpTool(tool, args) {
   }
   if (tool === "screenshot") {
     if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
-    const tmp = path.join(os.tmpdir(), "oracle-mcp-shot-" + Date.now() + ".png");
-    const safe = tmp.replace(/'/g, "''");
-    const ps = [
-      "Add-Type -AssemblyName System.Windows.Forms,System.Drawing",
-      "$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds",
-      "$bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height",
-      "$g=[System.Drawing.Graphics]::FromImage($bmp)",
-      "$g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size)",
-      "$bmp.Save('" + safe + "',[System.Drawing.Imaging.ImageFormat]::Png)",
-      "$g.Dispose();$bmp.Dispose()"
-    ].join(";");
-    await runPowerShell(ps, 30000);
-    const data = await fsp.readFile(tmp);
-    const b64 = data.toString("base64");
-    await fsp.unlink(tmp).catch(() => {});
-    return { base64: b64, mime: "image/png" };
+    const shot = await captureScreenshotWithFallback();
+    return {
+      ok: !!shot.ok,
+      base64: shot.base64,
+      mime: shot.mime || "image/png",
+      via: shot.via || "electron",
+      displayServer: shot.displayServer || "",
+      wayland: !!shot.wayland
+    };
   }
   throw new Error("UNKNOWN_MCP_TOOL " + tool);
 }
@@ -2509,6 +2623,7 @@ ipcMain.handle("system:envInfo", async () => {
       resolve(err ? "" : String(stdout || "").trim().split(/\r?\n/)[0] || "");
     });
   });
+  const display = detectDisplayServer();
   const [node, npm, python, git] = await Promise.all([
     run("node -v"),
     run("npm -v"),
@@ -2523,7 +2638,13 @@ ipcMain.handle("system:envInfo", async () => {
     workspace: workspaceRoot || "",
     fullAccess,
     node, npm, python, git,
-    versions: process.versions
+    versions: process.versions,
+    displayServer: display.sessionType,
+    wayland: !!display.wayland,
+    x11: !!display.x11,
+    display: display.display || "",
+    waylandDisplay: display.waylandDisplay || "",
+    screenshotHint: display.wayland ? waylandScreenshotHint() : ""
   };
 });
 

@@ -58,6 +58,19 @@ if (!/cancelAllProviderChats\s*\(/.test(main) || !/fetchJsonCancellable\s*\(/.te
   failed += 1;
 }
 
+if (!/function\s+detectDisplayServer\s*\(/.test(main) || !/function\s+captureScreenshotWithFallback\s*\(/.test(main)) {
+  console.error("MISSING Wayland/display screenshot helpers in main.js");
+  failed += 1;
+}
+if (!/waylandScreenshotHint\s*\(/.test(main) || !/thumbnailLooksBlank\s*\(/.test(main)) {
+  console.error("MISSING screenshot blank/Wayland hint helpers in main.js");
+  failed += 1;
+}
+if (!/tool === "screenshot"[\s\S]*captureScreenshotWithFallback/.test(main)) {
+  console.error("MCP screenshot tool must use captureScreenshotWithFallback (not PowerShell-only)");
+  failed += 1;
+}
+
 const html = fs.readFileSync(path.join(root, "ORACLE.html"), "utf8");
 if (!/function\s+abortProviderRequest\s*\(/.test(html) || !/function\s+beginProviderRequest\s*\(/.test(html)) {
   console.error("MISSING provider abort helpers in ORACLE.html");
@@ -65,6 +78,10 @@ if (!/function\s+abortProviderRequest\s*\(/.test(html) || !/function\s+beginProv
 }
 if (!/signal:\s*providerSignal\s*\(\s*\)/.test(html)) {
   console.error("MISSING fetch signal wiring in ORACLE.html streams");
+  failed += 1;
+}
+if (!/function\s+formatScreenshotError\s*\(/.test(html) || !/shotWaylandHint/.test(html)) {
+  console.error("MISSING screenshot Wayland UX helpers in ORACLE.html");
   failed += 1;
 }
 
