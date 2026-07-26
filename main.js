@@ -1552,14 +1552,48 @@ async function fetchJson(url, opts) {
   return data;
 }
 
+function localProviderHint(err, kind) {
+  const msg = String(err || "").toLowerCase();
+  if (/abort|timed?\s*out|timeout/.test(msg)) {
+    return kind === "lmstudio"
+      ? "LM Studio no respondio a tiempo. Abre la app y activa el servidor local (puerto 1234)."
+      : "Ollama no respondio a tiempo. Ejecuta `ollama serve` o abre la app Ollama.";
+  }
+  if (/econnrefused|fetch failed|network|enotfound|ehostunreach|econnreset/.test(msg)) {
+    return kind === "lmstudio"
+      ? "No hay servidor en esa URL. En LM Studio: Developer → Start Server."
+      : "No hay servidor en esa URL. Instala Ollama y deja el servicio corriendo.";
+  }
+  if (/404|not found/.test(msg)) {
+    return kind === "lmstudio"
+      ? "URL tipica: http://127.0.0.1:1234/v1 (incluye /v1)."
+      : "URL tipica: http://127.0.0.1:11434 (sin /v1).";
+  }
+  return "";
+}
+
+async function fetchJsonTimed(url, opts, ms) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), Math.min(Number(ms) || 4000, 15000));
+  try {
+    return await fetchJson(url, Object.assign({}, opts || {}, { signal: ctrl.signal }));
+  } catch (e) {
+    if (ctrl.signal.aborted) throw new Error("timeout");
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 ipcMain.handle("local:ollamaStatus", async (_evt, opts = {}) => {
   const base = String(opts.base || "http://127.0.0.1:11434").replace(/\/+$/, "");
   try {
-    const data = await fetchJson(base + "/api/tags");
+    const data = await fetchJsonTimed(base + "/api/tags", {}, 4000);
     const models = (data.models || []).map((m) => m.name).slice(0, 40);
-    return { ok: true, base, models };
+    return { ok: true, base, models, count: models.length };
   } catch (e) {
-    return { ok: false, base, error: String(e.message || e) };
+    const error = String(e.message || e);
+    return { ok: false, base, error, hint: localProviderHint(error, "ollama") };
   }
 });
 
@@ -1578,11 +1612,12 @@ ipcMain.handle("local:ollamaChat", async (_evt, opts = {}) => {
 ipcMain.handle("local:lmStudioStatus", async (_evt, opts = {}) => {
   const base = String(opts.base || "http://127.0.0.1:1234/v1").replace(/\/+$/, "");
   try {
-    const data = await fetchJson(base + "/models");
+    const data = await fetchJsonTimed(base + "/models", {}, 4000);
     const models = (data.data || []).map((m) => m.id).slice(0, 40);
-    return { ok: true, base, models };
+    return { ok: true, base, models, count: models.length };
   } catch (e) {
-    return { ok: false, base, error: String(e.message || e) };
+    const error = String(e.message || e);
+    return { ok: false, base, error, hint: localProviderHint(error, "lmstudio") };
   }
 });
 
@@ -1816,7 +1851,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.15",
+          version: "2.9.16",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
