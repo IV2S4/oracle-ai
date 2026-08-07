@@ -31,6 +31,7 @@ const {
   normalizeMacosAxRole,
   normalizeMacosAxMode,
   sanitizeMacosAxValue,
+  parseMacosAxToggleState,
   resolveMacosAxQuery,
   buildMacosAxScript,
   parseMacosAxScriptOutput,
@@ -527,7 +528,7 @@ check("describeDesktopUiUnsupported darwin keeps Accessibility URL; linux is Win
 check("macosAccessibilityHint describes live mouse/keyboard automation", () => {
   assert.match(macosAccessibilityHint(), /Accessibility/i);
   assert.match(macosAccessibilityHint(), /Privacy_Accessibility/);
-  assert.match(macosAccessibilityHint(), /moveMouse|click|typeText|hotkey|clickAx|listAx|focusAx|setValueAx/i);
+  assert.match(macosAccessibilityHint(), /moveMouse|click|typeText|hotkey|clickAx|listAx|focusAx|setValueAx|toggleAx|selectAx|menuAx/i);
   assert.doesNotMatch(macosAccessibilityHint(), /Windows-only/i);
 });
 
@@ -536,18 +537,29 @@ check("normalizeMacosAxRole aliases and AX* passthrough", () => {
   assert.strictEqual(normalizeMacosAxRole("textfield").role, "AXTextField");
   assert.strictEqual(normalizeMacosAxRole("textarea").role, "AXTextArea");
   assert.strictEqual(normalizeMacosAxRole("password").role, "AXSecureTextField");
+  assert.strictEqual(normalizeMacosAxRole("checkbox").role, "AXCheckBox");
+  assert.strictEqual(normalizeMacosAxRole("menuitem").role, "AXMenuItem");
   assert.strictEqual(normalizeMacosAxRole("AXLink").role, "AXLink");
   assert.strictEqual(normalizeMacosAxRole("").role, "");
   assert.strictEqual(normalizeMacosAxRole("not-a-role").error, "BAD_AX_ROLE");
 });
 
-check("normalizeMacosAxMode + sanitizeMacosAxValue", () => {
+check("normalizeMacosAxMode + sanitizeMacosAxValue + parseMacosAxToggleState", () => {
   assert.strictEqual(normalizeMacosAxMode("focusAx"), "focus");
   assert.strictEqual(normalizeMacosAxMode("setValueAx"), "setvalue");
   assert.strictEqual(normalizeMacosAxMode("fill"), "setvalue");
   assert.strictEqual(normalizeMacosAxMode("listAx"), "list");
+  assert.strictEqual(normalizeMacosAxMode("toggleAx"), "toggle");
+  assert.strictEqual(normalizeMacosAxMode("check"), "toggle");
+  assert.strictEqual(normalizeMacosAxMode("selectAx"), "select");
+  assert.strictEqual(normalizeMacosAxMode("menuAx"), "menu");
+  assert.strictEqual(normalizeMacosAxMode("pickmenu"), "menu");
   assert.strictEqual(sanitizeMacosAxValue("a\u0000b\nc").includes("\u0000"), false);
   assert.strictEqual(sanitizeMacosAxValue("x".repeat(MACOS_AX_VALUE_MAX + 50)).length, MACOS_AX_VALUE_MAX);
+  assert.strictEqual(parseMacosAxToggleState(undefined).state, null);
+  assert.strictEqual(parseMacosAxToggleState("on").state, 1);
+  assert.strictEqual(parseMacosAxToggleState(false).state, 0);
+  assert.strictEqual(parseMacosAxToggleState("maybe").ok, false);
 });
 
 check("resolveMacosAxQuery requires role or title and accepts aliases", () => {
@@ -594,9 +606,33 @@ check("resolveMacosAxQuery requires role or title and accepts aliases", () => {
   const emptyClear = resolveMacosAxQuery({ action: "setValueAx", role: "textfield", title: "X", value: "" });
   assert.strictEqual(emptyClear.ok, true);
   assert.strictEqual(emptyClear.value, "");
+  const toggleFlip = resolveMacosAxQuery({ action: "toggleAx", role: "checkbox", title: "Dark" });
+  assert.strictEqual(toggleFlip.ok, true);
+  assert.strictEqual(toggleFlip.mode, "toggle");
+  assert.strictEqual(toggleFlip.toggleState, null);
+  const toggleOn = resolveMacosAxQuery({ action: "toggleAx", role: "checkbox", title: "Dark", checked: true });
+  assert.strictEqual(toggleOn.toggleState, 1);
+  const select = resolveMacosAxQuery({ action: "selectAx", role: "menuitem", title: "Copy" });
+  assert.strictEqual(select.ok, true);
+  assert.strictEqual(select.mode, "select");
+  const menuBad = resolveMacosAxQuery({ action: "menuAx", menu: "File" });
+  assert.strictEqual(menuBad.ok, false);
+  assert.strictEqual(menuBad.code, "BAD_AX_QUERY");
+  const menu = resolveMacosAxQuery({
+    action: "menuAx",
+    menu: "File",
+    item: "Save",
+    submenu: "",
+    process: "TextEdit"
+  });
+  assert.strictEqual(menu.ok, true);
+  assert.strictEqual(menu.mode, "menu");
+  assert.strictEqual(menu.menu, "File");
+  assert.strictEqual(menu.item, "Save");
+  assert.strictEqual(menu.process, "TextEdit");
 });
 
-check("buildMacosAxScript emits System Events AX search + click/list/focus/setvalue protocol", () => {
+check("buildMacosAxScript emits System Events AX search + click/list/focus/setvalue/toggle/select/menu protocol", () => {
   const click = buildMacosAxScript("click", {
     role: "AXButton",
     title: 'Save "now"',
@@ -629,6 +665,26 @@ check("buildMacosAxScript emits System Events AX search + click/list/focus/setva
   assert.match(setv, /AX_SET_VALUE/);
   assert.match(setv, /AX_SET_VALUE_FAILED/);
   assert.match(setv, /Ada \\"Lovelace\\"/);
+  const toggle = buildMacosAxScript("toggle", {
+    role: "AXCheckBox",
+    title: "Dark Mode",
+    toggleState: 1
+  });
+  assert.match(toggle, /set axAction to "toggle"/);
+  assert.match(toggle, /set desiredToggle to 1/);
+  assert.match(toggle, /AX_TOGGLED/);
+  assert.match(toggle, /AX_TOGGLE_FAILED/);
+  const select = buildMacosAxScript("select", { role: "AXMenuItem", title: "Copy" });
+  assert.match(select, /set axAction to "select"/);
+  assert.match(select, /select target/);
+  assert.match(select, /AX_SELECTED/);
+  assert.match(select, /AX_SELECT_FAILED/);
+  const menu = buildMacosAxScript("menu", { menu: "File", item: "Save", submenu: "", process: "TextEdit" });
+  assert.match(menu, /menu bar 1/);
+  assert.match(menu, /click menu item/);
+  assert.match(menu, /AX_MENU/);
+  assert.match(menu, /AX_MENU_NOT_FOUND/);
+  assert.match(menu, /TextEdit/);
   const cmd = buildMacosOsascriptCommand(click, "AppleScript");
   assert.match(cmd, /^osascript -e /);
 });
@@ -643,7 +699,11 @@ check("parseMacosAxScriptOutput + summarizeMacosAxResult", () => {
   assert.strictEqual(classifyMacosAxFailure('error "AX_NOT_FOUND"'), "AX_NOT_FOUND");
   assert.strictEqual(classifyMacosAxFailure('error "AX_FOCUS_FAILED"'), "AX_FOCUS_FAILED");
   assert.strictEqual(classifyMacosAxFailure('error "AX_SET_VALUE_FAILED"'), "AX_SET_VALUE_FAILED");
+  assert.strictEqual(classifyMacosAxFailure('error "AX_TOGGLE_FAILED"'), "AX_TOGGLE_FAILED");
+  assert.strictEqual(classifyMacosAxFailure('error "AX_SELECT_FAILED"'), "AX_SELECT_FAILED");
+  assert.strictEqual(classifyMacosAxFailure('error "AX_MENU_NOT_FOUND"'), "AX_MENU_NOT_FOUND");
   assert.match(describeMacosAxFailure("AX_SET_VALUE_FAILED", "x"), /focusAx \+ typeText/);
+  assert.match(describeMacosAxFailure("AX_MENU_NOT_FOUND", "x"), /menu\/item/);
   const ok = summarizeMacosAxResult(
     { code: 0, stdout: "AX_HIT\t0\tAXButton\tOK\t\nAX_CLICKED\t0\tAXButton\tOK\nAX_DONE\t1\n", stderr: "" },
     { type: "clickAx", role: "AXButton", title: "OK" }
@@ -672,6 +732,34 @@ check("parseMacosAxScriptOutput + summarizeMacosAxResult", () => {
   assert.strictEqual(filled.ok, true);
   assert.strictEqual(filled.setValue.value, "hello");
   assert.strictEqual(filled.chars, 5);
+  const toggled = summarizeMacosAxResult(
+    {
+      code: 0,
+      stdout: "AX_HIT\t0\tAXCheckBox\tDark\t\nAX_TOGGLED\t0\tAXCheckBox\tDark\t1\nAX_DONE\t1\n",
+      stderr: ""
+    },
+    { type: "toggleAx", role: "AXCheckBox", title: "Dark" }
+  );
+  assert.strictEqual(toggled.ok, true);
+  assert.strictEqual(toggled.toggled.state, 1);
+  assert.strictEqual(toggled.checked, true);
+  const selected = summarizeMacosAxResult(
+    {
+      code: 0,
+      stdout: "AX_HIT\t0\tAXMenuItem\tCopy\t\nAX_SELECTED\t0\tAXMenuItem\tCopy\nAX_DONE\t1\n",
+      stderr: ""
+    },
+    { type: "selectAx", role: "AXMenuItem", title: "Copy" }
+  );
+  assert.strictEqual(selected.ok, true);
+  assert.strictEqual(selected.selected.name, "Copy");
+  const menuOk = summarizeMacosAxResult(
+    { code: 0, stdout: "AX_MENU\tFile\tSave\t\nAX_DONE\t1\n", stderr: "" },
+    { type: "menuAx", menu: "File", item: "Save" }
+  );
+  assert.strictEqual(menuOk.ok, true);
+  assert.strictEqual(menuOk.menu.menu, "File");
+  assert.strictEqual(menuOk.item, "Save");
   const missing = summarizeMacosAxResult(
     { code: 1, stdout: "", stderr: "execution error: AX_NOT_FOUND (-2700)" },
     { type: "clickAx" }
@@ -684,6 +772,12 @@ check("parseMacosAxScriptOutput + summarizeMacosAxResult", () => {
   );
   assert.strictEqual(setFail.ok, false);
   assert.strictEqual(setFail.code, "AX_SET_VALUE_FAILED");
+  const menuFail = summarizeMacosAxResult(
+    { code: 1, stdout: "", stderr: 'execution error: AX_MENU_NOT_FOUND (-2700)' },
+    { type: "menuAx" }
+  );
+  assert.strictEqual(menuFail.ok, false);
+  assert.strictEqual(menuFail.code, "AX_MENU_NOT_FOUND");
   const canceled = summarizeMacosAxResult({ canceled: true, code: 130 }, { type: "listAx" });
   assert.strictEqual(canceled.code, "CANCELED");
 });

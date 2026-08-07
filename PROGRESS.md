@@ -50,18 +50,20 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Screenshot failure toast | Workspace status + agent lines include **portal/PipeWire stack note** (embedded Stack: / live `waylandCapture` / summary) |
 | Workspace Wayland fail actions | After Wayland screenshot failure, status line offers **Recheck portal / PipeWire** + **Capture screen** retry; **cleared when unrelated workspace status overwrites** via `setWorkspaceStatus` |
 | Desktop mouse/keyboard | **Windows + macOS** (macOS via osascript JXA CGEvent + System Events; Accessibility TCC; `MACOS_ACCESSIBILITY_DENIED`; Linux still `DESKTOP_UI_UNSUPPORTED`) |
-| Desktop AX targeting (macOS) | **`clickAx` / `listAx` / `focusAx` / `setValueAx`** by role+title (System Events; aliases `button`→`AXButton`, `textfield`/`textarea`; optional process/index/match/value; `AX_NOT_FOUND` / `AX_FOCUS_FAILED` / `AX_SET_VALUE_FAILED` / `AX_UNSUPPORTED` on non-macOS) |
+| Desktop AX targeting (macOS) | **`clickAx` / `listAx` / `focusAx` / `setValueAx` / `toggleAx` / `selectAx` / `menuAx`** (System Events; role+title + menu bar path; optional process/index/match/checked/submenu; typed `AX_*` failures; `AX_UNSUPPORTED` on non-macOS) |
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
-| Smoke tests | `npm run check` (HTML JS + preload API + git incl. **stash branch/rename agent dry-run** + desktop incl. **unzip cancel/timeout** + **macOS mouse/keyboard + AX clickAx/listAx/focusAx/setValueAx helpers** + local-model + provider-helpers + web-helpers + **mcp-helpers** callTool + **listTools** + **connect-inside-callTool race** + **stdio force-close** + **process-group kill** + **Windows taskkill /T tree-kill**) |
+| Smoke tests | `npm run check` (HTML JS + preload API + git incl. **stash branch/rename agent dry-run** + desktop incl. **unzip cancel/timeout** + **macOS mouse/keyboard + AX clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx helpers** + local-model + provider-helpers + web-helpers + **mcp-helpers** callTool + **listTools** + **connect-inside-callTool race** + **stdio force-close** + **process-group kill** + **Windows taskkill /T tree-kill**) |
 
-## Done this run (v2.9.61)
-- macOS AX targeting: `desktopAction` / MCP `desktop_action` **`focusAx`** + **`setValueAx`** (plus existing clickAx/listAx).
-- Pure helpers: `normalizeMacosAxMode`, `sanitizeMacosAxValue`, extended `resolveMacosAxQuery` / `buildMacosAxScript` / `parseMacosAxScriptOutput` / `summarizeMacosAxResult` (+ `AX_FOCUSED` / `AX_SET_VALUE` protocol; `AX_FOCUS_FAILED` / `AX_SET_VALUE_FAILED` / `BAD_AX_VALUE`).
-- Role aliases: `textarea`→`AXTextArea`, `password`/`securefield`→`AXSecureTextField`.
-- Shared runner via `trackedExec` (Stop → CANCELED/TIMEOUT); agent prompt + terminal lines surface focus/setValue (+ valueChars).
-- `check:desktop` + preload asserts; version → 2.9.61.
+## Done this run (v2.9.62)
+- macOS AX targeting: `desktopAction` / MCP `desktop_action` **`toggleAx`**, **`selectAx`**, **`menuAx`** (plus existing clickAx/listAx/focusAx/setValueAx).
+- Pure helpers: `parseMacosAxToggleState`, extended `normalizeMacosAxMode` / `resolveMacosAxQuery` / `buildMacosAxScript` / `parseMacosAxScriptOutput` / `summarizeMacosAxResult` (+ `AX_TOGGLED` / `AX_SELECTED` / `AX_MENU` protocol; `AX_TOGGLE_FAILED` / `AX_SELECT_FAILED` / `AX_MENU_NOT_FOUND`).
+- `toggleAx`: optional `checked`/`state`/`value` to force on/off (omit to flip); prefer `checkbox`/`radio`.
+- `selectAx`: System Events `select` with click fallback for menuitem/radio/tab/row/popup matches.
+- `menuAx`: menu bar path via `menu` + `item` (+ optional `submenu`/`process`).
+- Shared runner via `trackedExec` (Stop → CANCELED/TIMEOUT); agent prompt + terminal lines surface toggle/select/menu.
+- `check:desktop` + preload asserts; version → 2.9.62.
 
 ## Next priorities
-1. Optional: richer macOS AX actions (toggle/select/menu) or Windows UIA role targeting parity.
+1. Optional: Windows UIA role targeting parity, or richer nested menuAx paths.
 2. Keep stash/git dry-run helpers in sync if new stash actions are added.
 3. Surface `setWorkspaceStatus` for any remaining agent-driven workspace status toasts if added later.
