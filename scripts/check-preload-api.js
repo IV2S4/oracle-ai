@@ -86,6 +86,10 @@ if (!/function\s+macosAccessibilitySettingsUrl\s*\(/.test(desktopHelpers) || !/f
   console.error("MISSING macOS Accessibility deep-link / DESKTOP_UI_UNSUPPORTED helpers in lib/desktop-helpers.js");
   failed += 1;
 }
+if (!/function\s+buildMacosMouseJxaScript\s*\(/.test(desktopHelpers) || !/function\s+buildMacosTypeTextScript\s*\(/.test(desktopHelpers) || !/function\s+buildMacosHotkeyScript\s*\(/.test(desktopHelpers) || !/function\s+summarizeMacosDesktopUiResult\s*\(/.test(desktopHelpers) || !/function\s+parseDesktopHotkeyKeys\s*\(/.test(desktopHelpers)) {
+  console.error("MISSING macOS mouse/keyboard osascript helpers in lib/desktop-helpers.js");
+  failed += 1;
+}
 if (!/function\s+summarizeWaylandCaptureStack\s*\(/.test(desktopHelpers) || !/WAYLAND_PORTAL_BACKENDS/.test(desktopHelpers) || !/function\s+formatWaylandCaptureStackNote\s*\(/.test(desktopHelpers)) {
   console.error("MISSING Wayland portal/PipeWire stack helpers in lib/desktop-helpers.js");
   failed += 1;
@@ -125,6 +129,14 @@ if (!/openAccessibilitySettings/.test(main) || !/accessibilitySettingsUrl/.test(
   console.error("MISSING openAccessibilitySettings / envInfo accessibilitySettingsUrl / DESKTOP_UI_UNSUPPORTED wiring in main.js");
   failed += 1;
 }
+if (!/function\s+runMacosDesktopUiAction\s*\(/.test(main) || !/function\s+runDesktopMouseKeyboardAction\s*\(/.test(main) || !/buildMacosMouseJxaScript/.test(main) || !/summarizeMacosDesktopUiResult/.test(main)) {
+  console.error("MISSING runMacosDesktopUiAction / runDesktopMouseKeyboardAction wiring in main.js");
+  failed += 1;
+}
+if (!/macOS requiere Accessibility/.test(main) || !/runDesktopMouseKeyboardAction/.test(main)) {
+  console.error("MISSING macOS Accessibility desktop_action MCP description / shared UI runner in main.js");
+  failed += 1;
+}
 if (!/resolveMacosScreenshotBin/.test(main) || !/\/usr\/sbin\/screencapture/.test(main)) {
   console.error("MISSING resolveMacosScreenshotBin /usr/sbin/screencapture path in main.js");
   failed += 1;
@@ -151,6 +163,14 @@ if (!/tool === "screenshot"[\s\S]*captureScreenshotWithFallback/.test(main)) {
 }
 
 const html = fs.readFileSync(path.join(root, "ORACLE.html"), "utf8");
+if (!/MACOS_ACCESSIBILITY_DENIED/.test(html) || !/cmd\+s/.test(html) || /mouse\/keyboard still Windows-only today/.test(html)) {
+  console.error("MISSING updated macOS mouse/keyboard agent/UI copy in ORACLE.html");
+  failed += 1;
+}
+if (!/desktopAction CANCELED/.test(html) || !/desktopAction TIMEOUT/.test(html)) {
+  console.error("MISSING desktopAction CANCELED/TIMEOUT agent lines in ORACLE.html");
+  failed += 1;
+}
 if (!/spectacle/.test(html) || !/scrot/.test(html)) {
   console.error("MISSING spectacle/scrot screenshot hints in ORACLE.html");
   failed += 1;

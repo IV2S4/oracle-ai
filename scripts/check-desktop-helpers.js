@@ -22,6 +22,15 @@ const {
   MACOS_ACCESSIBILITY_SETTINGS_URL,
   macosAccessibilitySettingsUrl,
   macosAccessibilityHint,
+  applescriptStringLiteral,
+  buildMacosOsascriptCommand,
+  buildMacosMouseJxaScript,
+  buildMacosTypeTextScript,
+  parseDesktopHotkeyKeys,
+  buildMacosHotkeyScript,
+  isMacosAccessibilityDeniedMessage,
+  describeMacosAccessibilityDenied,
+  summarizeMacosDesktopUiResult,
   isSafeDesktopExternalUrl,
   describeScreenshotPermissionGuidance,
   describeAccessibilityPermissionGuidance,
@@ -472,7 +481,7 @@ check("macosAccessibilitySettingsUrl is x-apple privacy deep-link", () => {
   assert.strictEqual(MACOS_ACCESSIBILITY_SETTINGS_URL, macosAccessibilitySettingsUrl());
   assert.match(macosAccessibilityHint(), /Accessibility/i);
   assert.match(macosAccessibilityHint(), /Privacy_Accessibility/);
-  assert.match(macosAccessibilityHint(), /Windows-only/i);
+  assert.match(macosAccessibilityHint(), /osascript|CGEvent|System Events/i);
 });
 
 check("describeAccessibilityPermissionGuidance darwin opens Accessibility", () => {
@@ -490,18 +499,92 @@ check("describeAccessibilityPermissionGuidance win32 has no deep-link", () => {
   assert.strictEqual(g.settingsUrl, "");
 });
 
-check("describeDesktopUiUnsupported enriches darwin with Accessibility URL", () => {
+check("describeDesktopUiUnsupported darwin keeps Accessibility URL; linux is Windows/macOS-only", () => {
   const d = describeDesktopUiUnsupported("darwin");
   assert.strictEqual(d.ok, false);
   assert.strictEqual(d.code, "DESKTOP_UI_UNSUPPORTED");
   assert.match(d.error, /DESKTOP_UI_UNSUPPORTED/);
-  assert.match(d.error, /MACOS_ACCESSIBILITY/);
+  assert.match(d.error, /Accessibility/i);
   assert.strictEqual(d.accessibilitySettingsUrl, MACOS_ACCESSIBILITY_SETTINGS_URL);
   assert.match(d.hint, /openAccessibilitySettings/);
   const linux = describeDesktopUiUnsupported("linux");
   assert.strictEqual(linux.ok, false);
   assert.strictEqual(linux.code, "DESKTOP_UI_UNSUPPORTED");
+  assert.match(linux.error, /Windows\/macOS/i);
   assert.strictEqual(linux.accessibilitySettingsUrl, undefined);
+});
+
+check("macosAccessibilityHint describes live mouse/keyboard automation", () => {
+  assert.match(macosAccessibilityHint(), /Accessibility/i);
+  assert.match(macosAccessibilityHint(), /Privacy_Accessibility/);
+  assert.match(macosAccessibilityHint(), /moveMouse|click|typeText|hotkey/i);
+  assert.doesNotMatch(macosAccessibilityHint(), /Windows-only/i);
+});
+
+check("buildMacosMouseJxaScript flips Y and can click", () => {
+  const move = buildMacosMouseJxaScript("moveMouse", 100, 200);
+  assert.match(move, /CGEventCreateMouseEvent/);
+  assert.match(move, /displayH - y/);
+  assert.match(move, /var x = 100/);
+  assert.match(move, /var y = 200/);
+  assert.doesNotMatch(move, /LeftMouseDown/);
+  const click = buildMacosMouseJxaScript("click", 10, 20);
+  assert.match(click, /LeftMouseDown/);
+  assert.match(click, /LeftMouseUp/);
+  const cmd = buildMacosOsascriptCommand(click, "JavaScript");
+  assert.match(cmd, /^osascript -l JavaScript -e /);
+  assert.ok(cmd.includes("CGEventPost"));
+});
+
+check("buildMacosTypeTextScript escapes and maps newlines", () => {
+  const script = buildMacosTypeTextScript('hi "there"\nnext');
+  assert.match(script, /System Events/);
+  assert.match(script, /keystroke "hi \\"there\\"/);
+  assert.match(script, /key code 36/);
+  assert.match(script, /keystroke "next"/);
+  assert.strictEqual(applescriptStringLiteral('a"b'), '"a\\"b"');
+});
+
+check("parseDesktopHotkeyKeys SendKeys + cmd+ style", () => {
+  const ctrlS = parseDesktopHotkeyKeys("^s");
+  assert.strictEqual(ctrlS.error, undefined);
+  assert.strictEqual(ctrlS.modifiers.control, true);
+  assert.strictEqual(ctrlS.key, "s");
+  const cmdShiftS = parseDesktopHotkeyKeys("cmd+shift+s");
+  assert.strictEqual(cmdShiftS.modifiers.command, true);
+  assert.strictEqual(cmdShiftS.modifiers.shift, true);
+  assert.strictEqual(cmdShiftS.key, "s");
+  const enter = parseDesktopHotkeyKeys("{ENTER}");
+  assert.strictEqual(enter.key, "ENTER");
+  assert.strictEqual(parseDesktopHotkeyKeys("").error, "NO_KEYS");
+  const built = buildMacosHotkeyScript("#s");
+  assert.ok(built.script);
+  assert.match(built.script, /keystroke "s"/);
+  assert.match(built.script, /command down/);
+  const f5 = buildMacosHotkeyScript("{F5}");
+  assert.match(f5.script, /key code 96/);
+});
+
+check("summarizeMacosDesktopUiResult cancel/timeout/accessibility/ok", () => {
+  const canceled = summarizeMacosDesktopUiResult({ canceled: true, code: 130 }, { type: "click" });
+  assert.strictEqual(canceled.ok, false);
+  assert.strictEqual(canceled.code, "CANCELED");
+  assert.strictEqual(canceled.type, "click");
+  const timed = summarizeMacosDesktopUiResult({ timedOut: true, code: 124 }, { type: "typeText" });
+  assert.strictEqual(timed.code, "TIMEOUT");
+  assert.ok(isMacosAccessibilityDeniedMessage("osascript is not allowed assistive access."));
+  const denied = summarizeMacosDesktopUiResult(
+    { code: 1, stderr: "System Events got an error: osascript is not allowed assistive access." },
+    { type: "typeText" }
+  );
+  assert.strictEqual(denied.code, "MACOS_ACCESSIBILITY_DENIED");
+  assert.strictEqual(denied.accessibilitySettingsUrl, MACOS_ACCESSIBILITY_SETTINGS_URL);
+  const ok = summarizeMacosDesktopUiResult({ code: 0, stdout: "", stderr: "" }, { type: "moveMouse", x: 1, y: 2 });
+  assert.strictEqual(ok.ok, true);
+  assert.strictEqual(ok.x, 1);
+  const stub = describeMacosAccessibilityDenied("nope");
+  assert.strictEqual(stub.code, "MACOS_ACCESSIBILITY_DENIED");
+  assert.match(stub.error, /detail: nope/);
 });
 
 check("describeScreenshotPermissionGuidance darwin opens Screen Recording", () => {

@@ -43,6 +43,11 @@ const {
   describeScreenshotPermissionGuidance,
   describeAccessibilityPermissionGuidance,
   describeDesktopUiUnsupported,
+  buildMacosOsascriptCommand,
+  buildMacosMouseJxaScript,
+  buildMacosTypeTextScript,
+  buildMacosHotkeyScript,
+  summarizeMacosDesktopUiResult,
   pickLinuxScreenshotCli,
   buildLinuxScreenshotArgs,
   buildMacosScreenshotArgs,
@@ -1669,9 +1674,20 @@ ipcMain.handle("desktop:action", async (_evt, opts = {}) => {
     return { ok: true, type, ms };
   }
   const uiActions = type === "moveMouse" || type === "click" || type === "typeText" || type === "hotkey";
-  if (uiActions && process.platform !== "win32") {
-    return Object.assign({ type }, describeDesktopUiUnsupported(process.platform));
+  if (uiActions) {
+    return await runDesktopMouseKeyboardAction(type, opts);
   }
+  throw new Error("UNKNOWN_DESKTOP_ACTION");
+});
+
+/** Shared mouse/keyboard for IPC + MCP (Windows PowerShell / macOS osascript). */
+async function runDesktopMouseKeyboardAction(type, opts = {}) {
+  if (process.platform === "darwin") return runMacosDesktopUiAction(type, opts);
+  if (process.platform === "win32") return runWindowsDesktopUiAction(type, opts);
+  return Object.assign({ type }, describeDesktopUiUnsupported(process.platform));
+}
+
+async function runWindowsDesktopUiAction(type, opts = {}) {
   if (type === "moveMouse" || type === "click") {
     const x = Math.max(0, Math.round(Number(opts.x) || 0));
     const y = Math.max(0, Math.round(Number(opts.y) || 0));
@@ -1690,8 +1706,50 @@ ipcMain.handle("desktop:action", async (_evt, opts = {}) => {
     const ps = "Add-Type -AssemblyName System.Windows.Forms;[System.Windows.Forms.SendKeys]::SendWait(" + psQuote(keys) + ")";
     return Object.assign({ ok: true, type, keys }, await runPowerShell(ps));
   }
-  throw new Error("UNKNOWN_DESKTOP_ACTION");
-});
+  return Object.assign({ type }, describeDesktopUiUnsupported("win32"));
+}
+
+/** macOS mouse/keyboard via osascript (JXA CGEvent / System Events); Stop cancels via trackedExec. */
+async function runMacosDesktopUiAction(type, opts = {}) {
+  const timeout = Math.min(Math.max(Number(opts.timeout) || 20000, 1000), 60000);
+  if (type === "moveMouse" || type === "click") {
+    const x = Math.max(0, Math.round(Number(opts.x) || 0));
+    const y = Math.max(0, Math.round(Number(opts.y) || 0));
+    const script = buildMacosMouseJxaScript(type, x, y);
+    const cmd = buildMacosOsascriptCommand(script, "JavaScript");
+    const result = await trackedExec(cmd, { timeout, __stdoutLimit: 4000, __stderrLimit: 4000 });
+    return summarizeMacosDesktopUiResult(result, { type, x, y, engine: "jxa-cgevent" });
+  }
+  if (type === "typeText") {
+    const text = String(opts.text || "").slice(0, 4000);
+    const script = buildMacosTypeTextScript(text);
+    const cmd = buildMacosOsascriptCommand(script, "AppleScript");
+    const result = await trackedExec(cmd, { timeout, __stdoutLimit: 4000, __stderrLimit: 4000 });
+    return summarizeMacosDesktopUiResult(result, { type, chars: text.length, engine: "system-events" });
+  }
+  if (type === "hotkey") {
+    const keys = String(opts.keys || "").slice(0, 80);
+    const built = buildMacosHotkeyScript(keys);
+    if (built.error) {
+      return {
+        ok: false,
+        type,
+        keys,
+        code: built.error,
+        error: built.error === "NO_KEYS" ? "NO_KEYS" : "BAD_KEYS: use ^s / cmd+s / {ENTER}"
+      };
+    }
+    const cmd = buildMacosOsascriptCommand(built.script, "AppleScript");
+    const result = await trackedExec(cmd, { timeout, __stdoutLimit: 4000, __stderrLimit: 4000 });
+    return summarizeMacosDesktopUiResult(result, {
+      type,
+      keys,
+      modifiers: built.parsed && built.parsed.modifiers,
+      engine: "system-events"
+    });
+  }
+  return Object.assign({ type }, describeDesktopUiUnsupported("darwin"));
+}
 
 ipcMain.handle("desktop:screenshot", async () => {
   if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
@@ -2362,7 +2420,7 @@ const ORACLE_BUILTIN_MCP_TOOLS = [
   { name: "git_commit", description: "Commit git (Full Access; stagedOnly omite add -A; amend=true → --amend; noEdit con amend; AMEND_PUBLISHED si HEAD ya esta en upstream (usa forceAmend solo con OK del usuario); errores tipados NO_STAGED/AMEND_NOOP/AMEND_PUBLISHED/NOTHING_TO_COMMIT; sin push)", server: "oracle-builtin" },
   { name: "git_stash", description: "git stash list/show/push/pop/apply/drop/branch/rename (mutaciones: Full Access; apply/pop restoreIndex=--index; branch=stash branch; rename=store+drop; sin push remoto)", server: "oracle-builtin" },
   { name: "cancel_exec", description: "Cancelar comandos locales en curso", server: "oracle-builtin" },
-  { name: "desktop_action", description: "Control de escritorio (Full Access)", server: "oracle-builtin" },
+  { name: "desktop_action", description: "Control de escritorio (Full Access; openPath/openUrl/wait + moveMouse/click/typeText/hotkey en Windows/macOS; macOS requiere Accessibility)", server: "oracle-builtin" },
   { name: "open_preview", description: "Servir carpeta estatica y abrir navegador", server: "oracle-builtin" },
   { name: "http_request", description: "HTTP GET/POST generico con timeout + cancel (Stop)", server: "oracle-builtin" },
   { name: "download_file", description: "Descargar URL al workspace (Full Access)", server: "oracle-builtin" },
@@ -2423,7 +2481,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.58",
+          version: "2.9.59",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -2705,7 +2763,19 @@ async function executeBuiltinMcpTool(tool, args) {
             : "openUrl";
       return { ok: true, action: openedAction, url };
     }
-    return { ok: false, error: "desktop_action limited remotely: use openPath/openUrl/openScreenshotSettings/openAccessibilitySettings" };
+    if (action === "wait") {
+      const ms = Math.min(Math.max(Number(args.ms) || 500, 0), 30000);
+      await new Promise((r) => setTimeout(r, ms));
+      return { ok: true, type: action, ms };
+    }
+    if (action === "moveMouse" || action === "click" || action === "typeText" || action === "hotkey") {
+      return await runDesktopMouseKeyboardAction(action, args || {});
+    }
+    return {
+      ok: false,
+      error:
+        "desktop_action unknown action: use openPath/openUrl/openScreenshotSettings/openAccessibilitySettings/wait/moveMouse/click/typeText/hotkey"
+    };
   }
   if (tool === "open_preview") {
     return await openProjectPreview(args);
@@ -2749,7 +2819,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.58",
+      version: "2.9.59",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,

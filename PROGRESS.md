@@ -39,8 +39,8 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Local models (Ollama, LM Studio, Groq, OpenRouter, Pollinations) | Working |
 | Settings Models tab: key badges + local provider readiness | Working (preferred-missing streak/expire + live relative last-check / last-error age + retry countdown + **soft health-chip refresh / 30s soft re-probe**) |
 | Settings General: screenshot permission guidance | Working (**macOS Screen Recording deep-link**; **Wayland portal/PipeWire stack chips + recheck**) |
-| Settings General: Accessibility permission guidance | Working (**macOS Accessibility TCC deep-link**; prepare for future AX UI automation) |
-| MCP client manager + bridge + install configs | Working (`oracle_git_commit` + `oracle_git_stash` branch/rename/restoreIndex; status shares IPC path; web_search/web_fetch use timed cascade; download_file + **http_request** + **unzip** share cancellable paths; **external callTool + listTools timed/cancellable with connect inside race + aggressive stdio kill + Unix process-group + Windows taskkill /T tree-kill**) |
+| Settings General: Accessibility permission guidance | Working (**macOS Accessibility TCC deep-link**; required for macOS mouse/keyboard) |
+| MCP client manager + bridge + install configs | Working (`oracle_git_commit` + `oracle_git_stash` branch/rename/restoreIndex; status shares IPC path; web_search/web_fetch use timed cascade; download_file + **http_request** + **unzip** share cancellable paths; **desktop_action** mouse/keyboard on Windows/macOS; **external callTool + listTools timed/cancellable with connect inside race + aggressive stdio kill + Unix process-group + Windows taskkill /T tree-kill**) |
 | Automations tick + cloud sync (Supabase) | Working |
 | Desktop openPath / openUrl / wait | Cross-platform (`openUrl` allows http(s) + macOS Screen Recording **and Accessibility** privacy URLs only) |
 | Desktop openScreenshotSettings | macOS → System Settings Privacy → Screen Recording |
@@ -49,17 +49,19 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Wayland capture stack probe | Detects `xdg-desktop-portal` + backends (gnome/kde/wlr/hyprland/gtk) + PipeWire socket/CLI; exposed via `envInfo.waylandCapture` |
 | Screenshot failure toast | Workspace status + agent lines include **portal/PipeWire stack note** (embedded Stack: / live `waylandCapture` / summary) |
 | Workspace Wayland fail actions | After Wayland screenshot failure, status line offers **Recheck portal / PipeWire** + **Capture screen** retry; **cleared when unrelated workspace status overwrites** via `setWorkspaceStatus` |
-| Desktop mouse/keyboard | Windows-only (clear error elsewhere; **macOS DESKTOP_UI_UNSUPPORTED includes Accessibility deep-link hint**) |
+| Desktop mouse/keyboard | **Windows + macOS** (macOS via osascript JXA CGEvent + System Events; Accessibility TCC; `MACOS_ACCESSIBILITY_DENIED`; Linux still `DESKTOP_UI_UNSUPPORTED`) |
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
-| Smoke tests | `npm run check` (HTML JS + preload API + git incl. **stash branch/rename agent dry-run** + desktop incl. **unzip cancel/timeout helpers** + local-model + provider-helpers + web-helpers + **mcp-helpers** callTool + **listTools** + **connect-inside-callTool race** + **stdio force-close** + **process-group kill** + **Windows taskkill /T tree-kill**) |
+| Smoke tests | `npm run check` (HTML JS + preload API + git incl. **stash branch/rename agent dry-run** + desktop incl. **unzip cancel/timeout** + **macOS mouse/keyboard helpers** + local-model + provider-helpers + web-helpers + **mcp-helpers** callTool + **listTools** + **connect-inside-callTool race** + **stdio force-close** + **process-group kill** + **Windows taskkill /T tree-kill**) |
 
-## Done this run (v2.9.58)
-- Workspace/MCP `unzip` now shares `runUnzip` via `trackedExec` so Stop / `cancelExec` aborts mid-extract (was raw `exec`, uncancellable).
-- Pure helpers: `buildUnzipCommand`, `clampUnzipTimeoutMs`, `summarizeUnzipResult` (+ `UNZIP_TIMEOUT_MS` 120s / max 300s) in `lib/desktop-helpers.js`.
-- Typed `CANCELED` / `TIMEOUT` results for IPC + MCP; agent lines `unzip CANCELED|TIMEOUT` (+ stop on cancel); optional `timeout` passthrough.
-- `check:desktop` + preload asserts; version → 2.9.58.
+## Done this run (v2.9.59)
+- macOS `moveMouse` / `click` / `typeText` / `hotkey` via shared `runDesktopMouseKeyboardAction` (IPC + MCP `desktop_action`).
+- Pure helpers: `buildMacosMouseJxaScript`, `buildMacosTypeTextScript`, `parseDesktopHotkeyKeys`, `buildMacosHotkeyScript`, `summarizeMacosDesktopUiResult`, `describeMacosAccessibilityDenied` (+ osascript command builder).
+- Mouse uses JXA/Cocoa CGEvent (Y-flipped); typing/hotkeys use System Events; Stop cancels via `trackedExec`.
+- Hotkeys accept SendKeys (`^s`, `{ENTER}`) and mac-friendly `cmd+s` / `command+shift+s`.
+- Typed `MACOS_ACCESSIBILITY_DENIED` / `CANCELED` / `TIMEOUT`; agent + Settings copy updated; Linux remains unsupported.
+- `check:desktop` + preload asserts; version → 2.9.59.
 
 ## Next priorities
-1. Future: real macOS AX mouse/keyboard automation once Accessibility is granted (still Windows-only today).
+1. Optional: richer macOS AX targeting (click by role/title) beyond coordinate CGEvent / System Events keystroke.
 2. Keep stash/git dry-run helpers in sync if new stash actions are added.
 3. Surface `setWorkspaceStatus` for any remaining agent-driven workspace status toasts if added later.
