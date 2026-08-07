@@ -22,6 +22,7 @@ const requiredApis = [
   ["gitLog", "git:log"],
   ["gitBranch", "git:branch"],
   ["gitPull", "git:pull"],
+  ["gitFetch", "git:fetch"],
   ["captureScreenshot", "desktop:screenshot"],
   ["desktopAction", "desktop:action"],
   ["mcpListTools", "mcp:listTools"],
@@ -82,6 +83,18 @@ if (!/signal:\s*providerSignal\s*\(\s*\)/.test(html)) {
 }
 if (!/function\s+formatScreenshotError\s*\(/.test(html) || !/shotWaylandHint/.test(html)) {
   console.error("MISSING screenshot Wayland UX helpers in ORACLE.html");
+  failed += 1;
+}
+if (!/function\s+formatGitSyncResult\s*\(/.test(html) || !/\bgitFetch\b/.test(html)) {
+  console.error("MISSING gitFetch / formatGitSyncResult wiring in ORACLE.html");
+  failed += 1;
+}
+if (!/summarizeGitSyncResult/.test(main) || !/lib\/git-helpers\.js/.test(main)) {
+  console.error("MISSING summarizeGitSyncResult / lib/git-helpers.js wiring in main.js");
+  failed += 1;
+}
+if (!/git_fetch/.test(main)) {
+  console.error("MISSING git_fetch MCP builtin in main.js");
   failed += 1;
 }
 

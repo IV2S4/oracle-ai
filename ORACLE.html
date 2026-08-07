@@ -593,7 +593,7 @@ body{
     { id: 122, name: "Arquitecto IA local/offline", instruction: "Cuando el usuario quiera capacidades sin API keys ni pagos, prioriza opciones locales o browser-native: WebLLM para LLM con WebGPU, Transformers.js para vision/audio/NLP en navegador, Canvas/WebCodecs/MediaRecorder para video local, y modelos open-weight cuando el equipo lo soporte. Explica limites de GPU/RAM y propone integraciones incrementales y reversibles.", on: true, builtIn: true },
     { id: 123, name: "Director de video AI", instruction: "Para video, convierte prompts en direccion cinematografica: duracion, plano, camara, movimiento, lente, iluminacion, ritmo, escena, estilo, resolucion y formato. Si hay modo local, genera escenas procedural/canvas exportables; si hay modo AI, prepara prompts compatibles con Puter txt2vid/Veo/Sora.", on: true, builtIn: true },
     { id: 124, name: "Cursor Code Surgeon", instruction: "Edita codigo como Cursor/Claude Code: siempre lee readFile antes de cambiar; prefiere patchFile/editFile con oldText/newText exactos en lugar de reescribir archivos enteros; usa grep para localizar simbolos; despues de cada cambio ejecuta runBuild o runTest; si falla, analiza stderr, corrige y reintenta hasta exit 0.", on: true, builtIn: true },
-    { id: 125, name: "Git workflow local", instruction: "Antes de cambios grandes usa gitStatus/gitBranch/gitLog; tras editar revisa gitDiff; gitPull solo si el usuario pide actualizar (ff-only, sin push); gitCommit solo si el usuario lo pide o la tarea lo requiere. Nunca hagas commit sin mensaje claro ni push.", on: true, builtIn: true },
+    { id: 125, name: "Git workflow local", instruction: "Antes de cambios grandes usa gitStatus/gitBranch/gitLog; tras editar revisa gitDiff; si el usuario pide actualizar: primero gitFetch para inspeccionar remotos, luego gitPull (ff-only, sin push). Si gitPull falla con NON_FF/CONFLICT/DIRTY_WORKTREE, explica el hint y no fuerces merge/rebase/push. gitCommit solo si el usuario lo pide o la tarea lo requiere. Nunca hagas commit sin mensaje claro ni push.", on: true, builtIn: true },
     { id: 126, name: "Brand & Visual Designer", instruction: "Para webs/apps: define marca, tipografias expresivas (no Inter/Roboto/Arial), paleta cromatica con 2+ acentos saturados, atmosfera (gradientes/imagen), hero full-bleed y jerarquia clara. PROHIBIDO monocromo blanco/negro/gris salvo pedido explicito. Evita cards innecesarias, pills genericos y layouts plantilla.", on: true, builtIn: true },
     { id: 127, name: "Frontend Performance", instruction: "Optimiza Core Web Vitals: reduce JS/CSS, lazy-load imagenes, tipografia eficiente, evitar layout shift, estados de carga, y entrega HTML usable sin frameworks pesados salvo que el brief lo pida.", on: true, builtIn: true },
     { id: 128, name: "Security Reviewer", instruction: "Revisa XSS, inyeccion, secretos en cliente, auth/CORS debil, path traversal, comandos peligrosos y dependencias dudosas. Prioriza hallazgos criticos con remediacion concreta antes del resumen.", on: true, builtIn: true },
@@ -831,6 +831,19 @@ body{
     if (e && e.code === "CANCELED") return true;
     var msg = String((e && e.message) || e || "");
     return /^(Cancelado|CANCELED)\b/i.test(msg) || /aborted|The user aborted|provider chat aborted/i.test(msg);
+  }
+  function formatGitSyncResult(label, r) {
+    r = r || {};
+    if (r.error && !r.code && r.ok !== false && r.timedOut == null && r.canceled == null && !r.stderr && !r.stdout) {
+      return label + " error: " + r.error;
+    }
+    var code = r.error || (r.timedOut ? "TIMEOUT" : (r.canceled ? "CANCELED" : null));
+    var head = label + (r.ok ? " OK" : (" FAIL" + (code ? " [" + code + "]" : "")));
+    var parts = [head + " (exit " + (r.code != null ? r.code : "?") + ")"];
+    if (r.hint) parts.push("hint: " + r.hint);
+    if (r.stdout) parts.push(String(r.stdout).slice(0, 2000));
+    if (r.stderr) parts.push("[stderr]\n" + String(r.stderr).slice(0, 1000));
+    return parts.join("\n");
   }
   function cancelError() {
     var err = new Error("Cancelado");
@@ -2294,7 +2307,7 @@ body{
   function actionsNeedApproval(actions) {
     return actions.some(function (a) {
       var ty = a.type;
-      return ty === "writeFile" || ty === "patchFile" || ty === "editFile" || ty === "runCommand" || ty === "deletePath" || ty === "runBuild" || ty === "runTest" || ty === "gitCommit" || ty === "desktopAction";
+      return ty === "writeFile" || ty === "patchFile" || ty === "editFile" || ty === "runCommand" || ty === "deletePath" || ty === "runBuild" || ty === "runTest" || ty === "gitCommit" || ty === "gitPull" || ty === "gitFetch" || ty === "desktopAction";
     });
   }
   function planActionsSummary(actions) {
@@ -2302,6 +2315,9 @@ body{
       if (a.type === "writeFile" || a.type === "patchFile" || a.type === "editFile") return a.type + ": " + (a.path || "?");
       if (a.type === "runCommand") return "runCommand: " + String(a.command || "").slice(0, 90);
       if (a.type === "deletePath") return "delete: " + (a.path || "?");
+      if (a.type === "gitPull" || a.type === "gitFetch") {
+        return a.type + (a.remote || a.branch ? (": " + [a.remote, a.branch].filter(Boolean).join("/")) : "");
+      }
       return a.type || "action";
     });
   }
@@ -2723,7 +2739,7 @@ body{
     var s = getCore().sys.replace(/ORACLE/g, S.aiName);
     if (isAgentMode()) {
       s += "\n\nMODO AGENTE BUILDER (como Cursor/Claude Code): Eres un ingeniero autonomo que EJECUTA, no un planificador. Flujo: 1) si hay proyecto, listFiles/readFile; 2) escribe o parchea codigo REAL completo; 3) runBuild/runTest; 4) si falla, patch y reintenta. Maximo 24 pasos. Prioriza ACCIONES sobre texto.";
-      s += "\n\nACCIONES BUILDER: {\"type\":\"detectProject\"}, {\"type\":\"grep\",\"pattern\":\"funcName\"}, {\"type\":\"readFile\",\"path\":\"...\"}, {\"type\":\"readFiles\",\"paths\":[\"a.ts\",\"b.ts\"]}, {\"type\":\"patchFile\",\"path\":\"...\",\"oldText\":\"...\",\"newText\":\"...\"}, {\"type\":\"editFile\",...} (alias patch), {\"type\":\"writeFile\",\"path\":\"...\",\"text\":\"...\"} (solo archivos nuevos), {\"type\":\"runBuild\"}, {\"type\":\"runTest\"}, {\"type\":\"runBuild\",\"kind\":\"install\"}, {\"type\":\"runBuild\",\"kind\":\"lint\"}, {\"type\":\"parseErrors\",\"text\":\"stderr...\"}, {\"type\":\"gitStatus\"}, {\"type\":\"gitDiff\",\"path\":\"...\"}, {\"type\":\"gitLog\",\"limit\":20}, {\"type\":\"gitBranch\"}, {\"type\":\"gitPull\"} (solo si el usuario pide actualizar; ff-only, sin push), {\"type\":\"gitCommit\",\"message\":\"...\"} (solo si el usuario lo pide), {\"type\":\"runCommand\",\"command\":\"...\",\"cwd\":\"...\",\"timeout\":90000}.";
+      s += "\n\nACCIONES BUILDER: {\"type\":\"detectProject\"}, {\"type\":\"grep\",\"pattern\":\"funcName\"}, {\"type\":\"readFile\",\"path\":\"...\"}, {\"type\":\"readFiles\",\"paths\":[\"a.ts\",\"b.ts\"]}, {\"type\":\"patchFile\",\"path\":\"...\",\"oldText\":\"...\",\"newText\":\"...\"}, {\"type\":\"editFile\",...} (alias patch), {\"type\":\"writeFile\",\"path\":\"...\",\"text\":\"...\"} (solo archivos nuevos), {\"type\":\"runBuild\"}, {\"type\":\"runTest\"}, {\"type\":\"runBuild\",\"kind\":\"install\"}, {\"type\":\"runBuild\",\"kind\":\"lint\"}, {\"type\":\"parseErrors\",\"text\":\"stderr...\"}, {\"type\":\"gitStatus\"}, {\"type\":\"gitDiff\",\"path\":\"...\"}, {\"type\":\"gitLog\",\"limit\":20}, {\"type\":\"gitBranch\"}, {\"type\":\"gitFetch\"} (inspeccionar remotos sin merge), {\"type\":\"gitPull\"} (solo si el usuario pide actualizar; ff-only, sin push; errores tipados NON_FF/CONFLICT/DIRTY…), {\"type\":\"gitCommit\",\"message\":\"...\"} (solo si el usuario lo pide), {\"type\":\"runCommand\",\"command\":\"...\",\"cwd\":\"...\",\"timeout\":90000}.";
       s += "\n\nREGLA CURSOR: NUNCA escribas 'Paso 1/Paso 2' ni bloques ```json sueltos con una accion. Emite UN solo bloque ```oracle-actions con {\"actions\":[...]} y el contenido COMPLETO de cada archivo. EJECUTA: crea, edita, instala, compila, arregla errores en bucle. En updates: PRESERVA lo que funciona — usa patchFile, NO deletePath ni reescribas el proyecto entero salvo que el usuario lo pida.";
       s += "\n\nCALIDAD UI PRO + ORIGINALIDAD (CRITICO — builds feos = FALLO):\n"
         + "OBLIGATORIO en cada web: 1) <link> Google Fonts expresivas (NO Inter/Roboto/Arial/system), 2) CSS embebido >=400 lineas utiles O styles.css completo con :root variables, flex/grid, clamp(), gradientes, 3) hero full-bleed con imagen Unsplash https://images.unsplash.com/... (nunca rutas relativas img/, ./assets, fotos locales), 4) paleta cromatica (2+ acentos saturados; PROHIBIDO solo blanco/gris), 5) tipografia display + body distintas, 6) espaciado generoso (padding secciones 64–96px), 7) formularios estilizados (inputs con border-radius, focus ring, boton CTA con gradiente), 8) minimo 4 secciones + nav + footer, 9) JS de interaccion (menu/filtros/form).\n"
@@ -2772,7 +2788,7 @@ body{
     s += "\n\nAGENTE MULTI-PASO: continua actuando por tu cuenta hasta que la tarea quede terminada o hasta que falte una decision real del usuario. HERRAMIENTAS DE AGENTE (todas disponibles con cualquier modelo Claude/GPT/Gemini): puedes ACTUAR devolviendo al FINAL de tu mensaje un unico bloque ```oracle-actions con JSON valido {\"actions\":[ ... ]}. Tras ejecutarse recibiras el resultado y podras continuar en varios pasos. Acciones web SIEMPRE disponibles: {\"type\":\"webSearch\",\"query\":\"texto\"}, {\"type\":\"fetchUrl\",\"url\":\"https://...\"}, {\"type\":\"githubSearch\",\"query\":\"...\",\"kind\":\"repositories|code\"}, {\"type\":\"npmSearch\",\"query\":\"...\"}, {\"type\":\"screenshot\"} para ver el escritorio. Para datos actuales, codigo open source o del mundo real NO inventes: emite webSearch/githubSearch/npmSearch/fetchUrl/screenshot y espera el resultado.";
     if (S.google && S.google.connected) s += " CORREO Y AGENDA conectados (Gmail/Google Calendar de " + (S.google.email||"") + "): {\"type\":\"listEmails\",\"query\":\"in:inbox\",\"max\":8}, {\"type\":\"sendEmail\",\"to\":\"a@b.com\",\"subject\":\"...\",\"body\":\"...\"}, {\"type\":\"listEvents\",\"max\":10}, {\"type\":\"createEvent\",\"summary\":\"...\",\"start\":\"2026-07-03T15:00:00\",\"end\":\"2026-07-03T16:00:00\",\"location\":\"...\"} (fechas ISO 8601). Confirma con el usuario antes de enviar correos o crear eventos importantes.";
     if (S.workspace.fullAccess) s += " ARCHIVOS, COMANDOS Y ESCRITORIO (Full Access activo): {\"type\":\"readFile\",\"path\":\"C:/ruta\"}, {\"type\":\"listFiles\",\"limit\":120}, {\"type\":\"searchFiles\",\"query\":\"texto\"}, {\"type\":\"grep\",\"pattern\":\"regex\"}, {\"type\":\"patchFile\",\"path\":\"...\",\"oldText\":\"...\",\"newText\":\"...\"}, {\"type\":\"writeFile\",\"path\":\"C:/ruta/archivo\",\"text\":\"...\"}, {\"type\":\"detectProject\"}, {\"type\":\"runBuild\"}, {\"type\":\"runTest\"}, {\"type\":\"runBuild\",\"kind\":\"install\"}, {\"type\":\"runCommand\",\"command\":\"...\",\"cwd\":\"C:/ruta\"}, {\"type\":\"deletePath\",\"path\":\"C:/ruta\"}, {\"type\":\"desktopAction\",...}.";
-    s += "\n\nMCP COMPLETO (bidireccional): ORACLE es servidor MCP (oracle_*) y cliente de tus MCP externos. Builtin: web_search, web_fetch, github_search, read_file, write_file, run_command, cancel_exec, grep, detect_project, build, git_status, git_diff, git_log, git_branch, git_pull, git_commit, desktop_action, open_preview, http_request, download_file, unzip, clipboard_read, clipboard_write, env_info, screenshot. write_file/run_command/build/git_pull/git_commit requieren Full Access. En oracle-actions usa camelCase (openPreview, httpRequest, gitLog…) o mcpTool con esos nombres. Externos: {\"type\":\"mcpTool\",\"tool\":\"NombreServidor/herramienta\",\"arguments\":{...}}. Lista: mcpListTools / mcpListServers.";
+    s += "\n\nMCP COMPLETO (bidireccional): ORACLE es servidor MCP (oracle_*) y cliente de tus MCP externos. Builtin: web_search, web_fetch, github_search, read_file, write_file, run_command, cancel_exec, grep, detect_project, build, git_status, git_diff, git_log, git_branch, git_fetch, git_pull, git_commit, desktop_action, open_preview, http_request, download_file, unzip, clipboard_read, clipboard_write, env_info, screenshot. write_file/run_command/build/git_fetch/git_pull/git_commit requieren Full Access. En oracle-actions usa camelCase (openPreview, httpRequest, gitLog, gitFetch…) o mcpTool con esos nombres. Externos: {\"type\":\"mcpTool\",\"tool\":\"NombreServidor/herramienta\",\"arguments\":{...}}. Lista: mcpListTools / mcpListServers.";
     s += "\n\nAUTO-PROVEEDOR: Groq → Pollinations → APIs con key → Puter → Cursor MCP → Ollama/local. Si falla uno, ORACLE cambia automaticamente.";
     s += "\n\nHERRAMIENTAS EXTRA: {\"type\":\"openPreview\",\"path\":\"carpeta-proyecto\"} (localhost estatico sin npm run dev), {\"type\":\"httpRequest\",\"url\":\"https://...\",\"method\":\"GET\"}, {\"type\":\"downloadFile\",\"url\":\"...\",\"path\":\"...\"}, {\"type\":\"unzip\",\"path\":\"file.zip\",\"dest\":\"out\"}, {\"type\":\"clipboardRead\"}, {\"type\":\"clipboardWrite\",\"text\":\"...\"}, {\"type\":\"envInfo\"}, {\"type\":\"runCode\",\"lang\":\"js|python\",\"code\":\"...\"}.";
     var persona = getPersona();
@@ -2928,7 +2944,7 @@ body{
   function isKnownAgentAction(obj) {
     if (!obj || typeof obj !== "object" || Array.isArray(obj)) return false;
     var ty = String(obj.type || "");
-    return /^(detectProject|listFiles|searchFiles|grep|readFile|readFiles|writeFile|patchFile|editFile|mkdir|runCommand|runBuild|runTest|parseErrors|gitStatus|gitDiff|gitLog|gitBranch|gitPull|gitCommit|deletePath|desktopAction|webSearch|fetchUrl|githubSearch|npmSearch|screenshot|mcpTool|mcpListTools|mcpListServers|openPreview|httpRequest|downloadFile|clipboardRead|clipboardWrite|envInfo|unzip|runCode)$/i.test(ty);
+    return /^(detectProject|listFiles|searchFiles|grep|readFile|readFiles|writeFile|patchFile|editFile|mkdir|runCommand|runBuild|runTest|parseErrors|gitStatus|gitDiff|gitLog|gitBranch|gitFetch|gitPull|gitCommit|deletePath|desktopAction|webSearch|fetchUrl|githubSearch|npmSearch|screenshot|mcpTool|mcpListTools|mcpListServers|openPreview|httpRequest|downloadFile|clipboardRead|clipboardWrite|envInfo|unzip|runCode)$/i.test(ty);
   }
   function harvestJsonActionBlocks(text) {
     var src = String(text || ""), blocks = [], re = /```([^\n`]*)\n?([\s\S]*?)```/g, m, out = [];
@@ -2974,7 +2990,7 @@ body{
     return isBuildAppRequest(userText) || isBuildLikeRequest(userText) || isSiteEditRequest(userText) || isNewSiteCreateRequest(userText);
   }
   function actionNeedsFullAccess(ty) {
-    return ty === "mkdir" || ty === "writeFile" || ty === "patchFile" || ty === "editFile" || ty === "runCommand" || ty === "runBuild" || ty === "runTest" || ty === "deletePath" || ty === "desktopAction" || ty === "gitCommit" || ty === "gitPull" || ty === "downloadFile" || ty === "unzip" || ty === "openPreview";
+    return ty === "mkdir" || ty === "writeFile" || ty === "patchFile" || ty === "editFile" || ty === "runCommand" || ty === "runBuild" || ty === "runTest" || ty === "deletePath" || ty === "desktopAction" || ty === "gitCommit" || ty === "gitPull" || ty === "gitFetch" || ty === "downloadFile" || ty === "unzip" || ty === "openPreview";
   }
   function looksLikeBuildFailure(text) {
     return /\bexit [1-9]\d*\b|error TS\d+|SyntaxError|Module not found|Cannot find module|ENOENT|FAILED|failed to compile|npm ERR!|error\[E\d+\]/i.test(String(text || ""));
@@ -3345,10 +3361,13 @@ body{
           if (!api.gitPull) lines.push("gitPull no disponible");
           else {
             var gp = await api.gitPull({ remote: a.remote, branch: a.branch }).catch(function (e) { return { error: String(e.message || e) }; });
-            if (gp.error) lines.push("gitPull error: " + gp.error);
-            else if (gp.timedOut) lines.push("gitPull TIMEOUT");
-            else if (gp.canceled) lines.push("gitPull CANCELED");
-            else lines.push("git pull exit " + (gp.code || 0) + "\n" + (gp.stdout || "").slice(0, 2000) + (gp.stderr ? "\n[stderr]\n" + gp.stderr.slice(0, 1000) : ""));
+            lines.push(formatGitSyncResult("gitPull", gp));
+          }
+        } else if (ty === "gitFetch") {
+          if (!api.gitFetch) lines.push("gitFetch no disponible");
+          else {
+            var gf = await api.gitFetch({ remote: a.remote, branch: a.branch, all: a.all }).catch(function (e) { return { error: String(e.message || e) }; });
+            lines.push(formatGitSyncResult("gitFetch", gf));
           }
         } else if (ty === "listFiles") {
           if (!S.workspace.root && !S.workspace.fullAccess) { lines.push("listFiles: elige workspace o activa Full Access"); }

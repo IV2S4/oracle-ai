@@ -8,6 +8,7 @@ const os = require("os");
 const { exec, execFile } = require("child_process");
 let McpClientManager = null;
 try { McpClientManager = require("./mcp/client-manager.js").McpClientManager; } catch (e) { console.error("MCP SDK load failed:", e); }
+const { sanitizeGitRef, summarizeGitSyncResult } = require("./lib/git-helpers.js");
 
 let workspaceRoot = "";
 let fullAccess = false;
@@ -151,12 +152,6 @@ function cancelAllTrackedExecs() {
   }
   const chats = cancelAllProviderChats();
   return { ok: true, killed, abortedChats: chats.aborted || 0 };
-}
-
-function sanitizeGitRef(name) {
-  const s = String(name || "").trim();
-  if (!s || s.includes("..") || !/^[A-Za-z0-9._\-\/]+$/.test(s)) throw new Error("BAD_GIT_REF");
-  return s;
 }
 
 function getOracleWindows() {
@@ -954,14 +949,22 @@ ipcMain.handle("git:pull", async (_evt, opts = {}) => {
     if (opts.branch) args += " " + sanitizeGitRef(opts.branch);
   }
   const r = await gitExec(workspaceRoot, args, 120000);
-  return {
-    ok: r.code === 0 && !r.timedOut && !r.canceled,
-    code: r.code,
-    stdout: r.stdout,
-    stderr: r.stderr,
-    timedOut: !!r.timedOut,
-    canceled: !!r.canceled
-  };
+  return summarizeGitSyncResult(r, "pull");
+});
+
+ipcMain.handle("git:fetch", async (_evt, opts = {}) => {
+  if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
+  if (!workspaceRoot) throw new Error("NO_WORKSPACE");
+  let args = "fetch --prune";
+  if (opts.all) {
+    args = "fetch --all --prune";
+  } else if (opts.remote || opts.branch) {
+    const remote = sanitizeGitRef(opts.remote || "origin");
+    args = "fetch --prune " + remote;
+    if (opts.branch) args += " " + sanitizeGitRef(opts.branch);
+  }
+  const r = await gitExec(workspaceRoot, args, 120000);
+  return summarizeGitSyncResult(r, "fetch");
 });
 
 ipcMain.handle("workspace:parseErrors", async (_evt, opts = {}) => {
@@ -1967,7 +1970,8 @@ const ORACLE_BUILTIN_MCP_TOOLS = [
   { name: "git_diff", description: "Diff git del workspace", server: "oracle-builtin" },
   { name: "git_log", description: "Historial git (log) del workspace", server: "oracle-builtin" },
   { name: "git_branch", description: "Rama actual y lista de ramas", server: "oracle-builtin" },
-  { name: "git_pull", description: "git pull --ff-only (Full Access; sin push)", server: "oracle-builtin" },
+  { name: "git_pull", description: "git pull --ff-only (Full Access; sin push; errores tipados NON_FF/CONFLICT/DIRTY…)", server: "oracle-builtin" },
+  { name: "git_fetch", description: "git fetch --prune (Full Access; sin merge ni push)", server: "oracle-builtin" },
   { name: "git_commit", description: "Commit git (Full Access)", server: "oracle-builtin" },
   { name: "cancel_exec", description: "Cancelar comandos locales en curso", server: "oracle-builtin" },
   { name: "desktop_action", description: "Control de escritorio (Full Access)", server: "oracle-builtin" },
@@ -2031,7 +2035,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.18",
+          version: "2.9.19",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -2239,7 +2243,20 @@ async function executeBuiltinMcpTool(tool, args) {
       if (args.branch) gargs += " " + sanitizeGitRef(args.branch);
     }
     const r = await gitExec(workspaceRoot, gargs, 120000);
-    return { ok: r.code === 0 && !r.timedOut && !r.canceled, code: r.code, stdout: r.stdout, stderr: r.stderr, timedOut: !!r.timedOut, canceled: !!r.canceled };
+    return summarizeGitSyncResult(r, "pull");
+  }
+  if (tool === "git_fetch") {
+    if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
+    if (!workspaceRoot) throw new Error("NO_WORKSPACE");
+    let fargs = "fetch --prune";
+    if (args.all) fargs = "fetch --all --prune";
+    else if (args.remote || args.branch) {
+      const remote = sanitizeGitRef(args.remote || "origin");
+      fargs = "fetch --prune " + remote;
+      if (args.branch) fargs += " " + sanitizeGitRef(args.branch);
+    }
+    const r = await gitExec(workspaceRoot, fargs, 120000);
+    return summarizeGitSyncResult(r, "fetch");
   }
   if (tool === "git_commit") {
     if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
@@ -2352,7 +2369,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.18",
+      version: "2.9.19",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,

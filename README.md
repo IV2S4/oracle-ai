@@ -27,7 +27,8 @@ cp oracle-local-keys.example.js oracle-local-keys.js
 | Command | Purpose |
 |---------|---------|
 | `npm start` | Launch the Electron app |
-| `npm run check` | Syntax-check the embedded UI script in `ORACLE.html` |
+| `npm run check` | HTML JS syntax + preload API + git helper unit tests |
+| `npm run check:git` | Unit tests for `lib/git-helpers.js` |
 
 ## Architecture (high level)
 
@@ -36,8 +37,9 @@ cp oracle-local-keys.example.js oracle-local-keys.js
 | `main.js` | Electron main process, IPC tools, MCP bridge, Google APIs |
 | `preload.js` | Secure `window.oracleLocal` bridge |
 | `ORACLE.html` | Full UI + agent loop |
+| `lib/git-helpers.js` | Pure git ref sanitizer + pull/fetch error classification |
 | `mcp/` | MCP client manager + Oracle MCP server |
-| `scripts/check-html-js.js` | CI-friendly JS syntax check |
+| `scripts/check-*.js` | CI-friendly smoke / unit checks |
 
 ## Local-only secrets
 

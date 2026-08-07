@@ -15,7 +15,7 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Electron shell + static UI server (`ORACLE.html`) | Working |
 | Workspace FS tools (list/search/read/write/patch/grep/exec) | Working |
 | Project detect / build / test / parseErrors | Working |
-| Git status / diff / commit / log / branch / pull | Working (pull is ff-only; no push) |
+| Git status / diff / commit / log / branch / fetch / pull | Working (pull ff-only; typed sync errors; no push) |
 | Agent cancel mid-run (`cancelExec` + Stop button) | Working |
 | Provider chat/stream abort (Stop cancels in-flight LLM calls) | Working |
 | Exec timeouts report `timedOut` / exit 124 (not fake success) | Working |
@@ -30,20 +30,19 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Desktop screenshot | Electron `desktopCapturer` (+ Windows PowerShell fallback); Wayland permission guidance |
 | Desktop mouse/keyboard | Windows-only (clear error elsewhere) |
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
-| Smoke tests | `npm run check` (HTML JS syntax + preload API surface) |
+| Smoke tests | `npm run check` (HTML JS + preload API + git helpers unit tests) |
 
-## Done this run (v2.9.18)
-- Detect Linux display server (`XDG_SESSION_TYPE` / `WAYLAND_DISPLAY` / `DISPLAY`) via `detectDisplayServer`.
-- Screenshot failures on Wayland return actionable `WAYLAND_SCREEN_CAPTURE` guidance (portal permission, xdg-desktop-portal, X11 / `ELECTRON_OZONE_PLATFORM_HINT=x11`, PipeWire).
-- Reject blank/black `desktopCapturer` thumbnails as `BLANK_SCREEN_THUMBNAIL` (common when Wayland share was denied).
-- MCP builtin `screenshot` now uses the same `captureScreenshotWithFallback` path as the IPC tool (no longer PowerShell-only).
-- `envInfo` (IPC + MCP) reports `displayServer` / `wayland` / `x11` and a Wayland screenshot hint.
-- UI + agent follow-ups surface localized Wayland capture hints; smoke checks cover the new helpers.
-- Bumped app/bridge/fallback version to 2.9.18.
+## Done this run (v2.9.19)
+- Extracted pure `lib/git-helpers.js` (`sanitizeGitRef`, `classifyGitSyncFailure`, `summarizeGitSyncResult`).
+- `gitPull` (IPC + MCP builtin) now returns typed `error` + actionable `hint` for NON_FF / CONFLICT / DIRTY_WORKTREE / AUTH / NETWORK / NO_UPSTREAM / BAD_REF / TIMEOUT / CANCELED.
+- Added `gitFetch` (`git fetch --prune`, optional remote/branch/`all`) across preload, agent actions, MCP builtin, and bridge tools.
+- Agent UI formats sync results via `formatGitSyncResult`; git skill prompts prefer fetch-then-ff-only-pull and never force merge/push.
+- Added `npm run check:git` unit smoke tests; wired into `npm run check`.
+- Bumped app/bridge/`envInfo` version to 2.9.19.
 
 ## Next priorities
-1. Harden gitPull conflict messaging + optional fetch-only helper (`gitFetch`).
-2. Lightweight unit tests for `summarizeExecError` / git ref sanitizer / `detectDisplayServer` without Electron.
-3. Persist preferred Ollama/LM model across model-card presets more explicitly in agent prompts.
-4. Optional staged-only git commit / richer branch UI in the workspace panel.
-5. Optional PipeWire/`grim` Linux screenshot fallback when Electron capture stays blank on Wayland.
+1. Expand unit tests for `summarizeExecError` / `detectDisplayServer` (more pure helpers out of `main.js`).
+2. Persist preferred Ollama/LM model across model-card presets more explicitly in agent prompts.
+3. Optional staged-only git commit / richer branch UI in the workspace panel.
+4. Optional PipeWire/`grim` Linux screenshot fallback when Electron capture stays blank on Wayland.
+5. Surface git sync error chips in the workspace panel (not only agent terminal).
