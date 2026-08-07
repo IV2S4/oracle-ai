@@ -230,8 +230,12 @@ if (!/function\s+formatAmendSafetyChip\s*\(/.test(gitHelpers)) {
   console.error("MISSING formatAmendSafetyChip helper in lib/git-helpers.js");
   failed += 1;
 }
-if (!/resolveGitStashPlan/.test(main) || !/summarizeGitStashResult/.test(main) || !/function\s+runGitStash\s*\(/.test(main) || !/stash push/.test(main)) {
+if (!/resolveGitStashPlan/.test(main) || !/summarizeGitStashResult/.test(main) || !/function\s+runGitStash\s*\(/.test(main) || !/buildGitStashArgs/.test(main)) {
   console.error("MISSING git stash helpers wiring in main.js");
+  failed += 1;
+}
+if (!/stash push/.test(gitHelpers) || !/function\s+buildGitStashArgs\s*\(/.test(gitHelpers)) {
+  console.error("MISSING buildGitStashArgs / stash push args in lib/git-helpers.js");
   failed += 1;
 }
 if (!/git_fetch/.test(main)) {
