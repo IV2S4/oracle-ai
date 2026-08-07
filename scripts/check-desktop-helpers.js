@@ -28,6 +28,12 @@ const {
   buildMacosTypeTextScript,
   parseDesktopHotkeyKeys,
   buildMacosHotkeyScript,
+  normalizeMacosAxRole,
+  resolveMacosAxQuery,
+  buildMacosAxScript,
+  parseMacosAxScriptOutput,
+  classifyMacosAxFailure,
+  summarizeMacosAxResult,
   isMacosAccessibilityDeniedMessage,
   describeMacosAccessibilityDenied,
   summarizeMacosDesktopUiResult,
@@ -517,8 +523,82 @@ check("describeDesktopUiUnsupported darwin keeps Accessibility URL; linux is Win
 check("macosAccessibilityHint describes live mouse/keyboard automation", () => {
   assert.match(macosAccessibilityHint(), /Accessibility/i);
   assert.match(macosAccessibilityHint(), /Privacy_Accessibility/);
-  assert.match(macosAccessibilityHint(), /moveMouse|click|typeText|hotkey/i);
+  assert.match(macosAccessibilityHint(), /moveMouse|click|typeText|hotkey|clickAx|listAx/i);
   assert.doesNotMatch(macosAccessibilityHint(), /Windows-only/i);
+});
+
+check("normalizeMacosAxRole aliases and AX* passthrough", () => {
+  assert.strictEqual(normalizeMacosAxRole("button").role, "AXButton");
+  assert.strictEqual(normalizeMacosAxRole("textfield").role, "AXTextField");
+  assert.strictEqual(normalizeMacosAxRole("AXLink").role, "AXLink");
+  assert.strictEqual(normalizeMacosAxRole("").role, "");
+  assert.strictEqual(normalizeMacosAxRole("not-a-role").error, "BAD_AX_ROLE");
+});
+
+check("resolveMacosAxQuery requires role or title and accepts aliases", () => {
+  const bad = resolveMacosAxQuery({});
+  assert.strictEqual(bad.ok, false);
+  assert.strictEqual(bad.code, "BAD_AX_QUERY");
+  const q = resolveMacosAxQuery({ action: "listAx", role: "button", name: "Save", process: "TextEdit", index: 1 });
+  assert.strictEqual(q.ok, true);
+  assert.strictEqual(q.mode, "list");
+  assert.strictEqual(q.role, "AXButton");
+  assert.strictEqual(q.title, "Save");
+  assert.strictEqual(q.process, "TextEdit");
+  assert.strictEqual(q.index, 1);
+  assert.strictEqual(q.match, "contains");
+  const exact = resolveMacosAxQuery({ title: "OK", match: "exact" });
+  assert.strictEqual(exact.ok, true);
+  assert.strictEqual(exact.match, "exact");
+  assert.strictEqual(resolveMacosAxQuery({ role: "nope", title: "x" }).code, "BAD_AX_ROLE");
+  assert.strictEqual(resolveMacosAxQuery({ title: "x", index: -1 }).code, "BAD_AX_INDEX");
+});
+
+check("buildMacosAxScript emits System Events AX search + click/list protocol", () => {
+  const click = buildMacosAxScript("click", {
+    role: "AXButton",
+    title: 'Save "now"',
+    process: "",
+    index: 0,
+    match: "contains",
+    limit: 20
+  });
+  assert.match(click, /System Events/);
+  assert.match(click, /entire contents/);
+  assert.match(click, /set doClick to true/);
+  assert.match(click, /AX_CLICKED/);
+  assert.match(click, /AX_HIT/);
+  assert.match(click, /Save \\"now\\"/);
+  const list = buildMacosAxScript("list", { role: "AXButton", title: "OK", limit: 5 });
+  assert.match(list, /set doClick to false/);
+  assert.match(list, /AX_DONE/);
+  const cmd = buildMacosOsascriptCommand(click, "AppleScript");
+  assert.match(cmd, /^osascript -e /);
+});
+
+check("parseMacosAxScriptOutput + summarizeMacosAxResult", () => {
+  const parsed = parseMacosAxScriptOutput(
+    "AX_HIT\t0\tAXButton\tSave\tSave button\nAX_HIT\t1\tAXButton\tCancel\t\nAX_CLICKED\t0\tAXButton\tSave\nAX_DONE\t2\n"
+  );
+  assert.strictEqual(parsed.hits.length, 2);
+  assert.strictEqual(parsed.clicked.name, "Save");
+  assert.strictEqual(parsed.total, 2);
+  assert.strictEqual(classifyMacosAxFailure('error "AX_NOT_FOUND"'), "AX_NOT_FOUND");
+  const ok = summarizeMacosAxResult(
+    { code: 0, stdout: "AX_HIT\t0\tAXButton\tOK\t\nAX_CLICKED\t0\tAXButton\tOK\nAX_DONE\t1\n", stderr: "" },
+    { type: "clickAx", role: "AXButton", title: "OK" }
+  );
+  assert.strictEqual(ok.ok, true);
+  assert.strictEqual(ok.clicked.role, "AXButton");
+  assert.strictEqual(ok.total, 1);
+  const missing = summarizeMacosAxResult(
+    { code: 1, stdout: "", stderr: "execution error: AX_NOT_FOUND (-2700)" },
+    { type: "clickAx" }
+  );
+  assert.strictEqual(missing.ok, false);
+  assert.strictEqual(missing.code, "AX_NOT_FOUND");
+  const canceled = summarizeMacosAxResult({ canceled: true, code: 130 }, { type: "listAx" });
+  assert.strictEqual(canceled.code, "CANCELED");
 });
 
 check("buildMacosMouseJxaScript flips Y and can click", () => {

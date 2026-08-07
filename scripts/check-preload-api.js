@@ -90,6 +90,10 @@ if (!/function\s+buildMacosMouseJxaScript\s*\(/.test(desktopHelpers) || !/functi
   console.error("MISSING macOS mouse/keyboard osascript helpers in lib/desktop-helpers.js");
   failed += 1;
 }
+if (!/function\s+resolveMacosAxQuery\s*\(/.test(desktopHelpers) || !/function\s+buildMacosAxScript\s*\(/.test(desktopHelpers) || !/function\s+summarizeMacosAxResult\s*\(/.test(desktopHelpers) || !/function\s+parseMacosAxScriptOutput\s*\(/.test(desktopHelpers) || !/MACOS_AX_ROLE_ALIASES/.test(desktopHelpers)) {
+  console.error("MISSING macOS AX clickAx/listAx helpers in lib/desktop-helpers.js");
+  failed += 1;
+}
 if (!/function\s+summarizeWaylandCaptureStack\s*\(/.test(desktopHelpers) || !/WAYLAND_PORTAL_BACKENDS/.test(desktopHelpers) || !/function\s+formatWaylandCaptureStackNote\s*\(/.test(desktopHelpers)) {
   console.error("MISSING Wayland portal/PipeWire stack helpers in lib/desktop-helpers.js");
   failed += 1;
@@ -133,7 +137,11 @@ if (!/function\s+runMacosDesktopUiAction\s*\(/.test(main) || !/function\s+runDes
   console.error("MISSING runMacosDesktopUiAction / runDesktopMouseKeyboardAction wiring in main.js");
   failed += 1;
 }
-if (!/macOS requiere Accessibility/.test(main) || !/runDesktopMouseKeyboardAction/.test(main)) {
+if (!/clickAx/.test(main) || !/listAx/.test(main) || !/buildMacosAxScript/.test(main) || !/summarizeMacosAxResult/.test(main) || !/resolveMacosAxQuery/.test(main) || !/AX_UNSUPPORTED/.test(main)) {
+  console.error("MISSING clickAx/listAx / AX_UNSUPPORTED wiring in main.js");
+  failed += 1;
+}
+if (!/macOS requiere Accessibility/.test(main) || !/runDesktopMouseKeyboardAction/.test(main) || !/clickAx\/listAx/.test(main)) {
   console.error("MISSING macOS Accessibility desktop_action MCP description / shared UI runner in main.js");
   failed += 1;
 }
@@ -165,6 +173,10 @@ if (!/tool === "screenshot"[\s\S]*captureScreenshotWithFallback/.test(main)) {
 const html = fs.readFileSync(path.join(root, "ORACLE.html"), "utf8");
 if (!/MACOS_ACCESSIBILITY_DENIED/.test(html) || !/cmd\+s/.test(html) || /mouse\/keyboard still Windows-only today/.test(html)) {
   console.error("MISSING updated macOS mouse/keyboard agent/UI copy in ORACLE.html");
+  failed += 1;
+}
+if (!/clickAx/.test(html) || !/listAx/.test(html) || !/AX_NOT_FOUND/.test(html) || !/role\+title/.test(html)) {
+  console.error("MISSING clickAx/listAx agent prompt / AX_NOT_FOUND copy in ORACLE.html");
   failed += 1;
 }
 if (!/desktopAction CANCELED/.test(html) || !/desktopAction TIMEOUT/.test(html)) {

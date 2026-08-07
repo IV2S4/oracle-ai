@@ -737,9 +737,9 @@ body{
       shotWaylandRefresh:"Recheck portal / PipeWire",
       shotStackPrefix:"Stack",
       shotSettingsUnsupported:"No deep-link on this OS — follow the hint below.",
-      accessMacosHint:"macOS mouse/keyboard desktopAction (moveMouse/click/typeText/hotkey) needs Accessibility. Open System Settings → Privacy & Security → Accessibility, enable ORACLE/Electron, then quit and relaunch. Uses osascript (JXA CGEvent + System Events). On deny, ORACLE returns MACOS_ACCESSIBILITY_DENIED with a deep-link. Use Settings → Open Accessibility, or desktopAction openAccessibilitySettings / openUrl with envInfo accessibilitySettingsUrl.",
+      accessMacosHint:"macOS mouse/keyboard desktopAction (moveMouse/click/typeText/hotkey/clickAx/listAx) needs Accessibility. Open System Settings → Privacy & Security → Accessibility, enable ORACLE/Electron, then quit and relaunch. Uses osascript (JXA CGEvent + System Events AX role+title). On deny, ORACLE returns MACOS_ACCESSIBILITY_DENIED with a deep-link. Use Settings → Open Accessibility, or desktopAction openAccessibilitySettings / openUrl with envInfo accessibilitySettingsUrl.",
       accessSettingsTitle:"Accessibility permissions",
-      accessSettingsMacos:"Allow Accessibility for ORACLE (or Electron) so macOS moveMouse/click/typeText/hotkey works. Opens Privacy → Accessibility. Quit and relaunch after enabling.",
+      accessSettingsMacos:"Allow Accessibility for ORACLE (or Electron) so macOS moveMouse/click/clickAx/listAx/typeText/hotkey works. Opens Privacy → Accessibility. Quit and relaunch after enabling.",
       accessOpenSettings:"Open Accessibility settings",
       accessSettingsUnsupported:"No Accessibility deep-link on this OS — mouse/keyboard desktopAction is Windows/macOS only (Linux unsupported).",
       keySet:"Set", keyEmpty:"Empty", keyFromFile:"From file",
@@ -818,9 +818,9 @@ body{
       shotWaylandRefresh:"Revisar portal / PipeWire",
       shotStackPrefix:"Stack",
       shotSettingsUnsupported:"Sin deep-link en este SO — sigue la pista abajo.",
-      accessMacosHint:"En macOS, moveMouse/click/typeText/hotkey necesitan Accesibilidad. Abre Ajustes del Sistema → Privacidad y seguridad → Accesibilidad, activa ORACLE/Electron y reinicia. Usa osascript (JXA CGEvent + System Events). Si falla, ORACLE devuelve MACOS_ACCESSIBILITY_DENIED con deep-link. Usa Ajustes → Abrir Accesibilidad, o desktopAction openAccessibilitySettings / openUrl con accessibilitySettingsUrl de envInfo.",
+      accessMacosHint:"En macOS, moveMouse/click/typeText/hotkey/clickAx/listAx necesitan Accesibilidad. Abre Ajustes del Sistema → Privacidad y seguridad → Accesibilidad, activa ORACLE/Electron y reinicia. Usa osascript (JXA CGEvent + System Events AX role+title). Si falla, ORACLE devuelve MACOS_ACCESSIBILITY_DENIED con deep-link. Usa Ajustes → Abrir Accesibilidad, o desktopAction openAccessibilitySettings / openUrl con accessibilitySettingsUrl de envInfo.",
       accessSettingsTitle:"Permisos de Accesibilidad",
-      accessSettingsMacos:"Autoriza Accesibilidad para ORACLE (o Electron) para que moveMouse/click/typeText/hotkey funcionen en macOS. Abre Privacidad → Accesibilidad. Cierra y vuelve a abrir la app tras activarlo.",
+      accessSettingsMacos:"Autoriza Accesibilidad para ORACLE (o Electron) para que moveMouse/click/clickAx/listAx/typeText/hotkey funcionen en macOS. Abre Privacidad → Accesibilidad. Cierra y vuelve a abrir la app tras activarlo.",
       accessOpenSettings:"Abrir Accesibilidad",
       accessSettingsUnsupported:"Sin deep-link de Accesibilidad en este SO — mouse/keyboard desktopAction es Windows/macOS (Linux no soportado).",
       keySet:"OK", keyEmpty:"Vacía", keyFromFile:"Desde archivo",
@@ -866,7 +866,7 @@ body{
 
   function detectLang() { try { var n = (navigator.language || "es").slice(0, 2).toLowerCase(); for (var i = 0; i < LANGS.length; i++) if (LANGS[i].code === n) return n; return "es"; } catch (e) { return "es"; } }
 
-  var ORACLE_FALLBACK_VERSION = "2.9.59";
+  var ORACLE_FALLBACK_VERSION = "2.9.60";
   var activeProviderAbort = null;
   var LOCAL_PROBE_DEBOUNCE_MS = 450;
   var LOCAL_PROBE_AGE_TICK_MS = 1000;
@@ -3556,7 +3556,7 @@ body{
     if (S.workspace.root) {
       s += "\n\nHerramientas locales disponibles en ORACLE: el usuario puede elegir una carpeta raiz, buscar archivos, abrirlos, editarlos y guardarlos con backup .oracle.bak. Antes de escribir archivos, usa {\"type\":\"listFiles\",\"limit\":80}, {\"type\":\"searchFiles\",\"query\":\"texto\"} o {\"type\":\"readFile\",\"path\":\"C:/ruta\"} para inspeccionar el proyecto. Si necesitas modificar archivos, indica ruta exacta, cambio propuesto y contenido final o parche claro.";
       if (S.workspace.fullAccess) s += "\nFull Access esta activado: puedes crear carpetas, escribir archivos y ejecutar comandos locales. Cuando el usuario pida crear una carpeta, app, sitio, script, bot, dashboard, juego, automatizacion o cambios en archivos, NO te limites a explicar: devuelve tambien un bloque final con JSON valido en este formato exacto: ```oracle-actions\n{\"actions\":[{\"type\":\"mkdir\",\"path\":\"C:/ruta\"},{\"type\":\"writeFile\",\"path\":\"C:/ruta/archivo.txt\",\"text\":\"contenido completo\"},{\"type\":\"runCommand\",\"command\":\"comando\",\"cwd\":\"C:/ruta\"}]}\n```. Elige una carpeta clara dentro del workspace o ruta indicada por el usuario. Para una web estatica crea como minimo index.html, styles.css y app.js cuando aplique. Para una app Node crea package.json y scripts utiles. Para Python crea .py/requirements si aplica. Para proyectos mas grandes crea estructura profesional, README breve y comando de arranque. Usa solo acciones necesarias. No incluyas acciones destructivas salvo que el usuario lo pida explicitamente.";
-      if (S.workspace.fullAccess) s += "\nControl de escritorio tambien disponible con Full Access: puedes usar {\"type\":\"desktopAction\",\"action\":\"openPath\",\"path\":\"C:/ruta\"}, {\"type\":\"desktopAction\",\"action\":\"openUrl\",\"url\":\"https://...\"}, {\"type\":\"desktopAction\",\"action\":\"openScreenshotSettings\"} (macOS Screen Recording pane), {\"type\":\"desktopAction\",\"action\":\"openAccessibilitySettings\"} (macOS Accessibility pane; required for mouse/keyboard), {\"type\":\"desktopAction\",\"action\":\"moveMouse\",\"x\":500,\"y\":300}, {\"type\":\"desktopAction\",\"action\":\"click\",\"x\":500,\"y\":300}, {\"type\":\"desktopAction\",\"action\":\"typeText\",\"text\":\"...\"}, {\"type\":\"desktopAction\",\"action\":\"hotkey\",\"keys\":\"^s\"} (tambien cmd+s / {ENTER}), {\"type\":\"desktopAction\",\"action\":\"wait\",\"ms\":1000}. Usalo para abrir el proyecto, lanzar instaladores/comandos ya pedidos por el usuario, navegar ventanas simples y completar tareas repetitivas. Windows + macOS (macOS Accessibility); Linux → DESKTOP_UI_UNSUPPORTED. Si falla con MACOS_ACCESSIBILITY_DENIED, ofrece openAccessibilitySettings y reiniciar.";
+      if (S.workspace.fullAccess) s += "\nControl de escritorio tambien disponible con Full Access: puedes usar {\"type\":\"desktopAction\",\"action\":\"openPath\",\"path\":\"C:/ruta\"}, {\"type\":\"desktopAction\",\"action\":\"openUrl\",\"url\":\"https://...\"}, {\"type\":\"desktopAction\",\"action\":\"openScreenshotSettings\"} (macOS Screen Recording pane), {\"type\":\"desktopAction\",\"action\":\"openAccessibilitySettings\"} (macOS Accessibility pane; required for mouse/keyboard/AX), {\"type\":\"desktopAction\",\"action\":\"moveMouse\",\"x\":500,\"y\":300}, {\"type\":\"desktopAction\",\"action\":\"click\",\"x\":500,\"y\":300}, {\"type\":\"desktopAction\",\"action\":\"clickAx\",\"role\":\"button\",\"title\":\"Save\"} (macOS AX role+title; aliases name/label; optional process/index/match=contains|exact), {\"type\":\"desktopAction\",\"action\":\"listAx\",\"role\":\"button\",\"title\":\"OK\",\"limit\":20} (macOS discover matches), {\"type\":\"desktopAction\",\"action\":\"typeText\",\"text\":\"...\"}, {\"type\":\"desktopAction\",\"action\":\"hotkey\",\"keys\":\"^s\"} (tambien cmd+s / {ENTER}), {\"type\":\"desktopAction\",\"action\":\"wait\",\"ms\":1000}. Prefer clickAx/listAx on macOS when you know a control title; use coordinates when AX misses. Windows + macOS (macOS Accessibility); clickAx/listAx macOS-only; Linux → DESKTOP_UI_UNSUPPORTED. Si falla con MACOS_ACCESSIBILITY_DENIED, ofrece openAccessibilitySettings y reiniciar. AX_NOT_FOUND → listAx o amplia title/process.";
     }
     s += "\n\nSi el usuario adjunta una app, acceso directo, sitio web, video, carpeta o captura como referencia y pide crear algo parecido, sigue este flujo: 1) identifica la referencia con los metadatos disponibles; 2) infiere funciones principales; 3) si falta informacion, di que buscarias/verificarias detalles; 4) disena una version original y gratuita para el usuario; 5) propone arquitectura y archivos; 6) si hay Workspace/Full Access, guia la creacion/edicion de archivos. No copies marcas, logos, assets privados ni codigo propietario.";
     if (isBuildAppRequest(userText)) {
@@ -4005,11 +4005,28 @@ body{
             } else if (da && da.ok === false) {
               var daErr = da.error || da.stderr || a.action || "failed";
               if (da.code === "MACOS_ACCESSIBILITY_DENIED") daErr = "MACOS_ACCESSIBILITY_DENIED: " + daErr;
+              else if (da.code === "AX_NOT_FOUND" || da.code === "AX_INDEX_OOB" || da.code === "AX_PROCESS_NOT_FOUND" || da.code === "AX_UNSUPPORTED" || da.code === "BAD_AX_QUERY" || da.code === "BAD_AX_ROLE") {
+                daErr = da.code + ": " + daErr;
+              }
               if (da.hint) daErr += " — " + da.hint;
               if (da.accessibilitySettingsUrl) daErr += " · " + da.accessibilitySettingsUrl;
               lines.push("desktopAction error: " + daErr);
             } else {
-              lines.push("desktopAction OK: " + (a.action || "") + (da.path ? " " + da.path : da.url ? " " + da.url : (da.x != null ? (" @" + da.x + "," + da.y) : "")));
+              var daOk = "desktopAction OK: " + (a.action || "");
+              if (da.path) daOk += " " + da.path;
+              else if (da.url) daOk += " " + da.url;
+              else if (da.clicked || (da.hits && da.hits.length) || da.total != null && (a.action === "clickAx" || a.action === "listAx")) {
+                if (da.clicked) daOk += " AX @" + (da.clicked.index != null ? da.clicked.index : da.index) + " " + (da.clicked.role || da.role || "") + " \"" + (da.clicked.name || da.name || "") + "\"";
+                else if (da.role || da.title) daOk += " AX " + (da.role || "*") + (da.title ? (" \"" + da.title + "\"") : "");
+                if (da.total != null) daOk += " total=" + da.total;
+                if (da.hits && da.hits.length && (a.action === "listAx" || !da.clicked)) {
+                  var hitBits = da.hits.slice(0, 8).map(function (h) {
+                    return "#" + h.index + " " + (h.role || "") + " \"" + (h.name || h.description || "") + "\"";
+                  });
+                  daOk += " [" + hitBits.join("; ") + (da.hits.length > 8 ? "; …" : "") + "]";
+                }
+              } else if (da.x != null) daOk += " @" + da.x + "," + da.y;
+              lines.push(daOk);
             }
             if (da && da.stderr) lines.push("[stderr]\n" + String(da.stderr).slice(0, 1200));
           }

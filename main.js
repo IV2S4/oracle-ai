@@ -47,6 +47,9 @@ const {
   buildMacosMouseJxaScript,
   buildMacosTypeTextScript,
   buildMacosHotkeyScript,
+  resolveMacosAxQuery,
+  buildMacosAxScript,
+  summarizeMacosAxResult,
   summarizeMacosDesktopUiResult,
   pickLinuxScreenshotCli,
   buildLinuxScreenshotArgs,
@@ -1673,7 +1676,13 @@ ipcMain.handle("desktop:action", async (_evt, opts = {}) => {
     await new Promise((r) => setTimeout(r, ms));
     return { ok: true, type, ms };
   }
-  const uiActions = type === "moveMouse" || type === "click" || type === "typeText" || type === "hotkey";
+  const uiActions =
+    type === "moveMouse" ||
+    type === "click" ||
+    type === "typeText" ||
+    type === "hotkey" ||
+    type === "clickAx" ||
+    type === "listAx";
   if (uiActions) {
     return await runDesktopMouseKeyboardAction(type, opts);
   }
@@ -1682,6 +1691,18 @@ ipcMain.handle("desktop:action", async (_evt, opts = {}) => {
 
 /** Shared mouse/keyboard for IPC + MCP (Windows PowerShell / macOS osascript). */
 async function runDesktopMouseKeyboardAction(type, opts = {}) {
+  if (type === "clickAx" || type === "listAx") {
+    if (process.platform !== "darwin") {
+      return {
+        ok: false,
+        type,
+        code: "AX_UNSUPPORTED",
+        error:
+          "AX_UNSUPPORTED: clickAx/listAx (Accessibility role+title targeting) is macOS-only. On Windows use click/typeText/hotkey with coordinates."
+      };
+    }
+    return runMacosDesktopUiAction(type, opts);
+  }
   if (process.platform === "darwin") return runMacosDesktopUiAction(type, opts);
   if (process.platform === "win32") return runWindowsDesktopUiAction(type, opts);
   return Object.assign({ type }, describeDesktopUiUnsupported(process.platform));
@@ -1746,6 +1767,26 @@ async function runMacosDesktopUiAction(type, opts = {}) {
       keys,
       modifiers: built.parsed && built.parsed.modifiers,
       engine: "system-events"
+    });
+  }
+  if (type === "clickAx" || type === "listAx") {
+    const query = resolveMacosAxQuery(
+      Object.assign({}, opts, { mode: type === "listAx" ? "list" : "click" })
+    );
+    if (!query.ok) {
+      return { ok: false, type, code: query.code, error: query.error };
+    }
+    const script = buildMacosAxScript(query.mode, query);
+    const cmd = buildMacosOsascriptCommand(script, "AppleScript");
+    const result = await trackedExec(cmd, { timeout, __stdoutLimit: 8000, __stderrLimit: 4000 });
+    return summarizeMacosAxResult(result, {
+      type,
+      role: query.role,
+      title: query.title,
+      process: query.process,
+      index: query.index,
+      match: query.match,
+      limit: query.limit
     });
   }
   return Object.assign({ type }, describeDesktopUiUnsupported("darwin"));
@@ -2420,7 +2461,7 @@ const ORACLE_BUILTIN_MCP_TOOLS = [
   { name: "git_commit", description: "Commit git (Full Access; stagedOnly omite add -A; amend=true → --amend; noEdit con amend; AMEND_PUBLISHED si HEAD ya esta en upstream (usa forceAmend solo con OK del usuario); errores tipados NO_STAGED/AMEND_NOOP/AMEND_PUBLISHED/NOTHING_TO_COMMIT; sin push)", server: "oracle-builtin" },
   { name: "git_stash", description: "git stash list/show/push/pop/apply/drop/branch/rename (mutaciones: Full Access; apply/pop restoreIndex=--index; branch=stash branch; rename=store+drop; sin push remoto)", server: "oracle-builtin" },
   { name: "cancel_exec", description: "Cancelar comandos locales en curso", server: "oracle-builtin" },
-  { name: "desktop_action", description: "Control de escritorio (Full Access; openPath/openUrl/wait + moveMouse/click/typeText/hotkey en Windows/macOS; macOS requiere Accessibility)", server: "oracle-builtin" },
+  { name: "desktop_action", description: "Control de escritorio (Full Access; openPath/openUrl/wait + moveMouse/click/typeText/hotkey en Windows/macOS; clickAx/listAx macOS AX role+title; macOS requiere Accessibility)", server: "oracle-builtin" },
   { name: "open_preview", description: "Servir carpeta estatica y abrir navegador", server: "oracle-builtin" },
   { name: "http_request", description: "HTTP GET/POST generico con timeout + cancel (Stop)", server: "oracle-builtin" },
   { name: "download_file", description: "Descargar URL al workspace (Full Access)", server: "oracle-builtin" },
@@ -2481,7 +2522,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.59",
+          version: "2.9.60",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -2768,13 +2809,20 @@ async function executeBuiltinMcpTool(tool, args) {
       await new Promise((r) => setTimeout(r, ms));
       return { ok: true, type: action, ms };
     }
-    if (action === "moveMouse" || action === "click" || action === "typeText" || action === "hotkey") {
+    if (
+      action === "moveMouse" ||
+      action === "click" ||
+      action === "typeText" ||
+      action === "hotkey" ||
+      action === "clickAx" ||
+      action === "listAx"
+    ) {
       return await runDesktopMouseKeyboardAction(action, args || {});
     }
     return {
       ok: false,
       error:
-        "desktop_action unknown action: use openPath/openUrl/openScreenshotSettings/openAccessibilitySettings/wait/moveMouse/click/typeText/hotkey"
+        "desktop_action unknown action: use openPath/openUrl/openScreenshotSettings/openAccessibilitySettings/wait/moveMouse/click/typeText/hotkey/clickAx/listAx"
     };
   }
   if (tool === "open_preview") {
@@ -2819,7 +2867,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.59",
+      version: "2.9.60",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,

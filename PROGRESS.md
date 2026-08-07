@@ -50,18 +50,18 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Screenshot failure toast | Workspace status + agent lines include **portal/PipeWire stack note** (embedded Stack: / live `waylandCapture` / summary) |
 | Workspace Wayland fail actions | After Wayland screenshot failure, status line offers **Recheck portal / PipeWire** + **Capture screen** retry; **cleared when unrelated workspace status overwrites** via `setWorkspaceStatus` |
 | Desktop mouse/keyboard | **Windows + macOS** (macOS via osascript JXA CGEvent + System Events; Accessibility TCC; `MACOS_ACCESSIBILITY_DENIED`; Linux still `DESKTOP_UI_UNSUPPORTED`) |
+| Desktop AX targeting (macOS) | **`clickAx` / `listAx`** by role+title (System Events; aliases `button`→`AXButton`; optional process/index/match; `AX_NOT_FOUND` / `AX_UNSUPPORTED` on non-macOS) |
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
-| Smoke tests | `npm run check` (HTML JS + preload API + git incl. **stash branch/rename agent dry-run** + desktop incl. **unzip cancel/timeout** + **macOS mouse/keyboard helpers** + local-model + provider-helpers + web-helpers + **mcp-helpers** callTool + **listTools** + **connect-inside-callTool race** + **stdio force-close** + **process-group kill** + **Windows taskkill /T tree-kill**) |
+| Smoke tests | `npm run check` (HTML JS + preload API + git incl. **stash branch/rename agent dry-run** + desktop incl. **unzip cancel/timeout** + **macOS mouse/keyboard + AX clickAx/listAx helpers** + local-model + provider-helpers + web-helpers + **mcp-helpers** callTool + **listTools** + **connect-inside-callTool race** + **stdio force-close** + **process-group kill** + **Windows taskkill /T tree-kill**) |
 
-## Done this run (v2.9.59)
-- macOS `moveMouse` / `click` / `typeText` / `hotkey` via shared `runDesktopMouseKeyboardAction` (IPC + MCP `desktop_action`).
-- Pure helpers: `buildMacosMouseJxaScript`, `buildMacosTypeTextScript`, `parseDesktopHotkeyKeys`, `buildMacosHotkeyScript`, `summarizeMacosDesktopUiResult`, `describeMacosAccessibilityDenied` (+ osascript command builder).
-- Mouse uses JXA/Cocoa CGEvent (Y-flipped); typing/hotkeys use System Events; Stop cancels via `trackedExec`.
-- Hotkeys accept SendKeys (`^s`, `{ENTER}`) and mac-friendly `cmd+s` / `command+shift+s`.
-- Typed `MACOS_ACCESSIBILITY_DENIED` / `CANCELED` / `TIMEOUT`; agent + Settings copy updated; Linux remains unsupported.
-- `check:desktop` + preload asserts; version → 2.9.59.
+## Done this run (v2.9.60)
+- macOS AX targeting: `desktopAction` / MCP `desktop_action` **`clickAx`** + **`listAx`** (role and/or title; optional `process`, `index`, `match=contains|exact`, `limit`).
+- Pure helpers: `normalizeMacosAxRole`, `resolveMacosAxQuery`, `buildMacosAxScript`, `parseMacosAxScriptOutput`, `summarizeMacosAxResult` (+ role aliases).
+- Shared runner via `trackedExec` (Stop → CANCELED/TIMEOUT); typed `AX_NOT_FOUND` / `AX_INDEX_OOB` / `AX_PROCESS_NOT_FOUND` / `AX_UNSUPPORTED`.
+- Agent prompt + terminal lines surface AX hits/clicked; Accessibility copy mentions clickAx/listAx.
+- `check:desktop` + preload asserts; version → 2.9.60.
 
 ## Next priorities
-1. Optional: richer macOS AX targeting (click by role/title) beyond coordinate CGEvent / System Events keystroke.
+1. Optional: richer macOS AX actions (e.g. focus/set value on text fields) beyond click/list.
 2. Keep stash/git dry-run helpers in sync if new stash actions are added.
 3. Surface `setWorkspaceStatus` for any remaining agent-driven workspace status toasts if added later.
