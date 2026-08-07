@@ -53,6 +53,34 @@ const {
   createTimedFetchJson,
   localProviderHint
 } = require("./lib/provider-helpers.js");
+const {
+  stripHtml,
+  requireHttpUrl,
+  requireGithubRepo,
+  normalizeGithubSearchKind,
+  parseDdgHtmlResults,
+  parseDdgLiteResults,
+  parseBingResults,
+  summarizeWebFetchSuccess,
+  summarizeWebFetchPlain,
+  summarizeWebFetchError,
+  classifyMediaContentType,
+  mediaBytesTooSmall,
+  summarizeMediaBinarySuccess,
+  extensionForMime,
+  sanitizeDownloadFilename,
+  resolveMediaSaveSource,
+  mapGithubSearchResults,
+  mapNpmSearchResults,
+  clampGithubListMax,
+  mapGithubIssues,
+  mapGithubPulls,
+  MEDIA_MIN_IMAGE_BYTES,
+  MEDIA_MIN_SAVE_BYTES,
+  ORACLE_UA,
+  SEARCH_UA,
+  BING_UA
+} = require("./lib/web-helpers.js");
 
 let workspaceRoot = "";
 let fullAccess = false;
@@ -1608,51 +1636,42 @@ ipcMain.handle("workspace:importPaths", async (_evt, paths = []) => {
    ORACLE v1.6 — Web tools + Google (Gmail / Calendar)
    Additive IPC handlers. Uses Node global fetch (Electron 31).
    ============================================================ */
-function stripHtml(html) {
-  return String(html || "")
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;/gi, "'")
-    .replace(/\s+/g, " ").trim();
-}
-
 ipcMain.handle("web:fetch", async (_evt, url) => {
   try {
-    const target = String(url || "");
-    if (!/^https?:\/\//i.test(target)) throw new Error("BAD_URL");
-    const res = await fetch(target, { headers: { "user-agent": "Mozilla/5.0 (ORACLE)" }, redirect: "follow" });
+    const target = requireHttpUrl(url);
+    const res = await fetch(target, { headers: { "user-agent": ORACLE_UA }, redirect: "follow" });
     const html = await res.text();
-    return { url: target, status: res.status, text: stripHtml(html).slice(0, 9000) };
-  } catch (e) { return { url: String(url || ""), error: String((e && e.message) || e) }; }
+    return summarizeWebFetchSuccess({ url: target, status: res.status, html });
+  } catch (e) { return summarizeWebFetchError(e, url); }
 });
 
 ipcMain.handle("web:fetchPlain", async (_evt, url) => {
   try {
-    const target = String(url || "");
-    if (!/^https?:\/\//i.test(target)) throw new Error("BAD_URL");
-    const res = await fetch(target, { headers: { "user-agent": "Mozilla/5.0 (ORACLE)", accept: "text/plain,*/*" }, redirect: "follow" });
+    const target = requireHttpUrl(url);
+    const res = await fetch(target, { headers: { "user-agent": ORACLE_UA, accept: "text/plain,*/*" }, redirect: "follow" });
     const text = await res.text();
-    if (!res.ok) return { ok: false, status: res.status, text: text.slice(0, 12000), error: "HTTP_" + res.status };
-    return { ok: true, status: res.status, text: text.slice(0, 12000) };
+    return summarizeWebFetchPlain({ status: res.status, text });
   } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
 });
 
 ipcMain.handle("media:fetchBinary", async (_evt, url) => {
   try {
-    const target = String(url || "");
-    if (!/^https?:\/\//i.test(target)) throw new Error("BAD_URL");
-    const res = await fetch(target, { headers: { "user-agent": "Mozilla/5.0 (ORACLE)" }, redirect: "follow" });
+    const target = requireHttpUrl(url);
+    const res = await fetch(target, { headers: { "user-agent": ORACLE_UA }, redirect: "follow" });
     const ct = String(res.headers.get("content-type") || "application/octet-stream");
     if (!/image\//i.test(ct) && !ct.includes("octet-stream")) {
-      const text = await res.text().catch(() => "");
-      if (/low balance|upgrade|not enough funding/i.test(text)) throw new Error("LOW_BALANCE");
-      throw new Error("NOT_IMAGE:" + ct.slice(0, 60));
+      const bodyText = await res.text().catch(() => "");
+      const classified = classifyMediaContentType(ct, bodyText);
+      throw new Error(classified.error || "NOT_IMAGE");
     }
+    const classified = classifyMediaContentType(ct);
     const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.length < 512) throw new Error("IMAGE_TOO_SMALL");
-    const mime = ct.split(";")[0].trim() || "image/jpeg";
-    return { ok: true, dataUrl: "data:" + mime + ";base64," + buf.toString("base64"), bytes: buf.length };
+    if (mediaBytesTooSmall(buf.length, MEDIA_MIN_IMAGE_BYTES)) throw new Error("IMAGE_TOO_SMALL");
+    return summarizeMediaBinarySuccess({
+      mime: classified.mime,
+      base64: buf.toString("base64"),
+      bytes: buf.length
+    });
   } catch (e) {
     return { ok: false, error: String((e && e.message) || e) };
   }
@@ -1661,49 +1680,34 @@ ipcMain.handle("media:fetchBinary", async (_evt, url) => {
 ipcMain.handle("media:saveToDownloads", async (_evt, opts) => {
   try {
     opts = opts || {};
-    const dataUrl = String(opts.dataUrl || opts.url || "");
-    if (!dataUrl) throw new Error("EMPTY_MEDIA");
-    let mime = "image/png";
-    let b64 = dataUrl;
-    if (dataUrl.startsWith("data:")) {
-      const comma = dataUrl.indexOf(",");
-      if (comma < 0) throw new Error("BAD_DATA_URL");
-      const header = dataUrl.slice(5, comma);
-      mime = (header.split(";")[0] || "image/png").trim();
-      b64 = dataUrl.slice(comma + 1);
-    } else if (/^https?:\/\//i.test(dataUrl)) {
-      const res = await fetch(dataUrl, { headers: { "user-agent": "Mozilla/5.0 (ORACLE)" }, redirect: "follow" });
+    const source = resolveMediaSaveSource(opts);
+    if (source.kind === "empty") throw new Error("EMPTY_MEDIA");
+    if (source.kind === "bad_data") throw new Error("BAD_DATA_URL");
+
+    if (source.kind === "http") {
+      const res = await fetch(source.url, { headers: { "user-agent": ORACLE_UA }, redirect: "follow" });
       const ct = String(res.headers.get("content-type") || "application/octet-stream");
       const buf = Buffer.from(await res.arrayBuffer());
-      mime = ct.split(";")[0].trim() || mime;
+      const mime = ct.split(";")[0].trim() || "image/png";
       const downloads = app.getPath("downloads");
       const dir = path.join(downloads, "ORACLE");
       await fsp.mkdir(dir, { recursive: true });
-      let ext = "png";
-      if (/jpeg|jpg/i.test(mime)) ext = "jpg";
-      else if (/webp/i.test(mime)) ext = "webp";
-      else if (/gif/i.test(mime)) ext = "gif";
-      else if (/mp4/i.test(mime)) ext = "mp4";
-      else if (/webm/i.test(mime)) ext = "webm";
-      const name = String(opts.filename || ("oracle-" + Date.now() + "." + ext)).replace(/[<>:"/\\|?*]/g, "_");
-      const full = path.join(dir, name.includes(".") ? name : name + "." + ext);
+      const ext = extensionForMime(mime);
+      const name = sanitizeDownloadFilename(source.filename || ("oracle-" + Date.now() + "." + ext), ext);
+      const full = path.join(dir, name);
       await fsp.writeFile(full, buf);
       return { ok: true, path: full, mime };
     }
-    const buf = Buffer.from(b64, "base64");
-    if (buf.length < 32) throw new Error("MEDIA_TOO_SMALL");
-    let ext = "png";
-    if (/jpeg|jpg/i.test(mime)) ext = "jpg";
-    else if (/webp/i.test(mime)) ext = "webp";
-    else if (/gif/i.test(mime)) ext = "gif";
-    else if (/mp4/i.test(mime)) ext = "mp4";
-    else if (/webm/i.test(mime)) ext = "webm";
-    else if (/^video\//i.test(mime)) ext = "mp4";
+
+    const mime = source.mime || "image/png";
+    const buf = Buffer.from(source.base64, "base64");
+    if (mediaBytesTooSmall(buf.length, MEDIA_MIN_SAVE_BYTES)) throw new Error("MEDIA_TOO_SMALL");
+    const ext = extensionForMime(mime);
     const downloads = app.getPath("downloads");
     const dir = path.join(downloads, "ORACLE");
     await fsp.mkdir(dir, { recursive: true });
-    const name = String(opts.filename || ("oracle-" + Date.now() + "." + ext)).replace(/[<>:"/\\|?*]/g, "_");
-    const full = path.join(dir, name.includes(".") ? name : name + "." + ext);
+    const name = sanitizeDownloadFilename(source.filename || ("oracle-" + Date.now() + "." + ext), ext);
+    const full = path.join(dir, name);
     await fsp.writeFile(full, buf);
     return { ok: true, path: full, mime };
   } catch (e) {
@@ -1712,41 +1716,19 @@ ipcMain.handle("media:saveToDownloads", async (_evt, opts) => {
 });
 
 async function ddgHtmlSearch(q) {
-  const res = await fetch("https://html.duckduckgo.com/html/?q=" + encodeURIComponent(q), { headers: { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ORACLE" } });
+  const res = await fetch("https://html.duckduckgo.com/html/?q=" + encodeURIComponent(q), { headers: { "user-agent": SEARCH_UA } });
   const html = await res.text();
-  const results = [];
-  const re = /<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
-  let m;
-  while ((m = re.exec(html)) && results.length < 8) {
-    let link = m[1]; const um = link.match(/[?&]uddg=([^&]+)/); if (um) { try { link = decodeURIComponent(um[1]); } catch (_) {} }
-    const title = stripHtml(m[2]); if (title) results.push({ title, url: link, snippet: "" });
-  }
-  return results;
+  return parseDdgHtmlResults(html);
 }
 async function ddgLiteSearch(q) {
-  const res = await fetch("https://lite.duckduckgo.com/lite/?q=" + encodeURIComponent(q), { headers: { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ORACLE" } });
+  const res = await fetch("https://lite.duckduckgo.com/lite/?q=" + encodeURIComponent(q), { headers: { "user-agent": SEARCH_UA } });
   const html = await res.text();
-  const results = [];
-  const re = /<a[^>]*href="([^"]+)"[^>]*class="result-link"[^>]*>([\s\S]*?)<\/a>/gi;
-  let m;
-  while ((m = re.exec(html)) && results.length < 8) {
-    let link = m[1]; const um = link.match(/[?&]uddg=([^&]+)/); if (um) { try { link = decodeURIComponent(um[1]); } catch (_) {} }
-    const title = stripHtml(m[2]); if (title && /^https?:/i.test(link)) results.push({ title, url: link, snippet: "" });
-  }
-  return results;
+  return parseDdgLiteResults(html);
 }
 async function bingSearch(q) {
-  const res = await fetch("https://www.bing.com/search?q=" + encodeURIComponent(q) + "&setlang=es", { headers: { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36" } });
+  const res = await fetch("https://www.bing.com/search?q=" + encodeURIComponent(q) + "&setlang=es", { headers: { "user-agent": BING_UA } });
   const html = await res.text();
-  const results = [];
-  const re = /<li class="b_algo"[\s\S]*?<h2>[\s\S]*?<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?<\/h2>([\s\S]*?)<\/li>/gi;
-  let m;
-  while ((m = re.exec(html)) && results.length < 8) {
-    const link = m[1]; const title = stripHtml(m[2]);
-    const sn = stripHtml(m[3]).slice(0, 220);
-    if (title && /^https?:/i.test(link)) results.push({ title, url: link, snippet: sn });
-  }
-  return results;
+  return parseBingResults(html);
 }
 ipcMain.handle("web:search", async (_evt, query) => {
   const q = String(query || "").trim();
@@ -1762,8 +1744,8 @@ ipcMain.handle("web:search", async (_evt, query) => {
 
 async function githubApiSearch(q, kind, token) {
   const query = String(q || "").trim();
-  if (!query) return { query, kind, results: [] };
-  const isCode = kind === "code";
+  if (!query) return { query, kind: normalizeGithubSearchKind(kind), results: [] };
+  const isCode = normalizeGithubSearchKind(kind) === "code";
   const url = isCode
     ? "https://api.github.com/search/code?q=" + encodeURIComponent(query) + "&per_page=8"
     : "https://api.github.com/search/repositories?q=" + encodeURIComponent(query) + "&sort=stars&order=desc&per_page=8";
@@ -1776,39 +1758,12 @@ async function githubApiSearch(q, kind, token) {
   const res = await fetch(url, { headers });
   const data = await res.json();
   if (!res.ok) throw new Error((data && data.message) || ("HTTP " + res.status));
-  if (isCode) {
-    return {
-      query, kind,
-      results: (data.items || []).map(function (item) {
-        return {
-          name: item.name,
-          path: item.path,
-          repo: item.repository && item.repository.full_name,
-          url: item.html_url,
-          snippet: ((item.text_matches || []).map(function (t) { return t.fragment; }).join(" ") || "").slice(0, 260)
-        };
-      })
-    };
-  }
-  return {
-    query, kind,
-    results: (data.items || []).map(function (item) {
-      return {
-        name: item.full_name,
-        url: item.html_url,
-        stars: item.stargazers_count,
-        description: item.description || "",
-        language: item.language || "",
-        updated: item.updated_at,
-        license: (item.license && item.license.spdx_id) || ""
-      };
-    })
-  };
+  return mapGithubSearchResults(data, kind, query);
 }
 
 ipcMain.handle("github:search", async (_evt, opts = {}) => {
   const q = String(opts.query || opts.q || "").trim();
-  const kind = String(opts.kind || "repositories").toLowerCase() === "code" ? "code" : "repositories";
+  const kind = normalizeGithubSearchKind(opts.kind);
   const token = String(opts.token || "").trim();
   if (!q) return { query: q, kind, results: [] };
   try {
@@ -1832,31 +1787,21 @@ async function githubFetchJson(url, token, opts) {
 }
 
 ipcMain.handle("github:listIssues", async (_evt, opts = {}) => {
-  const repo = String(opts.repo || "").trim();
-  if (!repo || !/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error("BAD_REPO");
+  const repo = requireGithubRepo(opts.repo);
   const token = String(opts.token || "").trim();
   const state = String(opts.state || "open");
-  const max = Math.min(Number(opts.max) || 10, 30);
+  const max = clampGithubListMax(opts.max, 10, 30);
   const data = await githubFetchJson("https://api.github.com/repos/" + repo + "/issues?state=" + encodeURIComponent(state) + "&per_page=" + max, token);
-  return {
-    issues: (Array.isArray(data) ? data : []).filter(function (i) { return !i.pull_request; }).map(function (i) {
-      return { number: i.number, title: i.title, state: i.state, url: i.html_url, user: i.user && i.user.login, labels: (i.labels || []).map(function (l) { return l.name; }).join(", "), body: String(i.body || "").slice(0, 600) };
-    })
-  };
+  return mapGithubIssues(data);
 });
 
 ipcMain.handle("github:listPRs", async (_evt, opts = {}) => {
-  const repo = String(opts.repo || "").trim();
-  if (!repo || !/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error("BAD_REPO");
+  const repo = requireGithubRepo(opts.repo);
   const token = String(opts.token || "").trim();
   const state = String(opts.state || "open");
-  const max = Math.min(Number(opts.max) || 10, 30);
+  const max = clampGithubListMax(opts.max, 10, 30);
   const data = await githubFetchJson("https://api.github.com/repos/" + repo + "/pulls?state=" + encodeURIComponent(state) + "&per_page=" + max, token);
-  return {
-    pulls: (Array.isArray(data) ? data : []).map(function (p) {
-      return { number: p.number, title: p.title, state: p.state, url: p.html_url, user: p.user && p.user.login, head: p.head && p.head.ref, base: p.base && p.base.ref, body: String(p.body || "").slice(0, 600) };
-    })
-  };
+  return mapGithubPulls(data);
 });
 
 ipcMain.handle("github:createIssue", async (_evt, opts = {}) => {
@@ -1865,6 +1810,7 @@ ipcMain.handle("github:createIssue", async (_evt, opts = {}) => {
   const token = String(opts.token || "").trim();
   if (!repo || !title) throw new Error("BAD_ISSUE");
   if (!token) throw new Error("GITHUB_TOKEN_REQUIRED");
+  requireGithubRepo(repo);
   const data = await githubFetchJson("https://api.github.com/repos/" + repo + "/issues", token, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -1874,8 +1820,7 @@ ipcMain.handle("github:createIssue", async (_evt, opts = {}) => {
 });
 
 ipcMain.handle("github:getRepo", async (_evt, opts = {}) => {
-  const repo = String(opts.repo || "").trim();
-  if (!repo || !/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error("BAD_REPO");
+  const repo = requireGithubRepo(opts.repo);
   const token = String(opts.token || "").trim();
   const data = await githubFetchJson("https://api.github.com/repos/" + repo, token);
   return {
@@ -1888,7 +1833,7 @@ ipcMain.handle("github:getRepo", async (_evt, opts = {}) => {
 ipcMain.handle("github:listRepos", async (_evt, opts = {}) => {
   const token = String(opts.token || "").trim();
   if (!token) throw new Error("GITHUB_TOKEN_REQUIRED");
-  const max = Math.min(Number(opts.max) || 15, 50);
+  const max = clampGithubListMax(opts.max, 15, 50);
   const type = String(opts.type || "owner");
   const data = await githubFetchJson("https://api.github.com/user/repos?per_page=" + max + "&sort=updated&type=" + encodeURIComponent(type), token);
   return {
@@ -1907,19 +1852,7 @@ ipcMain.handle("npm:search", async (_evt, query) => {
     });
     const data = await res.json();
     if (!res.ok) throw new Error("HTTP " + res.status);
-    return {
-      query: q,
-      results: (data.objects || []).map(function (obj) {
-        var pkg = obj.package || {};
-        return {
-          name: pkg.name || "",
-          version: pkg.version || "",
-          description: (pkg.description || "").slice(0, 220),
-          url: (pkg.links && pkg.links.npm) || ("https://www.npmjs.com/package/" + encodeURIComponent(pkg.name || "")),
-          score: obj.score && obj.score.final
-        };
-      })
-    };
+    return mapNpmSearchResults(data, q);
   } catch (e) {
     return { query: q, results: [], error: String((e && e.message) || e) };
   }
@@ -2380,7 +2313,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.44",
+          version: "2.9.45",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -2741,7 +2674,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.44",
+      version: "2.9.45",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,
@@ -2970,8 +2903,7 @@ ipcMain.handle("workspace:httpRequest", async (_evt, opts = {}) => {
 ipcMain.handle("workspace:downloadFile", async (_evt, opts = {}) => {
   if (!workspaceRoot) throw new Error("NO_WORKSPACE");
   if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
-  const url = String(opts.url || "").trim();
-  if (!/^https?:\/\//i.test(url)) throw new Error("BAD_URL");
+  const url = requireHttpUrl(String(opts.url || "").trim());
   const destRel = String(opts.path || opts.dest || ("downloads/" + path.basename(new URL(url).pathname || "file.bin")));
   const dest = normalizeInside(workspaceRoot, destRel);
   await fsp.mkdir(path.dirname(dest), { recursive: true });

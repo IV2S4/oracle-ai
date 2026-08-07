@@ -22,8 +22,8 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Agent cancel mid-run (`cancelExec` + Stop button) | Working (sticky abort status until next successful generation) |
 | Provider chat/stream abort (Stop cancels in-flight LLM calls) | Working (registry + cancellable fetch in `lib/provider-helpers.js`) |
 | Exec timeouts report `timedOut` / exit 124 (not fake success) | Working |
-| Web search / fetch / media download | Working |
-| GitHub / npm search helpers | Working |
+| Web search / fetch / media download | Working (**pure helpers** in `lib/web-helpers.js`: stripHtml, DDG/Bing parse, media save source, GitHub/npm mappers) |
+| GitHub / npm search helpers | Working (shared mappers + `requireGithubRepo` / `clampGithubListMax`) |
 | Gmail + Calendar (OAuth) | Working (needs Google client id) |
 | Local models (Ollama, LM Studio, Groq, OpenRouter, Pollinations) | Working |
 | Settings Models tab: key badges + local provider readiness | Working (preferred-missing streak/expire + live relative last-check / last-error age + retry countdown + **soft health-chip refresh / 30s soft re-probe**) |
@@ -38,16 +38,16 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Workspace Wayland fail actions | After Wayland screenshot failure, status line offers **Recheck portal / PipeWire** + **Capture screen** retry; **cleared when unrelated workspace status overwrites** via `setWorkspaceStatus` |
 | Desktop mouse/keyboard | Windows-only (clear error elsewhere) |
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
-| Smoke tests | `npm run check` (HTML JS + preload API + git + desktop + local-model + **provider-helpers**) |
+| Smoke tests | `npm run check` (HTML JS + preload API + git + desktop + local-model + provider-helpers + **web-helpers**) |
 
-## Done this run (v2.9.44)
-- Pure helpers: `nextWorkspaceShotFailOffer` + `resolveWorkspaceStatusUpdate` in `lib/desktop-helpers.js` (mirrored in `ORACLE.html`).
-- Shared `setWorkspaceStatus` routes workspace status writes; unrelated overwrites clear sticky `shotFailOffer` (Recheck/Capture no longer linger under file/import/git status).
-- Wayland fail/recheck paths keep or set the offer explicitly (`keepShotFailOffer` / `shotFailOffer`).
-- Extended `npm run check:desktop` + preload assertions; version → 2.9.44.
+## Done this run (v2.9.45)
+- Extracted pure web/media/search helpers into `lib/web-helpers.js` (`stripHtml`, `requireHttpUrl`, DDG HTML/Lite + Bing parsers, media content-type / data-URL / filename helpers, GitHub + npm result mappers).
+- Wired `web:fetch` / `web:fetchPlain` / `media:*` / `web:search` / `github:*` / `npm:search` / `workspace:downloadFile` through those helpers (behavior preserved; listRepos still caps at 15/50).
+- Added `scripts/check-web-helpers.js` + `npm run check:web`; preload API asserts `lib/web-helpers.js` wiring.
+- Documented helpers in `README.md`; version → 2.9.45.
 
 ## Next priorities
-1. Extract more pure helpers from remaining `main.js` IPC paths (web/media) when next touching them.
-2. Lightweight agent integration test for stash branch/rename dry-run shapes (beyond unit helpers).
-3. Optional Accessibility TCC deep-link on macOS for future UI automation (still Windows-only today).
-4. Surface `setWorkspaceStatus` for any remaining agent-driven workspace status toasts if added later.
+1. Lightweight agent integration test for stash branch/rename dry-run shapes (beyond unit helpers).
+2. Optional Accessibility TCC deep-link on macOS for future UI automation (still Windows-only today).
+3. Surface `setWorkspaceStatus` for any remaining agent-driven workspace status toasts if added later.
+4. Optional cancellable/timed fetch wrappers for web search engines (reuse provider abort patterns).

@@ -348,6 +348,26 @@ if (!/truncateStashDiff/.test(main)) {
   failed += 1;
 }
 
+const webHelpersPath = path.join(root, "lib", "web-helpers.js");
+if (!fs.existsSync(webHelpersPath)) {
+  console.error("MISSING lib/web-helpers.js");
+  failed += 1;
+} else {
+  const webHelpers = fs.readFileSync(webHelpersPath, "utf8");
+  if (!/function\s+stripHtml\s*\(/.test(webHelpers) || !/function\s+parseDdgHtmlResults\s*\(/.test(webHelpers) || !/function\s+mapNpmSearchResults\s*\(/.test(webHelpers) || !/function\s+resolveMediaSaveSource\s*\(/.test(webHelpers)) {
+    console.error("MISSING core helpers in lib/web-helpers.js");
+    failed += 1;
+  }
+}
+if (!/lib\/web-helpers\.js/.test(main) || !/parseDdgHtmlResults/.test(main) || !/mapGithubSearchResults/.test(main) || !/mapNpmSearchResults/.test(main) || !/resolveMediaSaveSource/.test(main) || !/requireHttpUrl/.test(main)) {
+  console.error("MISSING lib/web-helpers.js wiring in main.js");
+  failed += 1;
+}
+if (!/requireHttpUrl/.test(main) || !/summarizeWebFetchSuccess/.test(main) || !/classifyMediaContentType/.test(main)) {
+  console.error("MISSING web fetch / media helper usage in main.js");
+  failed += 1;
+}
+
 if (failed) {
   console.error("preload API check FAILED (" + failed + ")");
   process.exit(1);
