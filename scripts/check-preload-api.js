@@ -86,6 +86,10 @@ if (!/function\s+summarizeWaylandCaptureStack\s*\(/.test(desktopHelpers) || !/WA
   console.error("MISSING Wayland portal/PipeWire stack helpers in lib/desktop-helpers.js");
   failed += 1;
 }
+if (!/function\s+shouldOfferWaylandPortalRecheck\s*\(/.test(desktopHelpers) || !/function\s+nextShotFailOffer\s*\(/.test(desktopHelpers) || !/function\s+describeWorkspaceShotFailActions\s*\(/.test(desktopHelpers) || !/function\s+refreshShotFailOfferFromEnv\s*\(/.test(desktopHelpers)) {
+  console.error("MISSING Wayland portal recheck offer helpers in lib/desktop-helpers.js");
+  failed += 1;
+}
 if (!/function\s+probeWaylandCaptureStack\s*\(/.test(main) || !/waylandCapture/.test(main) || !/summarizeWaylandCaptureStack/.test(main)) {
   console.error("MISSING probeWaylandCaptureStack / envInfo waylandCapture wiring in main.js");
   failed += 1;
@@ -173,6 +177,14 @@ if (!/function\s+formatScreenshotError\s*\(/.test(html) || !/shotWaylandHint/.te
 }
 if (!/function\s+describeScreenshotFailureToast\s*\(/.test(html) || !/function\s+resolveScreenshotWaylandStackNote\s*\(/.test(html) || !/shotStackPrefix/.test(html) || !/screenshot stack:/.test(html)) {
   console.error("MISSING screenshot portal-stack toast helpers in ORACLE.html");
+  failed += 1;
+}
+if (!/function\s+shouldOfferWaylandPortalRecheck\s*\(/.test(html) || !/function\s+nextShotFailOffer\s*\(/.test(html) || !/function\s+workspaceShotStatusHTML\s*\(/.test(html) || !/workspace-shot-status/.test(html) || !/shotFailOffer/.test(html)) {
+  console.error("MISSING workspace Wayland portal recheck status-line affordance in ORACLE.html");
+  failed += 1;
+}
+if (!/function\s+refreshShotFailOfferFromEnv\s*\(/.test(html) || !/function\s+describeWorkspaceShotFailActions\s*\(/.test(html)) {
+  console.error("MISSING shot-fail offer refresh helpers in ORACLE.html");
   failed += 1;
 }
 if (!/function\s+formatGitSyncResult\s*\(/.test(html) || !/\bgitFetch\b/.test(html)) {

@@ -25,6 +25,10 @@ const {
   extractEmbeddedWaylandStackNote,
   resolveScreenshotWaylandStackNote,
   describeScreenshotFailureToast,
+  shouldOfferWaylandPortalRecheck,
+  nextShotFailOffer,
+  describeWorkspaceShotFailActions,
+  refreshShotFailOfferFromEnv,
   summarizeScreenshotFailure,
   bitmapBufferLooksBlank,
   thumbnailLooksBlank
@@ -550,6 +554,7 @@ check("describeScreenshotFailureToast surfaces stack in wayland toast", () => {
   assert.match(toast.toast, /^BLANK_SCREEN \| session=wayland — HINT · Stack:/);
   assert.match(toast.stackNote, /missing/);
   assert.match(toast.toast, /Stack:/);
+  assert.strictEqual(toast.offerRecheck, true);
 
   const mac = describeScreenshotFailureToast("MACOS_CLI_FAILED | MACOS_SCREEN_CAPTURE: grant", {
     macosHint: "MAC_HINT"
@@ -557,6 +562,7 @@ check("describeScreenshotFailureToast surfaces stack in wayland toast", () => {
   assert.strictEqual(mac.kind, "macos");
   assert.match(mac.toast, /MAC_HINT/);
   assert.strictEqual(mac.stackNote, "");
+  assert.strictEqual(mac.offerRecheck, false);
 });
 
 check("summarizeScreenshotFailure returns IPC-shaped payload with stack", () => {
@@ -578,9 +584,58 @@ check("summarizeScreenshotFailure returns IPC-shaped payload with stack", () => 
   assert.strictEqual(payload.code, "NO_SCREEN_SOURCE");
   assert.ok(payload.error);
   assert.strictEqual(payload.kind, "wayland");
+  assert.strictEqual(payload.offerRecheck, true);
   assert.ok(payload.waylandStack);
   assert.strictEqual(payload.waylandStack.ready, "ok");
   assert.match(payload.stackNote, /ready/i);
+});
+
+check("shouldOfferWaylandPortalRecheck / nextShotFailOffer gate workspace actions", () => {
+  assert.strictEqual(shouldOfferWaylandPortalRecheck(null), false);
+  assert.strictEqual(shouldOfferWaylandPortalRecheck("macos"), false);
+  assert.strictEqual(shouldOfferWaylandPortalRecheck("wayland"), true);
+  assert.strictEqual(shouldOfferWaylandPortalRecheck({ kind: "other" }), false);
+  assert.strictEqual(shouldOfferWaylandPortalRecheck({ kind: "wayland" }), true);
+  assert.strictEqual(shouldOfferWaylandPortalRecheck({ offerRecheck: true }), true);
+
+  assert.strictEqual(nextShotFailOffer({ kind: "macos" }), null);
+  const offer = nextShotFailOffer({ kind: "wayland", stackNote: "missing portal", offerRecheck: true });
+  assert.deepStrictEqual(offer, {
+    kind: "wayland",
+    stackNote: "missing portal",
+    offerRecheck: true
+  });
+
+  const actions = describeWorkspaceShotFailActions(offer, {
+    recheckLabel: "RECHECK",
+    retryLabel: "RETRY"
+  });
+  assert.strictEqual(actions.show, true);
+  assert.strictEqual(actions.kind, "wayland");
+  assert.strictEqual(actions.recheckLabel, "RECHECK");
+  assert.strictEqual(actions.retryLabel, "RETRY");
+  assert.strictEqual(actions.stackNote, "missing portal");
+
+  assert.strictEqual(describeWorkspaceShotFailActions(null).show, false);
+});
+
+check("refreshShotFailOfferFromEnv updates sticky stackNote from envInfo", () => {
+  const before = nextShotFailOffer({ kind: "wayland", stackNote: "old", offerRecheck: true });
+  const stack = summarizeWaylandCaptureStack({
+    wayland: true,
+    portal: true,
+    backends: ["gnome"],
+    pipewireSocket: true
+  });
+  const refreshed = refreshShotFailOfferFromEnv(before, {
+    waylandCapture: stack,
+    waylandCaptureSummary: stack.summary
+  });
+  assert.ok(refreshed);
+  assert.strictEqual(refreshed.kind, "wayland");
+  assert.strictEqual(refreshed.offerRecheck, true);
+  assert.match(refreshed.stackNote, /ready/i);
+  assert.strictEqual(refreshShotFailOfferFromEnv(null, { waylandCapture: stack }), null);
 });
 
 if (failed) {

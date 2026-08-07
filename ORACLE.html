@@ -269,6 +269,10 @@ body{
 .git-sync-chip.err{border-color:rgba(255,140,100,.4);color:var(--amber);background:rgba(255,140,100,.08)}
 .git-amend-chip{margin-top:6px;cursor:pointer}
 .git-amend-chip:hover{filter:brightness(1.08)}
+.workspace-shot-status{display:flex;flex-direction:column;gap:8px}
+.workspace-shot-status .workspace-shot-msg{line-height:1.45;word-break:break-word}
+.workspace-shot-status .workspace-shot-actions{display:flex;gap:8px;flex-wrap:wrap}
+.workspace-shot-status .workspace-shot-actions .mini-btn{min-height:32px}
 .git-stash-row{display:block;width:100%;text-align:left;margin:2px 0;padding:4px 8px;border-radius:6px;border:1px solid transparent;background:transparent;color:var(--muted);font-family:'JetBrains Mono',monospace;font-size:10.5px;cursor:pointer}
 .git-stash-row:hover,.git-stash-row.on{border-color:var(--line);background:rgba(120,160,255,.06);color:var(--cyan)}
 .cmd-output{max-height:180px;overflow:auto;white-space:pre-wrap;border:1px solid var(--line);border-radius:10px;background:rgba(8,12,28,.75);color:var(--muted);font-family:'JetBrains Mono',monospace;font-size:11.5px;line-height:1.45;padding:10px}
@@ -852,7 +856,7 @@ body{
 
   function detectLang() { try { var n = (navigator.language || "es").slice(0, 2).toLowerCase(); for (var i = 0; i < LANGS.length; i++) if (LANGS[i].code === n) return n; return "es"; } catch (e) { return "es"; } }
 
-  var ORACLE_FALLBACK_VERSION = "2.9.42";
+  var ORACLE_FALLBACK_VERSION = "2.9.43";
   var activeProviderAbort = null;
   var LOCAL_PROBE_DEBOUNCE_MS = 450;
   var LOCAL_PROBE_AGE_TICK_MS = 1000;
@@ -1643,7 +1647,7 @@ body{
     google: { connected: false, email: "" }, skills: mergeDefaultSkills([]), newSkill: { name: "", instruction: "" }, attachments: [],
     mcpInfo: null, mcpTools: [], mcpStatus: "",
     envInfo: null,
-    workspace: { root: "", query: "", hits: [], filePath: "", fileText: "", status: "", fullAccess: false, command: "", commandOutput: "", newDir: "", commitMessage: "", commitStagedOnly: false, commitAmend: false, commitForceAmend: false, stashMessage: "", stashKeepIndex: false, stashRestoreIndex: false, stashBranchName: "" },
+    workspace: { root: "", query: "", hits: [], filePath: "", fileText: "", status: "", shotFailOffer: null, fullAccess: false, command: "", commandOutput: "", newDir: "", commitMessage: "", commitStagedOnly: false, commitAmend: false, commitForceAmend: false, stashMessage: "", stashKeepIndex: false, stashRestoreIndex: false, stashBranchName: "" },
     providerBlocked: {},
     dragOver: false,
     saved: false, ttsOn: false, listening: false, voices: [], voiceURI: "", lang: detectLang()
@@ -4777,7 +4781,7 @@ body{
     var raw = String(err && err.message ? err.message : err || "SCREENSHOT_FAILED");
     var core = extractScreenshotErrorCore(raw);
     if (/MACOS_SCREEN_CAPTURE|MACOS_CLI_/i.test(raw)) {
-      return { core: core, kind: "macos", stackNote: "", toast: core + " — " + (extras.macosHint || t("shotMacosHint")) };
+      return { core: core, kind: "macos", stackNote: "", toast: core + " — " + (extras.macosHint || t("shotMacosHint")), offerRecheck: false };
     }
     if (/WAYLAND_SCREEN_CAPTURE|BLANK_SCREEN|NO_SCREEN_SOURCE|DESKTOP_CAPTURER_FAILED|LINUX_CLI_/i.test(raw)) {
       var hint = extras.waylandHint || t("shotWaylandHint");
@@ -4790,9 +4794,68 @@ body{
       var toast = stackNote
         ? (core + " — " + hint + " · " + t("shotStackPrefix") + ": " + stackNote)
         : (core + " — " + hint);
-      return { core: core, kind: "wayland", stackNote: stackNote, toast: toast };
+      return { core: core, kind: "wayland", stackNote: stackNote, toast: toast, offerRecheck: true };
     }
-    return { core: raw, kind: "other", stackNote: "", toast: raw };
+    return { core: raw, kind: "other", stackNote: "", toast: raw, offerRecheck: false };
+  }
+  function shouldOfferWaylandPortalRecheck(info) {
+    if (!info) return false;
+    if (typeof info === "string") return info === "wayland";
+    if (info.offerRecheck === true) return true;
+    return String(info.kind || "") === "wayland";
+  }
+  function nextShotFailOffer(toastInfo) {
+    if (!shouldOfferWaylandPortalRecheck(toastInfo)) return null;
+    return {
+      kind: "wayland",
+      stackNote: String((toastInfo && toastInfo.stackNote) || ""),
+      offerRecheck: true
+    };
+  }
+  function describeWorkspaceShotFailActions(offer, labels) {
+    labels = labels || {};
+    if (!shouldOfferWaylandPortalRecheck(offer)) {
+      return { show: false, kind: "", recheckLabel: "", retryLabel: "", stackNote: "" };
+    }
+    return {
+      show: true,
+      kind: "wayland",
+      recheckLabel: String(labels.recheckLabel || t("shotWaylandRefresh")),
+      retryLabel: String(labels.retryLabel || t("screenshot")),
+      stackNote: String((offer && offer.stackNote) || "")
+    };
+  }
+  function refreshShotFailOfferFromEnv(offer, envInfo) {
+    if (!shouldOfferWaylandPortalRecheck(offer)) return null;
+    var note = resolveScreenshotWaylandStackNote("", {
+      envInfo: envInfo || null,
+      waylandStack: envInfo && envInfo.waylandCapture,
+      waylandCaptureSummary: envInfo && envInfo.waylandCaptureSummary
+    });
+    return nextShotFailOffer({
+      kind: "wayland",
+      stackNote: note || (offer && offer.stackNote) || "",
+      offerRecheck: true
+    });
+  }
+  function clearWorkspaceShotFailOffer() {
+    S.workspace.shotFailOffer = null;
+  }
+  function workspaceShotStatusHTML(statusText) {
+    var msg = String(statusText || "");
+    if (!msg) return "";
+    var actions = describeWorkspaceShotFailActions(S.workspace.shotFailOffer, {
+      recheckLabel: t("shotWaylandRefresh"),
+      retryLabel: t("screenshot")
+    });
+    if (!actions.show) return '<div class="note">' + esc(msg) + '</div>';
+    var h = '<div class="note workspace-shot-status">';
+    h += '<div class="workspace-shot-msg">' + esc(msg) + '</div>';
+    h += '<div class="workspace-shot-actions workspace-actions">';
+    h += '<button class="mini-btn" data-act="refresh-wayland-stack" title="' + esc(actions.recheckLabel) + '">' + icon("refresh", 14) + ' ' + esc(actions.recheckLabel) + '</button>';
+    h += '<button class="mini-btn" data-act="screenshot" title="' + esc(actions.retryLabel) + '">' + icon("image", 14) + ' ' + esc(actions.retryLabel) + '</button>';
+    h += '</div></div>';
+    return h;
   }
   function screenshotToastExtras(sc) {
     return {
@@ -4808,12 +4871,13 @@ body{
   }
   async function captureScreenshot() {
     var api = localApi();
-    if (!api || !api.captureScreenshot) { S.workspace.status = "Captura no disponible"; render(); return; }
+    if (!api || !api.captureScreenshot) { clearWorkspaceShotFailOffer(); S.workspace.status = "Captura no disponible"; render(); return; }
     if (!S.workspace.fullAccess) {
       if (!confirm("Capturar pantalla requiere Full Access. ¿Activarlo ahora?")) return;
       await setFullAccess(true);
       if (!S.workspace.fullAccess) return;
     }
+    clearWorkspaceShotFailOffer();
     S.workspace.status = "Capturando pantalla..."; render();
     var sc = await api.captureScreenshot().catch(function (e) { return { error: String(e.message || e) }; });
     if (sc.error) {
@@ -4823,10 +4887,12 @@ body{
         await refreshEnvInfo();
         toastInfo = describeScreenshotFailureToast(sc.error, screenshotToastExtras(sc));
       }
+      S.workspace.shotFailOffer = nextShotFailOffer(toastInfo);
       S.workspace.status = toastInfo.toast;
       render();
       return;
     }
+    clearWorkspaceShotFailOffer();
     S.attachments.push({ name: "screenshot-" + Date.now() + ".png", text: "[Captura de pantalla del escritorio]", image: sc.base64, mime: sc.mime || "image/png" });
     S.workspace.status = "Captura lista — adjuntada al mensaje" + (sc.wayland ? " (Wayland)" : "") + (sc.via && sc.via !== "electron" ? " via " + sc.via : "");
     render();
@@ -4852,13 +4918,22 @@ body{
     S.envInfo = await api.envInfo().catch(function () { return S.envInfo; });
   }
   async function refreshWaylandCaptureStack() {
+    var keepOffer = shouldOfferWaylandPortalRecheck(S.workspace.shotFailOffer);
     S.workspace.status = t("shotWaylandRefresh") + "…";
     render();
     await refreshEnvInfo();
     var stack = S.envInfo && S.envInfo.waylandCapture;
-    S.workspace.status = (stack && stack.summary)
+    var summary = (stack && stack.summary)
       ? stack.summary
       : ((S.envInfo && S.envInfo.waylandCaptureSummary) || t("shotWaylandHint"));
+    if (keepOffer) {
+      S.workspace.shotFailOffer = refreshShotFailOfferFromEnv(S.workspace.shotFailOffer, S.envInfo);
+      var note = (S.workspace.shotFailOffer && S.workspace.shotFailOffer.stackNote) || summary;
+      S.workspace.status = t("shotWaylandStackTitle") + ": " + note;
+    } else {
+      clearWorkspaceShotFailOffer();
+      S.workspace.status = summary;
+    }
     render();
   }
   async function openScreenshotSettingsPane() {
@@ -7044,7 +7119,7 @@ body{
         h += '<div class="git-sync-chip' + (S.gitSync.ok ? " ok" : (S.gitSync.ok === false ? " err" : "")) + '">' + esc(formatGitSyncChip(S.gitSync)) + '</div>';
       }
       h += '<div class="workspace-row"><input data-field="workspace.query" type="text" placeholder="' + esc(t("searchFiles")) + '" value="' + esc(S.workspace.query) + '"/><button class="mini-btn" data-act="search-workspace">' + icon("search", 15) + '</button></div>';
-      if (S.workspace.status) h += '<div class="note">' + esc(S.workspace.status) + '</div>';
+      if (S.workspace.status) h += workspaceShotStatusHTML(S.workspace.status);
       if (S.workspace.hits.length) { h += '<div class="file-results">'; S.workspace.hits.forEach(function (hit) { h += '<button class="file-hit" data-act="open-ws-file" data-path="' + esc(hit.path) + '">' + icon("filetext", 14) + '<span>' + esc(hit.path) + '<small>' + esc(hit.match || "") + '</small></span></button>'; }); h += '</div>'; }
       h += '<div class="field"><label>' + esc(t("openFile")) + '</label><input data-field="workspace.filePath" type="text" value="' + esc(S.workspace.filePath) + '"/></div>';
       h += '<textarea class="workspace-editor" data-field="workspace.fileText" placeholder="File content">' + esc(S.workspace.fileText) + '</textarea>';
