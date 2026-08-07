@@ -7,6 +7,9 @@ const {
   summarizeExecError,
   detectDisplayServer,
   waylandScreenshotHint,
+  pickLinuxScreenshotCli,
+  buildLinuxScreenshotArgs,
+  pngFileLooksCaptureWorthy,
   enrichScreenshotError,
   bitmapBufferLooksBlank,
   thumbnailLooksBlank
@@ -178,6 +181,57 @@ check("thumbnailLooksBlank duck-typed nativeImage", () => {
     getSize: () => ({ width: 8, height: 8 }),
     toBitmap: () => lit
   }), false);
+});
+
+check("pickLinuxScreenshotCli prefers grim on Wayland", () => {
+  assert.strictEqual(pickLinuxScreenshotCli({
+    grim: true,
+    "gnome-screenshot": true,
+    import: true
+  }, { wayland: true }), "grim");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    "gnome-screenshot": true,
+    import: true
+  }, { wayland: true }), "gnome-screenshot");
+  assert.strictEqual(pickLinuxScreenshotCli({}, { wayland: true }), null);
+});
+
+check("pickLinuxScreenshotCli prefers gnome-screenshot on X11", () => {
+  assert.strictEqual(pickLinuxScreenshotCli({
+    grim: true,
+    "gnome-screenshot": true,
+    import: true
+  }, { wayland: false, x11: true }), "gnome-screenshot");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    grim: true,
+    import: true
+  }, { wayland: false, x11: true }), "import");
+});
+
+check("buildLinuxScreenshotArgs for grim/gnome/import", () => {
+  assert.deepStrictEqual(buildLinuxScreenshotArgs("grim", "/tmp/a.png"), {
+    tool: "grim", bin: "grim", args: ["/tmp/a.png"]
+  });
+  assert.deepStrictEqual(buildLinuxScreenshotArgs("gnome-screenshot", "/tmp/b.png"), {
+    tool: "gnome-screenshot", bin: "gnome-screenshot", args: ["-f", "/tmp/b.png"]
+  });
+  assert.deepStrictEqual(buildLinuxScreenshotArgs("import", "/tmp/c.png"), {
+    tool: "import", bin: "import", args: ["-window", "root", "/tmp/c.png"]
+  });
+  assert.strictEqual(buildLinuxScreenshotArgs("grim", ""), null);
+  assert.strictEqual(buildLinuxScreenshotArgs("nope", "/tmp/x.png"), null);
+});
+
+check("pngFileLooksCaptureWorthy size heuristic", () => {
+  assert.strictEqual(pngFileLooksCaptureWorthy(0), false);
+  assert.strictEqual(pngFileLooksCaptureWorthy(120), false);
+  assert.strictEqual(pngFileLooksCaptureWorthy(800), true);
+  assert.strictEqual(pngFileLooksCaptureWorthy(2048, 1000), true);
+  assert.strictEqual(pngFileLooksCaptureWorthy(null), false);
+});
+
+check("waylandScreenshotHint mentions grim CLI fallback", () => {
+  assert.match(waylandScreenshotHint(), /grim/i);
 });
 
 if (failed) {
