@@ -1,0 +1,156 @@
+#!/usr/bin/env node
+/**
+ * Smoke test: assert preload oracleLocal surface + matching main.js IPC handlers.
+ * Does not launch Electron.
+ */
+const fs = require("fs");
+const path = require("path");
+
+const root = path.join(__dirname, "..");
+const preload = fs.readFileSync(path.join(root, "preload.js"), "utf8");
+const main = fs.readFileSync(path.join(root, "main.js"), "utf8");
+
+const requiredApis = [
+  ["chooseWorkspace", "workspace:choose"],
+  ["runCommand", "workspace:exec"],
+  ["cancelExec", "workspace:cancelExec"],
+  ["cancelChat", "provider:cancelChat"],
+  ["runBuild", "workspace:build"],
+  ["gitStatus", "git:status"],
+  ["gitDiff", "git:diff"],
+  ["gitCommit", "git:commit"],
+  ["gitLog", "git:log"],
+  ["gitBranch", "git:branch"],
+  ["gitPull", "git:pull"],
+  ["gitFetch", "git:fetch"],
+  ["captureScreenshot", "desktop:screenshot"],
+  ["desktopAction", "desktop:action"],
+  ["mcpListTools", "mcp:listTools"],
+  ["ollamaStatus", "local:ollamaStatus"],
+  ["envInfo", "system:envInfo"]
+];
+
+let failed = 0;
+for (const [api, channel] of requiredApis) {
+  const apiRe = new RegExp("\\b" + api + "\\s*:");
+  if (!apiRe.test(preload)) {
+    console.error("MISSING preload API:", api);
+    failed += 1;
+  }
+  const chRe = new RegExp("ipcMain\\.handle\\(\\s*[\"']" + channel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[\"']");
+  if (!chRe.test(main)) {
+    console.error("MISSING main handler:", channel);
+    failed += 1;
+  }
+}
+
+if (!/trackedExec\s*\(/.test(main) || !/cancelAllTrackedExecs\s*\(/.test(main)) {
+  console.error("MISSING tracked exec / cancel helpers in main.js");
+  failed += 1;
+}
+
+if (!/summarizeExecError/.test(main) || !/lib\/desktop-helpers\.js/.test(main)) {
+  console.error("MISSING summarizeExecError / lib/desktop-helpers.js wiring in main.js");
+  failed += 1;
+}
+
+if (!/cancelAllProviderChats\s*\(/.test(main) || !/fetchJsonCancellable\s*\(/.test(main)) {
+  console.error("MISSING provider chat cancel helpers in main.js");
+  failed += 1;
+}
+
+if (!/detectDisplayServer/.test(main) || !/function\s+captureScreenshotWithFallback\s*\(/.test(main)) {
+  console.error("MISSING Wayland/display screenshot helpers in main.js");
+  failed += 1;
+}
+const desktopHelpers = fs.readFileSync(path.join(root, "lib", "desktop-helpers.js"), "utf8");
+if (!/function\s+waylandScreenshotHint\s*\(/.test(desktopHelpers) || !/function\s+thumbnailLooksBlank\s*\(/.test(desktopHelpers)) {
+  console.error("MISSING screenshot blank/Wayland hint helpers in lib/desktop-helpers.js");
+  failed += 1;
+}
+if (!/function\s+pickLinuxScreenshotCli\s*\(/.test(desktopHelpers) || !/function\s+buildLinuxScreenshotArgs\s*\(/.test(desktopHelpers)) {
+  console.error("MISSING Linux CLI screenshot helpers in lib/desktop-helpers.js");
+  failed += 1;
+}
+if (!/thumbnailLooksBlank\s*\(/.test(main) || !/enrichScreenshotError\s*\(/.test(main)) {
+  console.error("MISSING thumbnailLooksBlank / enrichScreenshotError usage in main.js");
+  failed += 1;
+}
+if (!/function\s+captureScreenshotLinuxCli\s*\(/.test(main) || !/pickLinuxScreenshotCli/.test(main) || !/waylandScreenshotHint/.test(main)) {
+  console.error("MISSING captureScreenshotLinuxCli / grim fallback wiring in main.js");
+  failed += 1;
+}
+if (!/tool === "screenshot"[\s\S]*captureScreenshotWithFallback/.test(main)) {
+  console.error("MCP screenshot tool must use captureScreenshotWithFallback (not PowerShell-only)");
+  failed += 1;
+}
+
+const html = fs.readFileSync(path.join(root, "ORACLE.html"), "utf8");
+if (!/function\s+abortProviderRequest\s*\(/.test(html) || !/function\s+beginProviderRequest\s*\(/.test(html)) {
+  console.error("MISSING provider abort helpers in ORACLE.html");
+  failed += 1;
+}
+if (!/signal:\s*providerSignal\s*\(\s*\)/.test(html)) {
+  console.error("MISSING fetch signal wiring in ORACLE.html streams");
+  failed += 1;
+}
+if (!/function\s+formatScreenshotError\s*\(/.test(html) || !/shotWaylandHint/.test(html)) {
+  console.error("MISSING screenshot Wayland UX helpers in ORACLE.html");
+  failed += 1;
+}
+if (!/function\s+formatGitSyncResult\s*\(/.test(html) || !/\bgitFetch\b/.test(html)) {
+  console.error("MISSING gitFetch / formatGitSyncResult wiring in ORACLE.html");
+  failed += 1;
+}
+if (!/function\s+formatGitCommitResult\s*\(/.test(html) || !/stagedOnly/.test(html)) {
+  console.error("MISSING formatGitCommitResult / stagedOnly wiring in ORACLE.html");
+  failed += 1;
+}
+if (!/git-sync-chip/.test(html) || !/runWorkspaceGitSync/.test(html) || !/data-act=\"git-fetch\"/.test(html)) {
+  console.error("MISSING workspace git sync chip / fetch-pull UI in ORACLE.html");
+  failed += 1;
+}
+if (!/function\s+resolvePreferredModel\s*\(/.test(html) || !/MODELO LOCAL PREFERIDO/.test(html) || !/function\s+displayModelLabel\s*\(/.test(html)) {
+  console.error("MISSING preferred local-model helpers in ORACLE.html");
+  failed += 1;
+}
+if (!/function\s+nextPreferredAfterProbe\s*\(/.test(html) || !/localPreferredMissing/.test(html) || !/ollamaPreferredMissing/.test(html)) {
+  console.error("MISSING soft preferred-model probe retention in ORACLE.html");
+  failed += 1;
+}
+if (!/function\s+runWorkspaceGitCommit\s*\(/.test(html) || !/data-act=\"git-commit-all\"/.test(html) || !/data-act=\"git-commit-staged\"/.test(html)) {
+  console.error("MISSING workspace git commit message UI in ORACLE.html");
+  failed += 1;
+}
+if (!/Cancelado · provider\/exec abortados/.test(html)) {
+  console.error("MISSING Stop abort status messaging in ORACLE.html");
+  failed += 1;
+}
+const localModelHelpers = fs.readFileSync(path.join(root, "lib", "local-model.js"), "utf8");
+if (!/function\s+resolvePreferredModel\s*\(/.test(localModelHelpers) || !/function\s+nextPreferredAfterCardSelect\s*\(/.test(localModelHelpers) || !/function\s+nextPreferredAfterProbe\s*\(/.test(localModelHelpers)) {
+  console.error("MISSING helpers in lib/local-model.js");
+  failed += 1;
+}
+if (!/summarizeGitSyncResult/.test(main) || !/lib\/git-helpers\.js/.test(main)) {
+  console.error("MISSING summarizeGitSyncResult / lib/git-helpers.js wiring in main.js");
+  failed += 1;
+}
+if (!/resolveGitCommitPlan/.test(main) || !/summarizeGitCommitResult/.test(main) || !/emptyStagedCommitResult/.test(main)) {
+  console.error("MISSING staged-only git commit helpers wiring in main.js");
+  failed += 1;
+}
+if (!/git_fetch/.test(main)) {
+  console.error("MISSING git_fetch MCP builtin in main.js");
+  failed += 1;
+}
+const mcpServer = fs.readFileSync(path.join(root, "mcp", "oracle-mcp-server.mjs"), "utf8");
+if (!/oracle_git_commit/.test(mcpServer)) {
+  console.error("MISSING oracle_git_commit in mcp/oracle-mcp-server.mjs");
+  failed += 1;
+}
+
+if (failed) {
+  console.error("preload API check FAILED (" + failed + ")");
+  process.exit(1);
+}
+console.log("preload API OK (" + requiredApis.length + " surfaces)");

@@ -1,12 +1,17 @@
 {
   "name": "oracle-ai",
-  "version": "2.9.14",
+  "version": "2.9.24",
   "description": "ORACLE - Neural Command Deck (agent + web + Gmail/Calendar)",
   "author": "ORACLE",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "check": "node scripts/check-html-js.js",
+    "check": "node scripts/check-html-js.js && node scripts/check-preload-api.js && node scripts/check-git-helpers.js && node scripts/check-desktop-helpers.js && node scripts/check-local-model.js",
+    "check:html": "node scripts/check-html-js.js",
+    "check:api": "node scripts/check-preload-api.js",
+    "check:git": "node scripts/check-git-helpers.js",
+    "check:desktop": "node scripts/check-desktop-helpers.js",
+    "check:local": "node scripts/check-local-model.js",
     "postinstall": "node -e \"try{require('fs').accessSync('oracle-local-keys.js')}catch(e){console.log('Tip: copy oracle-local-keys.example.js to oracle-local-keys.js for local API keys (never commit it).')}\""
   },
   "dependencies": {
