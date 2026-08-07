@@ -102,6 +102,23 @@ if (!/git-sync-chip/.test(html) || !/runWorkspaceGitSync/.test(html) || !/data-a
   console.error("MISSING workspace git sync chip / fetch-pull UI in ORACLE.html");
   failed += 1;
 }
+if (!/function\s+resolvePreferredModel\s*\(/.test(html) || !/MODELO LOCAL PREFERIDO/.test(html) || !/function\s+displayModelLabel\s*\(/.test(html)) {
+  console.error("MISSING preferred local-model helpers in ORACLE.html");
+  failed += 1;
+}
+if (!/function\s+runWorkspaceGitCommit\s*\(/.test(html) || !/data-act=\"git-commit-all\"/.test(html) || !/data-act=\"git-commit-staged\"/.test(html)) {
+  console.error("MISSING workspace git commit message UI in ORACLE.html");
+  failed += 1;
+}
+if (!/Cancelado · provider\/exec abortados/.test(html)) {
+  console.error("MISSING Stop abort status messaging in ORACLE.html");
+  failed += 1;
+}
+const localModelHelpers = fs.readFileSync(path.join(root, "lib", "local-model.js"), "utf8");
+if (!/function\s+resolvePreferredModel\s*\(/.test(localModelHelpers) || !/function\s+nextPreferredAfterCardSelect\s*\(/.test(localModelHelpers)) {
+  console.error("MISSING helpers in lib/local-model.js");
+  failed += 1;
+}
 if (!/summarizeGitSyncResult/.test(main) || !/lib\/git-helpers\.js/.test(main)) {
   console.error("MISSING summarizeGitSyncResult / lib/git-helpers.js wiring in main.js");
   failed += 1;
