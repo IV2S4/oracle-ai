@@ -406,7 +406,7 @@ if (!fs.existsSync(mcpHelpersPath)) {
   failed += 1;
 } else {
   const mcpHelpers = fs.readFileSync(mcpHelpersPath, "utf8");
-  if (!/function\s+createCancellableTimedMcpCall\s*\(/.test(mcpHelpers) || !/function\s+summarizeMcpCallFailure\s*\(/.test(mcpHelpers) || !/function\s+summarizeMcpListToolsFailure\s*\(/.test(mcpHelpers) || !/function\s+withMcpTimeout\s*\(/.test(mcpHelpers) || !/function\s+forceCloseMcpTransport\s*\(/.test(mcpHelpers) || !/function\s+getMcpTransportChild\s*\(/.test(mcpHelpers) || !/MCP_TOOL_TIMEOUT_MS/.test(mcpHelpers) || !/MCP_LIST_TIMEOUT_MS/.test(mcpHelpers) || !/MCP_STDIO_KILL_GRACE_MS/.test(mcpHelpers)) {
+  if (!/function\s+createCancellableTimedMcpCall\s*\(/.test(mcpHelpers) || !/function\s+summarizeMcpCallFailure\s*\(/.test(mcpHelpers) || !/function\s+summarizeMcpListToolsFailure\s*\(/.test(mcpHelpers) || !/function\s+withMcpTimeout\s*\(/.test(mcpHelpers) || !/function\s+forceCloseMcpTransport\s*\(/.test(mcpHelpers) || !/function\s+getMcpTransportChild\s*\(/.test(mcpHelpers) || !/function\s+killMcpChild\s*\(/.test(mcpHelpers) || !/function\s+supportsMcpProcessGroupKill\s*\(/.test(mcpHelpers) || !/function\s+stdioSpawnOptionsForProcessGroup\s*\(/.test(mcpHelpers) || !/MCP_TOOL_TIMEOUT_MS/.test(mcpHelpers) || !/MCP_LIST_TIMEOUT_MS/.test(mcpHelpers) || !/MCP_STDIO_KILL_GRACE_MS/.test(mcpHelpers)) {
     console.error("MISSING core helpers in lib/mcp-helpers.js");
     failed += 1;
   }
@@ -454,12 +454,20 @@ if (!/forceCloseMcpTransport\(entry\.transport\)/.test(mcpClient)) {
   console.error("MISSING forceCloseMcpTransport in disconnect() in mcp/client-manager.js");
   failed += 1;
 }
+if (!/patchStdioTransportProcessGroup/.test(mcpClient) || !/stdioSpawnOptionsForProcessGroup/.test(mcpClient) || !/markMcpChildProcessGroup/.test(mcpClient) || !/detached/.test(mcpClient)) {
+  console.error("MISSING stdio process-group (detached) patch in mcp/client-manager.js");
+  failed += 1;
+}
 if (!/mcp connect aborted/.test(html) || !/connect\+callTool/.test(html)) {
   console.error("MISSING agent connect+callTool cancel copy in ORACLE.html");
   failed += 1;
 }
 if (!/stdio child|force-close|force close|kill stdio/i.test(html)) {
   console.error("MISSING agent MCP stdio force-close cancel copy in ORACLE.html");
+  failed += 1;
+}
+if (!/process.group|process-group|process group|grandchildren|negative PID|kill\(-pid/i.test(html)) {
+  console.error("MISSING agent MCP stdio process-group kill copy in ORACLE.html");
   failed += 1;
 }
 

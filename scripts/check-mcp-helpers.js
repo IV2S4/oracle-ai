@@ -21,6 +21,12 @@ const {
   withMcpTimeout,
   getMcpTransportChild,
   mcpChildStillRunning,
+  supportsMcpProcessGroupKill,
+  mcpProcessGroupKillTarget,
+  stdioSpawnOptionsForProcessGroup,
+  markMcpChildProcessGroup,
+  mcpChildUsesProcessGroup,
+  killMcpChild,
   summarizeMcpTransportForceClose,
   waitForMcpChildExit,
   forceCloseMcpTransport
@@ -247,15 +253,75 @@ check("summarizeMcpListToolsFailure shapes cancel/timeout", () => {
       killed: true,
       pid: 99,
       method: "sigkill",
-      signal: "SIGKILL"
+      signal: "SIGKILL",
+      processGroup: true
     });
     assert.deepStrictEqual(s, {
       closed: true,
       killed: true,
       pid: 99,
       method: "sigkill",
-      signal: "SIGKILL"
+      signal: "SIGKILL",
+      processGroup: true
     });
+    assert.strictEqual(summarizeMcpTransportForceClose({}).processGroup, false);
+  });
+
+  check("supportsMcpProcessGroupKill + spawn opts + kill targets", () => {
+    assert.strictEqual(supportsMcpProcessGroupKill("linux"), true);
+    assert.strictEqual(supportsMcpProcessGroupKill("darwin"), true);
+    assert.strictEqual(supportsMcpProcessGroupKill("win32"), false);
+    assert.strictEqual(mcpProcessGroupKillTarget(1234), -1234);
+    assert.strictEqual(mcpProcessGroupKillTarget(0), null);
+    assert.strictEqual(mcpProcessGroupKillTarget(-5), null);
+    const opts = stdioSpawnOptionsForProcessGroup({ cwd: "/tmp", shell: false }, "linux");
+    assert.strictEqual(opts.detached, true);
+    assert.strictEqual(opts.cwd, "/tmp");
+    assert.strictEqual(stdioSpawnOptionsForProcessGroup({}, "win32").detached, undefined);
+    const child = { pid: 55 };
+    markMcpChildProcessGroup(child, "linux");
+    assert.strictEqual(child.__oracleProcessGroup, true);
+    assert.strictEqual(mcpChildUsesProcessGroup(child, { platform: "linux" }), true);
+    assert.strictEqual(mcpChildUsesProcessGroup(child, { platform: "win32" }), false);
+  });
+
+  check("killMcpChild uses negative PID for process-group leaders", () => {
+    const targets = [];
+    const child = markMcpChildProcessGroup(
+      {
+        pid: 4242,
+        kill: function (sig) {
+          targets.push(["child", sig]);
+        }
+      },
+      "linux"
+    );
+    const out = killMcpChild(child, "SIGTERM", {
+      platform: "linux",
+      processKillFn: function (pid, sig) {
+        targets.push([pid, sig]);
+      }
+    });
+    assert.strictEqual(out.ok, true);
+    assert.strictEqual(out.processGroup, true);
+    assert.strictEqual(out.target, -4242);
+    assert.deepStrictEqual(targets, [[-4242, "SIGTERM"]]);
+
+    const fallback = [];
+    const plain = {
+      pid: 7,
+      kill: function (sig) {
+        fallback.push(sig);
+      }
+    };
+    const out2 = killMcpChild(plain, "SIGKILL", {
+      platform: "linux",
+      processKillFn: function () {
+        throw new Error("should not group-kill unmarked child");
+      }
+    });
+    assert.strictEqual(out2.processGroup, false);
+    assert.deepStrictEqual(fallback, ["SIGKILL"]);
   });
 
   await checkAsync("waitForMcpChildExit SIGTERM then exits without SIGKILL", async () => {
@@ -297,6 +363,31 @@ check("summarizeMcpListToolsFailure shapes cancel/timeout", () => {
     assert.strictEqual(out.signal, "SIGKILL");
   });
 
+  await checkAsync("waitForMcpChildExit SIGKILL uses process-group target", async () => {
+    const child = new EventEmitter();
+    child.pid = 333;
+    child.exitCode = null;
+    child.signalCode = null;
+    child.killed = false;
+    markMcpChildProcessGroup(child, "linux");
+    const groupKills = [];
+    child.kill = function () {
+      throw new Error("child.kill should not be needed when processKill works");
+    };
+    const out = await waitForMcpChildExit(child, 20, {
+      platform: "linux",
+      processKillFn: function (pid, sig) {
+        groupKills.push([pid, sig]);
+        child.signalCode = sig;
+        child.killed = true;
+        setTimeout(() => child.emit("exit", null, sig), 0);
+      }
+    });
+    assert.ok(groupKills.some((x) => x[0] === -333 && x[1] === "SIGKILL"));
+    assert.strictEqual(out.killed, true);
+    assert.strictEqual(out.processGroup, true);
+  });
+
   await checkAsync("forceCloseMcpTransport SIGTERMs stdio child immediately", async () => {
     const child = new EventEmitter();
     child.pid = 77;
@@ -330,7 +421,45 @@ check("summarizeMcpListToolsFailure shapes cancel/timeout", () => {
     assert.ok(signals.includes("SIGTERM"));
     assert.ok(out.killed);
     assert.match(out.method, /sigterm|sigkill|close/i);
+    assert.strictEqual(out.processGroup, false);
     assert.strictEqual(closed, true);
+  });
+
+  await checkAsync("forceCloseMcpTransport process-group SIGTERM on marked child", async () => {
+    const child = new EventEmitter();
+    child.pid = 88;
+    child.exitCode = null;
+    child.signalCode = null;
+    child.killed = false;
+    markMcpChildProcessGroup(child, "linux");
+    const groupKills = [];
+    child.kill = function () {
+      throw new Error("expected process-group kill");
+    };
+    const transport = {
+      _process: child,
+      pid: 88,
+      close: async function () {}
+    };
+    const out = await forceCloseMcpTransport(transport, {
+      graceMs: 40,
+      platform: "linux",
+      processKillFn: function (pid, sig) {
+        groupKills.push([pid, sig]);
+        if (sig === "SIGTERM") {
+          child.signalCode = "SIGTERM";
+          child.killed = true;
+          setTimeout(() => {
+            child.emit("exit", null, "SIGTERM");
+            child.emit("close");
+          }, 5);
+        }
+      }
+    });
+    assert.ok(groupKills.some((x) => x[0] === -88 && x[1] === "SIGTERM"));
+    assert.strictEqual(out.processGroup, true);
+    assert.match(out.method, /sigterm-pg|sigkill-pg/i);
+    assert.ok(out.killed);
   });
 
   await checkAsync("forceCloseMcpTransport closes SSE-like transport without child", async () => {
@@ -344,7 +473,38 @@ check("summarizeMcpListToolsFailure shapes cancel/timeout", () => {
     assert.strictEqual(out.closed, true);
     assert.strictEqual(out.killed, false);
     assert.strictEqual(out.method, "close");
+    assert.strictEqual(out.processGroup, false);
     assert.strictEqual(closed, true);
+  });
+
+  await checkAsync("real detached process-group kill reaps sleep child (unix)", async () => {
+    if (!supportsMcpProcessGroupKill(process.platform)) return;
+    const { spawn } = require("child_process");
+    const child = spawn("sleep", ["30"], {
+      detached: true,
+      stdio: "ignore"
+    });
+    markMcpChildProcessGroup(child, process.platform);
+    assert.ok(child.pid > 0);
+    const transport = { _process: child, pid: child.pid };
+    const out = await forceCloseMcpTransport(transport, { graceMs: 200, platform: process.platform });
+    assert.strictEqual(out.processGroup, true);
+    assert.ok(out.killed);
+    // Give the kernel a moment; then ESRCH means gone.
+    await new Promise((r) => setTimeout(r, 50));
+    let alive = true;
+    try {
+      process.kill(child.pid, 0);
+    } catch (e) {
+      alive = false;
+      assert.ok(e && (e.code === "ESRCH" || /ESRCH/i.test(String(e))));
+    }
+    if (alive) {
+      try {
+        process.kill(-child.pid, "SIGKILL");
+      } catch (_) {}
+      assert.fail("detached sleep child still alive after process-group force-close");
+    }
   });
 
   if (failed) {

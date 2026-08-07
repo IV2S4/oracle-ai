@@ -1,5 +1,9 @@
+const crossSpawn = require("cross-spawn");
 const { Client } = require("@modelcontextprotocol/sdk/client/index.js");
-const { StdioClientTransport } = require("@modelcontextprotocol/sdk/client/stdio.js");
+const {
+  StdioClientTransport,
+  getDefaultEnvironment
+} = require("@modelcontextprotocol/sdk/client/stdio.js");
 const { SSEClientTransport } = require("@modelcontextprotocol/sdk/client/sse.js");
 const {
   withMcpTimeout,
@@ -7,8 +11,82 @@ const {
   MCP_CONNECT_TIMEOUT_MS,
   MCP_LIST_TIMEOUT_MS,
   isMcpCanceledError,
-  isMcpTimeoutError
+  isMcpTimeoutError,
+  supportsMcpProcessGroupKill,
+  stdioSpawnOptionsForProcessGroup,
+  markMcpChildProcessGroup
 } = require("../lib/mcp-helpers.js");
+
+/**
+ * Patch SDK StdioClientTransport.start so Unix/macOS children spawn with
+ * `detached: true` (process-group leader). Stop / timeout can then
+ * `process.kill(-pid)` and reap grandchildren in the same group.
+ * Keeps SDK stdin/stdout/stderr wiring; does not unref the child.
+ * @param {import("@modelcontextprotocol/sdk/client/stdio.js").StdioClientTransport} transport
+ * @param {string} [platform]
+ * @returns {*}
+ */
+function patchStdioTransportProcessGroup(transport, platform) {
+  const plat = platform || process.platform;
+  if (!transport || !supportsMcpProcessGroupKill(plat)) return transport;
+  if (transport.__oracleProcessGroupPatched) return transport;
+
+  transport.start = function oracleDetachedStdioStart() {
+    if (this._process) {
+      throw new Error(
+        "StdioClientTransport already started! If using Client class, note that connect() calls start() automatically."
+      );
+    }
+    const server = this._serverParams || {};
+    const self = this;
+    return new Promise(function (resolve, reject) {
+      const spawnOpts = stdioSpawnOptionsForProcessGroup(
+        {
+          env: Object.assign({}, getDefaultEnvironment(), server.env || {}),
+          stdio: ["pipe", "pipe", server.stderr != null ? server.stderr : "inherit"],
+          shell: false,
+          windowsHide: plat === "win32",
+          cwd: server.cwd
+        },
+        plat
+      );
+      self._process = crossSpawn(server.command, server.args || [], spawnOpts);
+      markMcpChildProcessGroup(self._process, plat);
+
+      self._process.on("error", function (error) {
+        reject(error);
+        if (typeof self.onerror === "function") self.onerror(error);
+      });
+      self._process.on("spawn", function () {
+        resolve();
+      });
+      self._process.on("close", function () {
+        self._process = undefined;
+        if (typeof self.onclose === "function") self.onclose();
+      });
+      if (self._process.stdin) {
+        self._process.stdin.on("error", function (error) {
+          if (typeof self.onerror === "function") self.onerror(error);
+        });
+      }
+      if (self._process.stdout) {
+        self._process.stdout.on("data", function (chunk) {
+          self._readBuffer.append(chunk);
+          self.processReadBuffer();
+        });
+        self._process.stdout.on("error", function (error) {
+          if (typeof self.onerror === "function") self.onerror(error);
+        });
+      }
+      if (self._stderrStream && self._process.stderr) {
+        self._process.stderr.pipe(self._stderrStream);
+      }
+    });
+  };
+
+  transport.__oracleProcessGroupPatched = true;
+  return transport;
+}
 
 class McpClientManager {
   constructor() {
@@ -44,6 +122,8 @@ class McpClientManager {
       if (!command) throw new Error("MCP server sin command: " + serverName);
       const args = Array.isArray(spec.args) ? spec.args.map(String) : [];
       transport = new StdioClientTransport({ command, args, env, cwd: spec.cwd || undefined, stderr: "pipe" });
+      // Unix/macOS: detached process group so force-close kills grandchildren too.
+      patchStdioTransportProcessGroup(transport);
     }
     // Track before connect so Stop can kill stdio child without awaiting connect timeout.
     this.pendingTransports.set(serverName, transport);
@@ -272,4 +352,4 @@ class McpClientManager {
   }
 }
 
-module.exports = { McpClientManager };
+module.exports = { McpClientManager, patchStdioTransportProcessGroup };
