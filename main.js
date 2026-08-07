@@ -32,8 +32,9 @@ const {
 const {
   summarizeExecError,
   detectDisplayServer,
-  waylandScreenshotHint,
-  macosScreenshotHint,
+  macosScreenRecordingSettingsUrl,
+  isSafeDesktopExternalUrl,
+  describeScreenshotPermissionGuidance,
   pickLinuxScreenshotCli,
   buildLinuxScreenshotArgs,
   buildMacosScreenshotArgs,
@@ -1453,11 +1454,24 @@ ipcMain.handle("desktop:action", async (_evt, opts = {}) => {
     const err = await shell.openPath(target);
     return { ok: !err, path: target, error: err || "" };
   }
-  if (type === "openUrl") {
-    const url = String(opts.url || "");
-    if (!/^https?:\/\//i.test(url)) throw new Error("BAD_URL");
+  if (type === "openUrl" || type === "openScreenshotSettings") {
+    let url = String(opts.url || "");
+    if (type === "openScreenshotSettings" || opts.screenshotSettings || opts.privacyScreenRecording) {
+      const guide = describeScreenshotPermissionGuidance();
+      if (!guide.canOpenSettings || !guide.settingsUrl) {
+        return {
+          ok: false,
+          type: "openScreenshotSettings",
+          error: "SCREENSHOT_SETTINGS_UNSUPPORTED",
+          hint: guide.hint || "No OS deep-link for screenshot permissions on this platform.",
+          kind: guide.kind
+        };
+      }
+      url = guide.settingsUrl;
+    }
+    if (!isSafeDesktopExternalUrl(url)) throw new Error("BAD_URL");
     await shell.openExternal(url);
-    return { ok: true, url };
+    return { ok: true, type: type === "openScreenshotSettings" ? "openScreenshotSettings" : "openUrl", url };
   }
   if (type === "wait") {
     const ms = Math.min(Math.max(Number(opts.ms) || 500, 0), 30000);
@@ -2279,7 +2293,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.39",
+          version: "2.9.40",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -2529,11 +2543,26 @@ async function executeBuiltinMcpTool(tool, args) {
       await shell.openPath(String(args.path || ""));
       return { ok: true, action, path: args.path };
     }
-    if (action === "openUrl") {
-      await shell.openExternal(String(args.url || ""));
-      return { ok: true, action, url: args.url };
+    if (action === "openUrl" || action === "openScreenshotSettings") {
+      let url = String(args.url || "");
+      if (action === "openScreenshotSettings" || args.screenshotSettings || args.privacyScreenRecording) {
+        const guide = describeScreenshotPermissionGuidance();
+        if (!guide.canOpenSettings || !guide.settingsUrl) {
+          return {
+            ok: false,
+            action: "openScreenshotSettings",
+            error: "SCREENSHOT_SETTINGS_UNSUPPORTED",
+            hint: guide.hint || "No OS deep-link for screenshot permissions on this platform.",
+            kind: guide.kind
+          };
+        }
+        url = guide.settingsUrl;
+      }
+      if (!isSafeDesktopExternalUrl(url)) throw new Error("BAD_URL");
+      await shell.openExternal(url);
+      return { ok: true, action: action === "openScreenshotSettings" ? "openScreenshotSettings" : "openUrl", url };
     }
-    return { ok: false, error: "desktop_action limited remotely: use openPath/openUrl" };
+    return { ok: false, error: "desktop_action limited remotely: use openPath/openUrl/openScreenshotSettings" };
   }
   if (tool === "open_preview") {
     return await openProjectPreview(args);
@@ -2625,7 +2654,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.39",
+      version: "2.9.40",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,
@@ -2897,6 +2926,7 @@ ipcMain.handle("system:envInfo", async () => {
     });
   });
   const display = detectDisplayServer();
+  const shotGuide = describeScreenshotPermissionGuidance();
   const [node, npm, python, git] = await Promise.all([
     run("node -v"),
     run("npm -v"),
@@ -2917,9 +2947,12 @@ ipcMain.handle("system:envInfo", async () => {
     x11: !!display.x11,
     display: display.display || "",
     waylandDisplay: display.waylandDisplay || "",
-    screenshotHint: display.wayland
-      ? waylandScreenshotHint()
-      : (display.platform === "darwin" ? macosScreenshotHint() : "")
+    screenshotHint: shotGuide.hint || "",
+    screenshotPermissionKind: shotGuide.kind,
+    screenshotSettingsUrl: shotGuide.settingsUrl || "",
+    screenshotSettingsTitle: shotGuide.title || "",
+    canOpenScreenshotSettings: !!shotGuide.canOpenSettings,
+    macosScreenRecordingUrl: display.platform === "darwin" ? macosScreenRecordingSettingsUrl() : ""
   };
 });
 

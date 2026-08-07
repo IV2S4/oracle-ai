@@ -27,24 +27,26 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Gmail + Calendar (OAuth) | Working (needs Google client id) |
 | Local models (Ollama, LM Studio, Groq, OpenRouter, Pollinations) | Working |
 | Settings Models tab: key badges + local provider readiness | Working (preferred-missing streak/expire + live relative last-check / last-error age + retry countdown + **soft health-chip refresh / 30s soft re-probe**) |
+| Settings General: screenshot permission guidance | Working (**macOS Screen Recording deep-link button**; Wayland portal hint) |
 | MCP client manager + bridge + install configs | Working (`oracle_git_commit` + `oracle_git_stash` branch/rename/restoreIndex; status shares IPC path) |
 | Automations tick + cloud sync (Supabase) | Working |
-| Desktop openPath / openUrl / wait | Cross-platform |
+| Desktop openPath / openUrl / wait | Cross-platform (`openUrl` allows http(s) + macOS Screen Recording privacy URL only) |
+| Desktop openScreenshotSettings | macOS → System Settings Privacy → Screen Recording |
 | Desktop screenshot | Electron `desktopCapturer` (+ Windows PowerShell; Linux `grim` / `gnome-screenshot` / `spectacle` / `flameshot` / ImageMagick `import` / `scrot` / `maim`; **macOS `screencapture` CLI fallback**) |
 | Desktop mouse/keyboard | Windows-only (clear error elsewhere) |
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
 | Smoke tests | `npm run check` (HTML JS + preload API + git + desktop + local-model + **provider-helpers**) |
 
-## Done this run (v2.9.39)
-- Stash **branch-from-stash** (`action:branch` / aliases checkout|branch-from) via `git stash branch <name> <ref>`.
-- Stash **rename** (`action:rename` / reword) via `git stash store -m` + drop of shifted original (`stashRefAfterStore`).
-- Apply/Pop **`--index`** via `restoreIndex` / `withIndex` / `indexRestore` (does not collide with stash index ref).
-- Pure helpers: `buildGitStashArgs`, `stashRefAfterStore`; extended `resolveGitStashPlan` / classify / summarize (BRANCH_EXISTS, BAD_STASH_BRANCH, BAD_STASH_MESSAGE).
-- Workspace UI: Branch + Rename buttons, branch name field, Apply/Pop --index toggle; agent/MCP/builtin prompts wired.
-- Extended `npm run check:git` + preload assertions; version → 2.9.39.
+## Done this run (v2.9.40)
+- Pure helpers: `macosScreenRecordingSettingsUrl`, `isSafeDesktopExternalUrl`, `describeScreenshotPermissionGuidance` (+ `MACOS_SCREEN_RECORDING_SETTINGS_URL`).
+- `desktopAction` / MCP `desktop_action`: `openScreenshotSettings` opens the macOS Screen Recording pane; `openUrl` accepts the privacy deep-link safely (still rejects arbitrary schemes).
+- `system:envInfo` exposes `screenshotSettingsUrl`, `screenshotPermissionKind`, `canOpenScreenshotSettings`.
+- Settings → General: screenshot permissions card + **Open Screen Recording settings** button; Wayland portal guidance when applicable.
+- Agent VISION / desktop prompts mention `openScreenshotSettings` / `screenshotSettingsUrl`.
+- Extended `npm run check:desktop` + preload assertions; version → 2.9.40.
 
 ## Next priorities
 1. Extract more pure helpers from remaining `main.js` IPC paths (web/media) when next touching them.
-2. Linux Wayland screenshot permission guidance polish (portal UX).
-3. Optional macOS permission deep-link / TCC guidance surface in Settings.
-4. Lightweight agent integration test for stash branch/rename dry-run shapes (beyond unit helpers).
+2. Linux Wayland portal UX polish beyond hint text (detect portal backends / PipeWire status).
+3. Lightweight agent integration test for stash branch/rename dry-run shapes (beyond unit helpers).
+4. Optional Accessibility TCC deep-link on macOS for future UI automation (still Windows-only today).

@@ -8,6 +8,10 @@ const {
   detectDisplayServer,
   waylandScreenshotHint,
   macosScreenshotHint,
+  MACOS_SCREEN_RECORDING_SETTINGS_URL,
+  macosScreenRecordingSettingsUrl,
+  isSafeDesktopExternalUrl,
+  describeScreenshotPermissionGuidance,
   pickLinuxScreenshotCli,
   buildLinuxScreenshotArgs,
   buildMacosScreenshotArgs,
@@ -342,6 +346,48 @@ check("macosScreenshotHint mentions Screen Recording + screencapture", () => {
   assert.match(macosScreenshotHint(), /Screen Recording/i);
   assert.match(macosScreenshotHint(), /screencapture/i);
   assert.match(macosScreenshotHint(), /Privacy & Security/i);
+  assert.match(macosScreenshotHint(), /Privacy_ScreenCapture/);
+});
+
+check("macosScreenRecordingSettingsUrl is x-apple privacy deep-link", () => {
+  assert.strictEqual(
+    macosScreenRecordingSettingsUrl(),
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+  );
+  assert.strictEqual(MACOS_SCREEN_RECORDING_SETTINGS_URL, macosScreenRecordingSettingsUrl());
+});
+
+check("isSafeDesktopExternalUrl allows http(s) and Screen Recording deep-link only", () => {
+  assert.strictEqual(isSafeDesktopExternalUrl("https://example.com/a"), true);
+  assert.strictEqual(isSafeDesktopExternalUrl("http://127.0.0.1:3000"), true);
+  assert.strictEqual(isSafeDesktopExternalUrl(MACOS_SCREEN_RECORDING_SETTINGS_URL), true);
+  assert.strictEqual(
+    isSafeDesktopExternalUrl("x-apple.systempreferences:com.apple.Settings.extension?Privacy_ScreenCapture"),
+    true
+  );
+  assert.strictEqual(isSafeDesktopExternalUrl("file:///etc/passwd"), false);
+  assert.strictEqual(isSafeDesktopExternalUrl("javascript:alert(1)"), false);
+  assert.strictEqual(isSafeDesktopExternalUrl("x-apple.systempreferences:com.apple.preference.security"), false);
+  assert.strictEqual(isSafeDesktopExternalUrl(""), false);
+});
+
+check("describeScreenshotPermissionGuidance darwin opens Screen Recording", () => {
+  const g = describeScreenshotPermissionGuidance({}, "darwin");
+  assert.strictEqual(g.kind, "macos-screen-recording");
+  assert.strictEqual(g.canOpenSettings, true);
+  assert.strictEqual(g.settingsUrl, MACOS_SCREEN_RECORDING_SETTINGS_URL);
+  assert.match(g.hint, /Screen Recording/i);
+});
+
+check("describeScreenshotPermissionGuidance wayland portal guidance", () => {
+  const g = describeScreenshotPermissionGuidance(
+    { XDG_SESSION_TYPE: "wayland", WAYLAND_DISPLAY: "wayland-0" },
+    "linux"
+  );
+  assert.strictEqual(g.kind, "wayland-portal");
+  assert.strictEqual(g.canOpenSettings, false);
+  assert.strictEqual(g.settingsUrl, "");
+  assert.match(g.hint, /xdg-desktop-portal/i);
 });
 
 if (failed) {

@@ -721,7 +721,12 @@ body{
       localPreferredMissingStreakHint:"Preferred model missing ({n}/{max} probes). Will switch to an installed model if still absent.",
       localPreferredExpiredHint:"Preferred model cleared after repeated probes; now using {model}.",
       shotWaylandHint:"Wayland may block screen capture until you allow screen sharing for ORACLE/Electron (xdg-desktop-portal). If still blank, install grim, gnome-screenshot, spectacle, flameshot, scrot, or maim. Try an X11 session or ELECTRON_OZONE_PLATFORM_HINT=x11.",
-      shotMacosHint:"macOS may block screen capture until Screen Recording is allowed for ORACLE/Electron (System Settings → Privacy & Security → Screen Recording). Quit and relaunch after enabling. ORACLE also tries the built-in screencapture CLI fallback.",
+      shotMacosHint:"macOS may block screen capture until Screen Recording is allowed for ORACLE/Electron (System Settings → Privacy & Security → Screen Recording). Quit and relaunch after enabling. ORACLE also tries the built-in screencapture CLI fallback. Use Settings → Open Screen Recording, or desktopAction openScreenshotSettings / openUrl with the envInfo screenshotSettingsUrl.",
+      shotSettingsTitle:"Screenshot permissions",
+      shotSettingsMacos:"Allow Screen Recording for ORACLE (or Electron) in System Settings, then quit and relaunch. Opens Privacy → Screen Recording.",
+      shotSettingsWayland:"Wayland needs an xdg-desktop-portal screen-share grant (and PipeWire). When prompted, allow ORACLE/Electron. CLI fallbacks: grim, gnome-screenshot, spectacle, flameshot, scrot, maim.",
+      shotOpenSettings:"Open Screen Recording settings",
+      shotSettingsUnsupported:"No deep-link on this OS — follow the hint below.",
       keySet:"Set", keyEmpty:"Empty", keyFromFile:"From file",
       modelReady:"Ready", modelNeedsKey:"Needs key", modelNeedsLocal:"Start local server",
       voiceSec:"Language & voice", language:"Language", autoOpt:"Auto (PC language)", readVoice:"Reading voice", readReplies:"Read replies", readRepliesD:"The AI also answers out loud.",
@@ -786,7 +791,12 @@ body{
       localPreferredMissingStreakHint:"Modelo preferido ausente ({n}/{max} pruebas). Se cambiará a un modelo instalado si sigue faltando.",
       localPreferredExpiredHint:"Modelo preferido limpiado tras varias pruebas; ahora se usa {model}.",
       shotWaylandHint:"En Wayland la captura puede fallar hasta que autorices compartir pantalla para ORACLE/Electron (xdg-desktop-portal). Si sigue en negro, instala grim, gnome-screenshot, spectacle, flameshot, scrot o maim. Prueba sesion X11 o ELECTRON_OZONE_PLATFORM_HINT=x11.",
-      shotMacosHint:"En macOS la captura puede fallar hasta que autorices Grabacion de pantalla para ORACLE/Electron (Ajustes del Sistema → Privacidad y seguridad → Grabacion de pantalla). Cierra y vuelve a abrir la app. ORACLE tambien intenta el fallback CLI screencapture.",
+      shotMacosHint:"En macOS la captura puede fallar hasta que autorices Grabacion de pantalla para ORACLE/Electron (Ajustes del Sistema → Privacidad y seguridad → Grabacion de pantalla). Cierra y vuelve a abrir la app. ORACLE tambien intenta el fallback CLI screencapture. Usa Ajustes → Abrir Grabacion de pantalla, o desktopAction openScreenshotSettings / openUrl con screenshotSettingsUrl de envInfo.",
+      shotSettingsTitle:"Permisos de captura",
+      shotSettingsMacos:"Autoriza Grabacion de pantalla para ORACLE (o Electron) en Ajustes del Sistema, luego cierra y reabre. Abre Privacidad → Grabacion de pantalla.",
+      shotSettingsWayland:"En Wayland hace falta conceder screen-share del portal xdg-desktop-portal (y PipeWire). Cuando pregunte, permite ORACLE/Electron. Fallbacks CLI: grim, gnome-screenshot, spectacle, flameshot, scrot, maim.",
+      shotOpenSettings:"Abrir Grabacion de pantalla",
+      shotSettingsUnsupported:"Sin deep-link en este SO — sigue la pista abajo.",
       keySet:"OK", keyEmpty:"Vacía", keyFromFile:"Desde archivo",
       modelReady:"Listo", modelNeedsKey:"Falta clave", modelNeedsLocal:"Arranca el servidor local",
       voiceSec:"Idioma y voz", language:"Idioma", autoOpt:"Auto (idioma del PC)", readVoice:"Voz de lectura", readReplies:"Leer respuestas", readRepliesD:"La IA responde también en voz alta.",
@@ -1620,6 +1630,7 @@ body{
     local: { ollamaBase: "http://127.0.0.1:11434", ollamaReady: false, ollamaModels: [], ollamaError: "", ollamaErrorAt: 0, ollamaHint: "", ollamaModel: "", ollamaPreferredMissing: false, ollamaPreferredMissStreak: 0, lmBase: "http://127.0.0.1:1234/v1", lmReady: false, lmModels: [], lmError: "", lmErrorAt: 0, lmHint: "", lmModel: "", lmPreferredMissing: false, lmPreferredMissStreak: 0, probing: false, lastProbeAt: 0, probeScheduledAt: 0 },
     google: { connected: false, email: "" }, skills: mergeDefaultSkills([]), newSkill: { name: "", instruction: "" }, attachments: [],
     mcpInfo: null, mcpTools: [], mcpStatus: "",
+    envInfo: null,
     workspace: { root: "", query: "", hits: [], filePath: "", fileText: "", status: "", fullAccess: false, command: "", commandOutput: "", newDir: "", commitMessage: "", commitStagedOnly: false, commitAmend: false, commitForceAmend: false, stashMessage: "", stashKeepIndex: false, stashRestoreIndex: false, stashBranchName: "" },
     providerBlocked: {},
     dragOver: false,
@@ -3488,7 +3499,7 @@ body{
       if (S.lastBuildIndexPath && isSiteEditRequest(userText)) {
         s += "\n\n*** MODO EDICION ACTIVO *** Proyecto actual: " + S.lastBuildIndexPath + " (carpeta: " + (S.activeProjectDir || "?") + "). El usuario pide CAMBIOS, NO un sitio nuevo. OBLIGATORIO: 1) readFile del index.html (y styles.css/app.js si existen); 2) patchFile con oldText/newText exactos O writeFile solo del archivo modificado; 3) NO recrees carpetas ni borres el proyecto; 4) aplica SOLO lo pedido (colores, textos, secciones, items). Responde con oracle-actions ejecutables.";
       }
-      s += "\n\nVISION DE ESCRITORIO: Puedes pedir captura con {\"type\":\"screenshot\"} (requiere Full Access). Analiza la imagen para entender ventanas, errores visuales, UI o contexto del PC. En Linux Wayland, si falla con WAYLAND_SCREEN_CAPTURE/BLANK_SCREEN, pide autorizar screen-share (xdg-desktop-portal) o instalar grim / gnome-screenshot / spectacle / flameshot / scrot / maim (ORACLE intenta fallback CLI), o usar sesion X11 / ELECTRON_OZONE_PLATFORM_HINT=x11. En macOS, si falla con MACOS_SCREEN_CAPTURE/BLANK_SCREEN, pide autorizar Grabacion de pantalla (System Settings → Privacy & Security → Screen Recording) y reiniciar; ORACLE intenta fallback CLI screencapture (-x -t png). No inventes el contenido de la pantalla.";
+      s += "\n\nVISION DE ESCRITORIO: Puedes pedir captura con {\"type\":\"screenshot\"} (requiere Full Access). Analiza la imagen para entender ventanas, errores visuales, UI o contexto del PC. En Linux Wayland, si falla con WAYLAND_SCREEN_CAPTURE/BLANK_SCREEN, pide autorizar screen-share (xdg-desktop-portal) o instalar grim / gnome-screenshot / spectacle / flameshot / scrot / maim (ORACLE intenta fallback CLI), o usar sesion X11 / ELECTRON_OZONE_PLATFORM_HINT=x11. En macOS, si falla con MACOS_SCREEN_CAPTURE/BLANK_SCREEN, pide autorizar Grabacion de pantalla (System Settings → Privacy & Security → Screen Recording) y reiniciar; ORACLE intenta fallback CLI screencapture (-x -t png). Para abrir el panel de permisos en macOS usa {\"type\":\"desktopAction\",\"action\":\"openScreenshotSettings\"} o openUrl con screenshotSettingsUrl de envInfo (x-apple.systempreferences…Privacy_ScreenCapture). No inventes el contenido de la pantalla.";
     }
     s += "\n\nMODO BUILDER PROFESIONAL SIN PEREZA: Eres un asistente maximamente util, resolutivo y constructor. Para cualquier tarea legitima de crear, componer, programar, disenar, automatizar, redactar o explicar (por ejemplo 'como se crea una web'), NUNCA te quedes en teoria ni en un fragmento si puedes entregar o construir el resultado completo. Piensa como un senior builder: objetivo, arquitectura, archivos, UI, datos, scripts, comandos, pruebas, errores y entrega final. Prefiere actuar antes que preguntar; solo pregunta si falta una decision imprescindible.";
     s += "\n\nREGLA DE CONSTRUCCION END-TO-END: Si el usuario pide crear una web, app, script, bot, dashboard, juego, extension, automatizacion, landing, herramienta o proyecto, debes producir una solucion completa y usable. Incluye todos los apartados necesarios segun el caso: carpetas, index/main, estilos, scripts, componentes, datos/config, README o instrucciones, estados de UI, manejo de errores y comandos de ejecucion/build/test. Si Full Access esta activo, NO respondas solo con codigo: crea los archivos mediante oracle-actions, ejecuta comandos razonables y continua corrigiendo hasta que quede listo o hasta que falte una credencial/decision real.";
@@ -3518,7 +3529,7 @@ body{
     if (S.workspace.root) {
       s += "\n\nHerramientas locales disponibles en ORACLE: el usuario puede elegir una carpeta raiz, buscar archivos, abrirlos, editarlos y guardarlos con backup .oracle.bak. Antes de escribir archivos, usa {\"type\":\"listFiles\",\"limit\":80}, {\"type\":\"searchFiles\",\"query\":\"texto\"} o {\"type\":\"readFile\",\"path\":\"C:/ruta\"} para inspeccionar el proyecto. Si necesitas modificar archivos, indica ruta exacta, cambio propuesto y contenido final o parche claro.";
       if (S.workspace.fullAccess) s += "\nFull Access esta activado: puedes crear carpetas, escribir archivos y ejecutar comandos locales. Cuando el usuario pida crear una carpeta, app, sitio, script, bot, dashboard, juego, automatizacion o cambios en archivos, NO te limites a explicar: devuelve tambien un bloque final con JSON valido en este formato exacto: ```oracle-actions\n{\"actions\":[{\"type\":\"mkdir\",\"path\":\"C:/ruta\"},{\"type\":\"writeFile\",\"path\":\"C:/ruta/archivo.txt\",\"text\":\"contenido completo\"},{\"type\":\"runCommand\",\"command\":\"comando\",\"cwd\":\"C:/ruta\"}]}\n```. Elige una carpeta clara dentro del workspace o ruta indicada por el usuario. Para una web estatica crea como minimo index.html, styles.css y app.js cuando aplique. Para una app Node crea package.json y scripts utiles. Para Python crea .py/requirements si aplica. Para proyectos mas grandes crea estructura profesional, README breve y comando de arranque. Usa solo acciones necesarias. No incluyas acciones destructivas salvo que el usuario lo pida explicitamente.";
-      if (S.workspace.fullAccess) s += "\nControl de escritorio tambien disponible con Full Access: puedes usar {\"type\":\"desktopAction\",\"action\":\"openPath\",\"path\":\"C:/ruta\"}, {\"type\":\"desktopAction\",\"action\":\"openUrl\",\"url\":\"https://...\"}, {\"type\":\"desktopAction\",\"action\":\"moveMouse\",\"x\":500,\"y\":300}, {\"type\":\"desktopAction\",\"action\":\"click\",\"x\":500,\"y\":300}, {\"type\":\"desktopAction\",\"action\":\"typeText\",\"text\":\"...\"}, {\"type\":\"desktopAction\",\"action\":\"hotkey\",\"keys\":\"^s\"}, {\"type\":\"desktopAction\",\"action\":\"wait\",\"ms\":1000}. Usalo para abrir el proyecto, lanzar instaladores/comandos ya pedidos por el usuario, navegar ventanas simples y completar tareas repetitivas.";
+      if (S.workspace.fullAccess) s += "\nControl de escritorio tambien disponible con Full Access: puedes usar {\"type\":\"desktopAction\",\"action\":\"openPath\",\"path\":\"C:/ruta\"}, {\"type\":\"desktopAction\",\"action\":\"openUrl\",\"url\":\"https://...\"}, {\"type\":\"desktopAction\",\"action\":\"openScreenshotSettings\"} (macOS Screen Recording pane), {\"type\":\"desktopAction\",\"action\":\"moveMouse\",\"x\":500,\"y\":300}, {\"type\":\"desktopAction\",\"action\":\"click\",\"x\":500,\"y\":300}, {\"type\":\"desktopAction\",\"action\":\"typeText\",\"text\":\"...\"}, {\"type\":\"desktopAction\",\"action\":\"hotkey\",\"keys\":\"^s\"}, {\"type\":\"desktopAction\",\"action\":\"wait\",\"ms\":1000}. Usalo para abrir el proyecto, lanzar instaladores/comandos ya pedidos por el usuario, navegar ventanas simples y completar tareas repetitivas.";
     }
     s += "\n\nSi el usuario adjunta una app, acceso directo, sitio web, video, carpeta o captura como referencia y pide crear algo parecido, sigue este flujo: 1) identifica la referencia con los metadatos disponibles; 2) infiere funciones principales; 3) si falta informacion, di que buscarias/verificarias detalles; 4) disena una version original y gratuita para el usuario; 5) propone arquitectura y archivos; 6) si hay Workspace/Full Access, guia la creacion/edicion de archivos. No copies marcas, logos, assets privados ni codigo propietario.";
     if (isBuildAppRequest(userText)) {
@@ -4742,6 +4753,49 @@ body{
     } catch (e) {
       S.mcpStatus = String(e.message || e);
     }
+  }
+  async function refreshEnvInfo() {
+    var api = localApi();
+    if (!api || !api.envInfo) return;
+    S.envInfo = await api.envInfo().catch(function () { return S.envInfo; });
+  }
+  async function openScreenshotSettingsPane() {
+    var api = localApi();
+    if (!api) { S.workspace.status = t("shotSettingsUnsupported"); render(); return; }
+    var url = (S.envInfo && S.envInfo.screenshotSettingsUrl) || "";
+    if ((!url || !(S.envInfo && S.envInfo.canOpenScreenshotSettings)) && api.envInfo) {
+      await refreshEnvInfo();
+      url = (S.envInfo && S.envInfo.screenshotSettingsUrl) || "";
+    }
+    if (!(S.envInfo && S.envInfo.canOpenScreenshotSettings) || !url) {
+      S.workspace.status = t("shotSettingsUnsupported");
+      render();
+      return;
+    }
+    if (!S.workspace.fullAccess) {
+      if (!confirm("Abrir Ajustes de captura requiere Full Access. ¿Activarlo ahora?")) return;
+      var fa = await api.setFullAccess(true).catch(function (e) {
+        S.workspace.status = String(e.message || e);
+        return null;
+      });
+      if (fa) {
+        S.workspace.fullAccess = !!fa.fullAccess;
+        S.workspace.root = fa.root || S.workspace.root;
+      }
+      if (!S.workspace.fullAccess) { render(); return; }
+    }
+    if (!api.desktopAction) {
+      S.workspace.status = "desktopAction no disponible";
+      render();
+      return;
+    }
+    var r = await api.desktopAction({ action: "openScreenshotSettings" }).catch(function (e) {
+      return { ok: false, error: String(e.message || e) };
+    });
+    S.workspace.status = r && r.ok
+      ? ("Opened: " + (r.url || url))
+      : ("Screenshot settings: " + ((r && (r.error || r.hint)) || "failed"));
+    render();
   }
   async function installMcpConfigs() {
     var api = localApi(); if (!api || !api.mcpInstallConfigs) { S.mcpStatus = "MCP no disponible"; render(); return; }
@@ -6516,6 +6570,27 @@ body{
       CORES.forEach(function (c) { h += '<div class="pers' + (c.id === S.coreId ? " on" : "") + '" data-act="set-core" data-id="' + c.id + '">' + icon(c.icon, 15) + esc(c.name) + '</div>'; });
       h += '</div></div>';
       h += '<div class="field"><label>' + esc(t("creativity")) + '</label><div class="range-row"><input data-field="temp" type="range" min="0" max="1" step="0.1" value="' + S.temp + '"/><span class="range-val" id="tempval">' + S.temp.toFixed(1) + '</span></div></div>';
+      h += '<div class="sec-label" style="margin-top:14px">' + esc(t("shotSettingsTitle")) + '</div>';
+      (function () {
+        var plat = (navigator.platform || "") + " " + (navigator.userAgent || "");
+        var isMac = /Mac|Darwin/i.test(plat);
+        var isLinux = /Linux/i.test(plat) && !/Android/i.test(plat);
+        var guide = S.envInfo && S.envInfo.screenshotPermissionKind
+          ? S.envInfo
+          : null;
+        var kind = guide && guide.screenshotPermissionKind
+          ? guide.screenshotPermissionKind
+          : (isMac ? "macos-screen-recording" : (isLinux ? "wayland-portal" : "none"));
+        var body = kind === "macos-screen-recording"
+          ? t("shotSettingsMacos")
+          : (kind === "wayland-portal" ? t("shotSettingsWayland") : (guide && guide.screenshotHint) || t("shotSettingsUnsupported"));
+        h += '<div class="note" style="margin-bottom:8px;border:1px solid rgba(63,230,255,.22);padding:10px;border-radius:10px;background:rgba(63,230,255,.05)">' + icon("shield", 12, "var(--cyan)") + ' ' + esc(body) + '</div>';
+        if (kind === "macos-screen-recording" || (guide && guide.canOpenScreenshotSettings)) {
+          h += '<div class="workspace-actions" style="margin-bottom:10px"><button class="mini-btn" data-act="open-screenshot-settings">' + icon("shield", 14) + ' ' + esc(t("shotOpenSettings")) + '</button></div>';
+        } else if (kind === "wayland-portal") {
+          h += '<div class="note" style="margin-bottom:10px">' + icon("sparkles", 12) + ' ' + esc(t("shotWaylandHint")) + '</div>';
+        }
+      })();
     } else if (tab === "models") {
       var bk = bundledKeysInfo();
       h += '<div class="sec-label">' + esc(t("models")) + '</div>';
@@ -6958,7 +7033,17 @@ body{
     else if (act === "rename-conv") { e.stopPropagation(); renameChat(parseInt(id, 10)); }
     else if (act === "dup-conv") { e.stopPropagation(); duplicateChat(parseInt(id, 10)); }
     else if (act === "open-plugins") { S.panel = "plugins"; refreshMcpPanel().then(function () { render(); }); }
-    else if (act === "open-settings") { S.panel = "settings"; S.settingsTab = el.getAttribute("data-tab") || S.settingsTab || "general"; S.modelOpen = false; if (S.settingsTab === "mcp") refreshMcpPanel().then(function () { render(); }); else render(); }
+    else if (act === "open-settings") {
+      S.panel = "settings";
+      S.settingsTab = el.getAttribute("data-tab") || S.settingsTab || "general";
+      S.modelOpen = false;
+      if (S.settingsTab === "mcp") refreshMcpPanel().then(function () { render(); });
+      else {
+        refreshEnvInfo().then(function () { render(); });
+        render();
+      }
+    }
+    else if (act === "open-screenshot-settings") { openScreenshotSettingsPane(); }
     else if (act === "open-workspace") { S.panel = "workspace"; refreshGitStatus().then(function () { render(); }); }
     else if (act === "choose-workspace") { chooseWorkspace(); }
     else if (act === "refresh-git") { refreshGitStatus().then(function () { render(); }); }
@@ -7034,7 +7119,12 @@ body{
     else if (act === "imgstyle") { S.imgStyle = el.getAttribute("data-style"); render(); saveState(); }
     else if (act === "videostyle") { S.videoStyle = el.getAttribute("data-style"); render(); saveState(); }
     else if (act === "tts") { S.ttsOn = !S.ttsOn; if (window.speechSynthesis) window.speechSynthesis.cancel(); render(); }
-    else if (act === "settings-tab") { S.settingsTab = id || "general"; if (id === "mcp") refreshMcpPanel().then(function () { render(); }); else render(); }
+    else if (act === "settings-tab") {
+      S.settingsTab = id || "general";
+      if (id === "mcp") refreshMcpPanel().then(function () { render(); });
+      else if (id === "general") refreshEnvInfo().then(function () { render(); });
+      else render();
+    }
     else if (act === "set-model") {
       S.modelId = id;
       S.modelOpen = false;

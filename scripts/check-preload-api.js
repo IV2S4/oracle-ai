@@ -78,6 +78,10 @@ if (!/function\s+macosScreenshotHint\s*\(/.test(desktopHelpers) || !/function\s+
   console.error("MISSING macOS screencapture helpers in lib/desktop-helpers.js");
   failed += 1;
 }
+if (!/function\s+macosScreenRecordingSettingsUrl\s*\(/.test(desktopHelpers) || !/function\s+isSafeDesktopExternalUrl\s*\(/.test(desktopHelpers) || !/function\s+describeScreenshotPermissionGuidance\s*\(/.test(desktopHelpers)) {
+  console.error("MISSING macOS Screen Recording deep-link / safe openUrl helpers in lib/desktop-helpers.js");
+  failed += 1;
+}
 if (!/function\s+pickLinuxScreenshotCli\s*\(/.test(desktopHelpers) || !/function\s+buildLinuxScreenshotArgs\s*\(/.test(desktopHelpers)) {
   console.error("MISSING Linux CLI screenshot helpers in lib/desktop-helpers.js");
   failed += 1;
@@ -86,12 +90,16 @@ if (!/thumbnailLooksBlank\s*\(/.test(main) || !/enrichScreenshotError\s*\(/.test
   console.error("MISSING thumbnailLooksBlank / enrichScreenshotError usage in main.js");
   failed += 1;
 }
-if (!/function\s+captureScreenshotLinuxCli\s*\(/.test(main) || !/pickLinuxScreenshotCli/.test(main) || !/waylandScreenshotHint/.test(main)) {
+if (!/function\s+captureScreenshotLinuxCli\s*\(/.test(main) || !/pickLinuxScreenshotCli/.test(main) || !/describeScreenshotPermissionGuidance/.test(main)) {
   console.error("MISSING captureScreenshotLinuxCli / grim fallback wiring in main.js");
   failed += 1;
 }
-if (!/function\s+captureScreenshotMacosCli\s*\(/.test(main) || !/buildMacosScreenshotArgs/.test(main) || !/shouldTryMacosScreenshotFallback/.test(main) || !/macosScreenshotHint/.test(main)) {
-  console.error("MISSING captureScreenshotMacosCli / screencapture fallback wiring in main.js");
+if (!/function\s+captureScreenshotMacosCli\s*\(/.test(main) || !/buildMacosScreenshotArgs/.test(main) || !/shouldTryMacosScreenshotFallback/.test(main) || !/describeScreenshotPermissionGuidance/.test(main)) {
+  console.error("MISSING captureScreenshotMacosCli / screencapture fallback / TCC guidance wiring in main.js");
+  failed += 1;
+}
+if (!/openScreenshotSettings/.test(main) || !/isSafeDesktopExternalUrl/.test(main) || !/screenshotSettingsUrl/.test(main)) {
+  console.error("MISSING openScreenshotSettings / safe external URL / envInfo screenshotSettingsUrl in main.js");
   failed += 1;
 }
 if (!/resolveMacosScreenshotBin/.test(main) || !/\/usr\/sbin\/screencapture/.test(main)) {
@@ -138,6 +146,10 @@ if (!/signal:\s*providerSignal\s*\(\s*\)/.test(html)) {
 }
 if (!/shotMacosHint/.test(html) || !/MACOS_SCREEN_CAPTURE/.test(html) || !/screencapture/.test(html)) {
   console.error("MISSING macOS screencapture / shotMacosHint hints in ORACLE.html");
+  failed += 1;
+}
+if (!/open-screenshot-settings/.test(html) || !/openScreenshotSettings/.test(html) || !/shotOpenSettings/.test(html) || !/function\s+openScreenshotSettingsPane\s*\(/.test(html)) {
+  console.error("MISSING Settings Screen Recording deep-link UI in ORACLE.html");
   failed += 1;
 }
 if (!/function\s+formatScreenshotError\s*\(/.test(html) || !/shotWaylandHint/.test(html)) {
