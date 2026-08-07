@@ -82,7 +82,14 @@ if (!/function\s+macosScreenRecordingSettingsUrl\s*\(/.test(desktopHelpers) || !
   console.error("MISSING macOS Screen Recording deep-link / safe openUrl helpers in lib/desktop-helpers.js");
   failed += 1;
 }
-if (!/function\s+pickLinuxScreenshotCli\s*\(/.test(desktopHelpers) || !/function\s+buildLinuxScreenshotArgs\s*\(/.test(desktopHelpers)) {
+if (!/function\s+summarizeWaylandCaptureStack\s*\(/.test(desktopHelpers) || !/WAYLAND_PORTAL_BACKENDS/.test(desktopHelpers) || !/function\s+formatWaylandCaptureStackNote\s*\(/.test(desktopHelpers)) {
+  console.error("MISSING Wayland portal/PipeWire stack helpers in lib/desktop-helpers.js");
+  failed += 1;
+}
+if (!/function\s+probeWaylandCaptureStack\s*\(/.test(main) || !/waylandCapture/.test(main) || !/summarizeWaylandCaptureStack/.test(main)) {
+  console.error("MISSING probeWaylandCaptureStack / envInfo waylandCapture wiring in main.js");
+  failed += 1;
+}if (!/function\s+pickLinuxScreenshotCli\s*\(/.test(desktopHelpers) || !/function\s+buildLinuxScreenshotArgs\s*\(/.test(desktopHelpers)) {
   console.error("MISSING Linux CLI screenshot helpers in lib/desktop-helpers.js");
   failed += 1;
 }
@@ -150,6 +157,10 @@ if (!/shotMacosHint/.test(html) || !/MACOS_SCREEN_CAPTURE/.test(html) || !/scree
 }
 if (!/open-screenshot-settings/.test(html) || !/openScreenshotSettings/.test(html) || !/shotOpenSettings/.test(html) || !/function\s+openScreenshotSettingsPane\s*\(/.test(html)) {
   console.error("MISSING Settings Screen Recording deep-link UI in ORACLE.html");
+  failed += 1;
+}
+if (!/refresh-wayland-stack/.test(html) || !/function\s+refreshWaylandCaptureStack\s*\(/.test(html) || !/shotWaylandStackTitle/.test(html) || !/waylandCapture/.test(html)) {
+  console.error("MISSING Wayland portal/PipeWire stack Settings UI in ORACLE.html");
   failed += 1;
 }
 if (!/function\s+formatScreenshotError\s*\(/.test(html) || !/shotWaylandHint/.test(html)) {

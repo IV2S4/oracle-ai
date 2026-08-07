@@ -7,6 +7,10 @@ const {
   summarizeExecError,
   detectDisplayServer,
   waylandScreenshotHint,
+  WAYLAND_PORTAL_BACKENDS,
+  listWaylandPortalBackendIds,
+  summarizeWaylandCaptureStack,
+  formatWaylandCaptureStackNote,
   macosScreenshotHint,
   MACOS_SCREEN_RECORDING_SETTINGS_URL,
   macosScreenRecordingSettingsUrl,
@@ -388,6 +392,102 @@ check("describeScreenshotPermissionGuidance wayland portal guidance", () => {
   assert.strictEqual(g.canOpenSettings, false);
   assert.strictEqual(g.settingsUrl, "");
   assert.match(g.hint, /xdg-desktop-portal/i);
+  assert.strictEqual(g.waylandStack, null);
+});
+
+check("summarizeWaylandCaptureStack n/a off Wayland", () => {
+  const s = summarizeWaylandCaptureStack({ wayland: false, sessionType: "x11" });
+  assert.strictEqual(s.applicable, false);
+  assert.strictEqual(s.ready, "n/a");
+  assert.match(s.summary, /X11/i);
+  assert.strictEqual(formatWaylandCaptureStackNote(s), "");
+});
+
+check("summarizeWaylandCaptureStack ready when portal+backend+pipewire", () => {
+  const s = summarizeWaylandCaptureStack({
+    wayland: true,
+    sessionType: "wayland",
+    portal: true,
+    backends: { gnome: true },
+    pipewireSocket: true
+  });
+  assert.strictEqual(s.applicable, true);
+  assert.strictEqual(s.ready, "ok");
+  assert.deepStrictEqual(s.backendsFound, ["gnome"]);
+  assert.strictEqual(s.pipewireOk, true);
+  assert.strictEqual(s.missing.length, 0);
+  assert.match(s.summary, /ready/i);
+  assert.strictEqual(s.chips.length, 3);
+  assert.ok(s.chips.every((c) => c.ok));
+});
+
+check("summarizeWaylandCaptureStack partial missing PipeWire", () => {
+  const s = summarizeWaylandCaptureStack({
+    wayland: true,
+    portal: true,
+    backends: ["wlr", "gtk"],
+    pipewire: false,
+    pipewireSocket: false
+  });
+  assert.strictEqual(s.ready, "partial");
+  assert.deepStrictEqual(s.backendsFound, ["wlr", "gtk"]);
+  assert.deepStrictEqual(s.missing, ["pipewire"]);
+  assert.match(formatWaylandCaptureStackNote(s), /PipeWire/i);
+});
+
+check("summarizeWaylandCaptureStack missing everything", () => {
+  const s = summarizeWaylandCaptureStack({ wayland: true });
+  assert.strictEqual(s.ready, "missing");
+  assert.ok(s.missing.includes("xdg-desktop-portal"));
+  assert.ok(s.missing.includes("portal-backend"));
+  assert.ok(s.missing.includes("pipewire"));
+});
+
+check("describeScreenshotPermissionGuidance includes probed stack note", () => {
+  const stack = summarizeWaylandCaptureStack({
+    wayland: true,
+    portal: true,
+    backends: { kde: true },
+    pipewireCli: true
+  });
+  const g = describeScreenshotPermissionGuidance(
+    { XDG_SESSION_TYPE: "wayland", WAYLAND_DISPLAY: "wayland-0" },
+    "linux",
+    { waylandStack: stack }
+  );
+  assert.strictEqual(g.waylandStack.ready, "ok");
+  assert.match(g.hint, /Stack:/);
+  assert.match(g.hint, /KDE/i);
+});
+
+check("listWaylandPortalBackendIds covers known backends", () => {
+  const ids = listWaylandPortalBackendIds();
+  assert.ok(ids.includes("gnome"));
+  assert.ok(ids.includes("kde"));
+  assert.ok(ids.includes("wlr"));
+  assert.ok(ids.includes("hyprland"));
+  assert.ok(ids.includes("gtk"));
+  assert.strictEqual(WAYLAND_PORTAL_BACKENDS.length, ids.length);
+});
+
+check("enrichScreenshotError appends stack note when provided", () => {
+  const stack = summarizeWaylandCaptureStack({
+    wayland: true,
+    portal: false,
+    backends: {},
+    pipewireSocket: true
+  });
+  const err = enrichScreenshotError(
+    "BLANK_SCREEN",
+    "denied",
+    { XDG_SESSION_TYPE: "wayland", WAYLAND_DISPLAY: "wayland-0" },
+    "linux",
+    { waylandStack: stack }
+  );
+  assert.match(err.message, /WAYLAND_SCREEN_CAPTURE/);
+  assert.match(err.message, /Stack:/);
+  assert.match(err.message, /xdg-desktop-portal/);
+  assert.strictEqual(err.waylandStack.ready, "partial");
 });
 
 if (failed) {

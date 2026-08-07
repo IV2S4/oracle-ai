@@ -27,26 +27,27 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Gmail + Calendar (OAuth) | Working (needs Google client id) |
 | Local models (Ollama, LM Studio, Groq, OpenRouter, Pollinations) | Working |
 | Settings Models tab: key badges + local provider readiness | Working (preferred-missing streak/expire + live relative last-check / last-error age + retry countdown + **soft health-chip refresh / 30s soft re-probe**) |
-| Settings General: screenshot permission guidance | Working (**macOS Screen Recording deep-link button**; Wayland portal hint) |
+| Settings General: screenshot permission guidance | Working (**macOS Screen Recording deep-link**; **Wayland portal/PipeWire stack chips + recheck**) |
 | MCP client manager + bridge + install configs | Working (`oracle_git_commit` + `oracle_git_stash` branch/rename/restoreIndex; status shares IPC path) |
 | Automations tick + cloud sync (Supabase) | Working |
 | Desktop openPath / openUrl / wait | Cross-platform (`openUrl` allows http(s) + macOS Screen Recording privacy URL only) |
 | Desktop openScreenshotSettings | macOS → System Settings Privacy → Screen Recording |
 | Desktop screenshot | Electron `desktopCapturer` (+ Windows PowerShell; Linux `grim` / `gnome-screenshot` / `spectacle` / `flameshot` / ImageMagick `import` / `scrot` / `maim`; **macOS `screencapture` CLI fallback**) |
+| Wayland capture stack probe | Detects `xdg-desktop-portal` + backends (gnome/kde/wlr/hyprland/gtk) + PipeWire socket/CLI; exposed via `envInfo.waylandCapture` |
 | Desktop mouse/keyboard | Windows-only (clear error elsewhere) |
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
 | Smoke tests | `npm run check` (HTML JS + preload API + git + desktop + local-model + **provider-helpers**) |
 
-## Done this run (v2.9.40)
-- Pure helpers: `macosScreenRecordingSettingsUrl`, `isSafeDesktopExternalUrl`, `describeScreenshotPermissionGuidance` (+ `MACOS_SCREEN_RECORDING_SETTINGS_URL`).
-- `desktopAction` / MCP `desktop_action`: `openScreenshotSettings` opens the macOS Screen Recording pane; `openUrl` accepts the privacy deep-link safely (still rejects arbitrary schemes).
-- `system:envInfo` exposes `screenshotSettingsUrl`, `screenshotPermissionKind`, `canOpenScreenshotSettings`.
-- Settings → General: screenshot permissions card + **Open Screen Recording settings** button; Wayland portal guidance when applicable.
-- Agent VISION / desktop prompts mention `openScreenshotSettings` / `screenshotSettingsUrl`.
-- Extended `npm run check:desktop` + preload assertions; version → 2.9.40.
+## Done this run (v2.9.41)
+- Pure helpers: `WAYLAND_PORTAL_BACKENDS`, `listWaylandPortalBackendIds`, `summarizeWaylandCaptureStack`, `formatWaylandCaptureStackNote`.
+- `probeWaylandCaptureStack` in `main.js` (which + PipeWire runtime socket); cached for screenshot error enrichment.
+- `system:envInfo` returns `waylandCapture` / `waylandCaptureReady` / `waylandCaptureSummary`; guidance hint includes live stack note.
+- Settings → General: Wayland portal/backend/PipeWire health chips + **Recheck portal / PipeWire** button.
+- Agent VISION prompt references `envInfo.waylandCapture` readiness.
+- Extended `npm run check:desktop` + preload assertions; version → 2.9.41.
 
 ## Next priorities
 1. Extract more pure helpers from remaining `main.js` IPC paths (web/media) when next touching them.
-2. Linux Wayland portal UX polish beyond hint text (detect portal backends / PipeWire status).
-3. Lightweight agent integration test for stash branch/rename dry-run shapes (beyond unit helpers).
-4. Optional Accessibility TCC deep-link on macOS for future UI automation (still Windows-only today).
+2. Lightweight agent integration test for stash branch/rename dry-run shapes (beyond unit helpers).
+3. Optional Accessibility TCC deep-link on macOS for future UI automation (still Windows-only today).
+4. Surface portal stack status in workspace screenshot error toast (beyond Settings + envInfo).

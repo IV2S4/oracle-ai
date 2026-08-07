@@ -726,6 +726,11 @@ body{
       shotSettingsMacos:"Allow Screen Recording for ORACLE (or Electron) in System Settings, then quit and relaunch. Opens Privacy → Screen Recording.",
       shotSettingsWayland:"Wayland needs an xdg-desktop-portal screen-share grant (and PipeWire). When prompted, allow ORACLE/Electron. CLI fallbacks: grim, gnome-screenshot, spectacle, flameshot, scrot, maim.",
       shotOpenSettings:"Open Screen Recording settings",
+      shotWaylandStackTitle:"Wayland capture stack",
+      shotWaylandStackReady:"Portal stack looks ready — allow screen share when prompted.",
+      shotWaylandStackPartial:"Portal stack incomplete — fix missing pieces below, then retry capture.",
+      shotWaylandStackMissing:"Portal stack not detected — install xdg-desktop-portal, a desktop backend, and start PipeWire.",
+      shotWaylandRefresh:"Recheck portal / PipeWire",
       shotSettingsUnsupported:"No deep-link on this OS — follow the hint below.",
       keySet:"Set", keyEmpty:"Empty", keyFromFile:"From file",
       modelReady:"Ready", modelNeedsKey:"Needs key", modelNeedsLocal:"Start local server",
@@ -796,6 +801,11 @@ body{
       shotSettingsMacos:"Autoriza Grabacion de pantalla para ORACLE (o Electron) en Ajustes del Sistema, luego cierra y reabre. Abre Privacidad → Grabacion de pantalla.",
       shotSettingsWayland:"En Wayland hace falta conceder screen-share del portal xdg-desktop-portal (y PipeWire). Cuando pregunte, permite ORACLE/Electron. Fallbacks CLI: grim, gnome-screenshot, spectacle, flameshot, scrot, maim.",
       shotOpenSettings:"Abrir Grabacion de pantalla",
+      shotWaylandStackTitle:"Stack de captura Wayland",
+      shotWaylandStackReady:"El stack del portal parece listo — permite compartir pantalla cuando aparezca el aviso.",
+      shotWaylandStackPartial:"Stack incompleto — corrige lo que falta abajo y reintenta la captura.",
+      shotWaylandStackMissing:"No se detecto el stack del portal — instala xdg-desktop-portal, un backend de escritorio y arranca PipeWire.",
+      shotWaylandRefresh:"Revisar portal / PipeWire",
       shotSettingsUnsupported:"Sin deep-link en este SO — sigue la pista abajo.",
       keySet:"OK", keyEmpty:"Vacía", keyFromFile:"Desde archivo",
       modelReady:"Listo", modelNeedsKey:"Falta clave", modelNeedsLocal:"Arranca el servidor local",
@@ -3499,7 +3509,7 @@ body{
       if (S.lastBuildIndexPath && isSiteEditRequest(userText)) {
         s += "\n\n*** MODO EDICION ACTIVO *** Proyecto actual: " + S.lastBuildIndexPath + " (carpeta: " + (S.activeProjectDir || "?") + "). El usuario pide CAMBIOS, NO un sitio nuevo. OBLIGATORIO: 1) readFile del index.html (y styles.css/app.js si existen); 2) patchFile con oldText/newText exactos O writeFile solo del archivo modificado; 3) NO recrees carpetas ni borres el proyecto; 4) aplica SOLO lo pedido (colores, textos, secciones, items). Responde con oracle-actions ejecutables.";
       }
-      s += "\n\nVISION DE ESCRITORIO: Puedes pedir captura con {\"type\":\"screenshot\"} (requiere Full Access). Analiza la imagen para entender ventanas, errores visuales, UI o contexto del PC. En Linux Wayland, si falla con WAYLAND_SCREEN_CAPTURE/BLANK_SCREEN, pide autorizar screen-share (xdg-desktop-portal) o instalar grim / gnome-screenshot / spectacle / flameshot / scrot / maim (ORACLE intenta fallback CLI), o usar sesion X11 / ELECTRON_OZONE_PLATFORM_HINT=x11. En macOS, si falla con MACOS_SCREEN_CAPTURE/BLANK_SCREEN, pide autorizar Grabacion de pantalla (System Settings → Privacy & Security → Screen Recording) y reiniciar; ORACLE intenta fallback CLI screencapture (-x -t png). Para abrir el panel de permisos en macOS usa {\"type\":\"desktopAction\",\"action\":\"openScreenshotSettings\"} o openUrl con screenshotSettingsUrl de envInfo (x-apple.systempreferences…Privacy_ScreenCapture). No inventes el contenido de la pantalla.";
+      s += "\n\nVISION DE ESCRITORIO: Puedes pedir captura con {\"type\":\"screenshot\"} (requiere Full Access). Analiza la imagen para entender ventanas, errores visuales, UI o contexto del PC. En Linux Wayland, si falla con WAYLAND_SCREEN_CAPTURE/BLANK_SCREEN, pide autorizar screen-share (xdg-desktop-portal) o instalar grim / gnome-screenshot / spectacle / flameshot / scrot / maim (ORACLE intenta fallback CLI), o usar sesion X11 / ELECTRON_OZONE_PLATFORM_HINT=x11. Revisa envInfo.waylandCapture (portal/backends/PipeWire ready=ok|partial|missing) y waylandCaptureSummary antes de diagnosticar. En macOS, si falla con MACOS_SCREEN_CAPTURE/BLANK_SCREEN, pide autorizar Grabacion de pantalla (System Settings → Privacy & Security → Screen Recording) y reiniciar; ORACLE intenta fallback CLI screencapture (-x -t png). Para abrir el panel de permisos en macOS usa {\"type\":\"desktopAction\",\"action\":\"openScreenshotSettings\"} o openUrl con screenshotSettingsUrl de envInfo (x-apple.systempreferences…Privacy_ScreenCapture). No inventes el contenido de la pantalla.";
     }
     s += "\n\nMODO BUILDER PROFESIONAL SIN PEREZA: Eres un asistente maximamente util, resolutivo y constructor. Para cualquier tarea legitima de crear, componer, programar, disenar, automatizar, redactar o explicar (por ejemplo 'como se crea una web'), NUNCA te quedes en teoria ni en un fragmento si puedes entregar o construir el resultado completo. Piensa como un senior builder: objetivo, arquitectura, archivos, UI, datos, scripts, comandos, pruebas, errores y entrega final. Prefiere actuar antes que preguntar; solo pregunta si falta una decision imprescindible.";
     s += "\n\nREGLA DE CONSTRUCCION END-TO-END: Si el usuario pide crear una web, app, script, bot, dashboard, juego, extension, automatizacion, landing, herramienta o proyecto, debes producir una solucion completa y usable. Incluye todos los apartados necesarios segun el caso: carpetas, index/main, estilos, scripts, componentes, datos/config, README o instrucciones, estados de UI, manejo de errores y comandos de ejecucion/build/test. Si Full Access esta activo, NO respondas solo con codigo: crea los archivos mediante oracle-actions, ejecuta comandos razonables y continua corrigiendo hasta que quede listo o hasta que falte una credencial/decision real.";
@@ -4758,6 +4768,16 @@ body{
     var api = localApi();
     if (!api || !api.envInfo) return;
     S.envInfo = await api.envInfo().catch(function () { return S.envInfo; });
+  }
+  async function refreshWaylandCaptureStack() {
+    S.workspace.status = t("shotWaylandRefresh") + "…";
+    render();
+    await refreshEnvInfo();
+    var stack = S.envInfo && S.envInfo.waylandCapture;
+    S.workspace.status = (stack && stack.summary)
+      ? stack.summary
+      : ((S.envInfo && S.envInfo.waylandCaptureSummary) || t("shotWaylandHint"));
+    render();
   }
   async function openScreenshotSettingsPane() {
     var api = localApi();
@@ -6588,7 +6608,23 @@ body{
         if (kind === "macos-screen-recording" || (guide && guide.canOpenScreenshotSettings)) {
           h += '<div class="workspace-actions" style="margin-bottom:10px"><button class="mini-btn" data-act="open-screenshot-settings">' + icon("shield", 14) + ' ' + esc(t("shotOpenSettings")) + '</button></div>';
         } else if (kind === "wayland-portal") {
-          h += '<div class="note" style="margin-bottom:10px">' + icon("sparkles", 12) + ' ' + esc(t("shotWaylandHint")) + '</div>';
+          var stack = guide && guide.waylandCapture ? guide.waylandCapture : null;
+          var ready = stack && stack.ready ? stack.ready : (guide && guide.waylandCaptureReady) || "";
+          var stackMsg = ready === "ok"
+            ? t("shotWaylandStackReady")
+            : (ready === "partial" ? t("shotWaylandStackPartial") : (ready === "missing" ? t("shotWaylandStackMissing") : t("shotWaylandHint")));
+          h += '<div class="note" style="margin-bottom:8px">' + icon("sparkles", 12) + ' <b>' + esc(t("shotWaylandStackTitle")) + '</b> — ' + esc(stackMsg) + '</div>';
+          if (stack && stack.summary) {
+            h += '<div class="note" style="margin-bottom:8px">' + esc(stack.summary) + (stack.hint ? (" · " + esc(stack.hint)) : "") + '</div>';
+          }
+          if (stack && stack.chips && stack.chips.length) {
+            h += '<div class="model-health" style="margin-bottom:10px">';
+            stack.chips.forEach(function (chip) {
+              h += '<div class="health' + (chip.ok ? " ok" : " miss") + '" data-wayland-chip="' + esc(chip.id || "") + '">' + icon(chip.ok ? "check" : "x", 12) + ' ' + esc(chip.label || chip.id || "") + '</div>';
+            });
+            h += '</div>';
+          }
+          h += '<div class="workspace-actions" style="margin-bottom:10px"><button class="mini-btn" data-act="refresh-wayland-stack">' + icon("refresh", 14) + ' ' + esc(t("shotWaylandRefresh")) + '</button></div>';
         }
       })();
     } else if (tab === "models") {
@@ -7044,6 +7080,7 @@ body{
       }
     }
     else if (act === "open-screenshot-settings") { openScreenshotSettingsPane(); }
+    else if (act === "refresh-wayland-stack") { refreshWaylandCaptureStack(); }
     else if (act === "open-workspace") { S.panel = "workspace"; refreshGitStatus().then(function () { render(); }); }
     else if (act === "choose-workspace") { chooseWorkspace(); }
     else if (act === "refresh-git") { refreshGitStatus().then(function () { render(); }); }

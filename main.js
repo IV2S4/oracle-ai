@@ -39,7 +39,9 @@ const {
   buildLinuxScreenshotArgs,
   buildMacosScreenshotArgs,
   pngFileLooksCaptureWorthy,
-  enrichScreenshotError,
+  enrichScreenshotError: enrichScreenshotErrorBase,
+  summarizeWaylandCaptureStack,
+  WAYLAND_PORTAL_BACKENDS,
   thumbnailLooksBlank
 } = require("./lib/desktop-helpers.js");
 const {
@@ -1237,6 +1239,79 @@ function whichBinary(bin) {
   });
 }
 
+/** Cached Wayland portal / PipeWire probe (warmed by envInfo + screenshot path). */
+let cachedWaylandCaptureStack = null;
+let cachedWaylandCaptureStackAt = 0;
+const WAYLAND_STACK_CACHE_MS = 60000;
+
+function enrichScreenshotError(code, detail) {
+  return enrichScreenshotErrorBase(code, detail, process.env, process.platform, {
+    waylandStack: cachedWaylandCaptureStack
+  });
+}
+
+/**
+ * Detect xdg-desktop-portal backends + PipeWire for Wayland screen-share UX.
+ * Pure status shaping lives in summarizeWaylandCaptureStack.
+ */
+async function probeWaylandCaptureStack(force = false) {
+  const display = detectDisplayServer();
+  if (!display.wayland) {
+    cachedWaylandCaptureStack = summarizeWaylandCaptureStack({
+      wayland: false,
+      sessionType: display.sessionType
+    });
+    cachedWaylandCaptureStackAt = Date.now();
+    return cachedWaylandCaptureStack;
+  }
+  if (
+    !force &&
+    cachedWaylandCaptureStack &&
+    cachedWaylandCaptureStack.applicable &&
+    Date.now() - cachedWaylandCaptureStackAt < WAYLAND_STACK_CACHE_MS
+  ) {
+    return cachedWaylandCaptureStack;
+  }
+
+  const runtimeDir = String(process.env.XDG_RUNTIME_DIR || "").trim()
+    || (typeof process.getuid === "function" ? ("/run/user/" + process.getuid()) : "");
+  let pipewireSocket = false;
+  if (runtimeDir) {
+    try {
+      pipewireSocket = fs.existsSync(path.join(runtimeDir, "pipewire-0"))
+        || fs.existsSync(path.join(runtimeDir, "pipewire-0-manager"));
+    } catch (_) {
+      pipewireSocket = false;
+    }
+  }
+
+  const backendBins = WAYLAND_PORTAL_BACKENDS.map((b) => b.binary);
+  const found = await Promise.all([
+    whichBinary("xdg-desktop-portal"),
+    whichBinary("pipewire"),
+    whichBinary("pw-cli"),
+    ...backendBins.map((bin) => whichBinary(bin))
+  ]);
+  const portal = !!found[0];
+  const pipewireCli = !!(found[1] || found[2]);
+  const backends = {};
+  for (let i = 0; i < WAYLAND_PORTAL_BACKENDS.length; i++) {
+    if (found[3 + i]) backends[WAYLAND_PORTAL_BACKENDS[i].id] = true;
+  }
+
+  cachedWaylandCaptureStack = summarizeWaylandCaptureStack({
+    wayland: true,
+    sessionType: display.sessionType,
+    portal,
+    backends,
+    pipewireSocket,
+    pipewireCli,
+    pipewire: pipewireSocket || pipewireCli
+  });
+  cachedWaylandCaptureStackAt = Date.now();
+  return cachedWaylandCaptureStack;
+}
+
 async function resolveLinuxScreenshotTool() {
   const display = detectDisplayServer();
   const [grim, gnome, spectacle, flameshot, magickImport, scrot, maim] = await Promise.all([
@@ -1408,6 +1483,9 @@ function shouldTryMacosScreenshotFallback(err) {
 }
 
 async function captureScreenshotWithFallback() {
+  if (process.platform === "linux") {
+    try { await probeWaylandCaptureStack(false); } catch (_) {}
+  }
   try {
     return await captureScreenshotElectron();
   } catch (electronErr) {
@@ -2293,7 +2371,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.40",
+          version: "2.9.41",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -2654,7 +2732,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.40",
+      version: "2.9.41",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,
@@ -2926,7 +3004,10 @@ ipcMain.handle("system:envInfo", async () => {
     });
   });
   const display = detectDisplayServer();
-  const shotGuide = describeScreenshotPermissionGuidance();
+  const waylandStack = await probeWaylandCaptureStack(true);
+  const shotGuide = describeScreenshotPermissionGuidance(process.env, process.platform, {
+    waylandStack: display.wayland ? waylandStack : null
+  });
   const [node, npm, python, git] = await Promise.all([
     run("node -v"),
     run("npm -v"),
@@ -2952,7 +3033,10 @@ ipcMain.handle("system:envInfo", async () => {
     screenshotSettingsUrl: shotGuide.settingsUrl || "",
     screenshotSettingsTitle: shotGuide.title || "",
     canOpenScreenshotSettings: !!shotGuide.canOpenSettings,
-    macosScreenRecordingUrl: display.platform === "darwin" ? macosScreenRecordingSettingsUrl() : ""
+    macosScreenRecordingUrl: display.platform === "darwin" ? macosScreenRecordingSettingsUrl() : "",
+    waylandCapture: display.wayland ? waylandStack : null,
+    waylandCaptureReady: display.wayland ? (waylandStack && waylandStack.ready) || "missing" : "n/a",
+    waylandCaptureSummary: display.wayland ? ((waylandStack && waylandStack.summary) || "") : ""
   };
 });
 
