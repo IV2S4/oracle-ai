@@ -432,6 +432,23 @@ if (!/withMcpTimeout/.test(mcpClient) || !/disconnect\s*\(/.test(mcpClient) || !
   console.error("MISSING cancellable/timeout support in mcp/client-manager.js");
   failed += 1;
 }
+// callExternal must race connect + callTool together (not connect outside runTimed)
+if (!/async callExternal\s*\(/.test(mcpClient) || !/connect \+ callTool/.test(mcpClient)) {
+  console.error("MISSING callExternal connect+callTool race docs in mcp/client-manager.js");
+  failed += 1;
+}
+if (!/const invoke = async function \(\) \{\s*const \{ client \} = await this\.getClient/.test(mcpClient.replace(/\n/g, " "))) {
+  console.error("MISSING callExternal connect-inside-runTimed wiring in mcp/client-manager.js");
+  failed += 1;
+}
+if (!/isMcpCanceledError\(e\) \|\| isMcpTimeoutError\(e\)[\s\S]*?_safeDisconnect\(parsed\.server\)/.test(mcpClient)) {
+  console.error("MISSING callExternal _safeDisconnect on cancel/timeout in mcp/client-manager.js");
+  failed += 1;
+}
+if (!/mcp connect aborted/.test(html) || !/connect\+callTool/.test(html)) {
+  console.error("MISSING agent connect+callTool cancel copy in ORACLE.html");
+  failed += 1;
+}
 
 if (failed) {
   console.error("preload API check FAILED (" + failed + ")");

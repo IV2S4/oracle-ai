@@ -188,6 +188,39 @@ check("summarizeMcpListToolsFailure shapes cancel/timeout", () => {
     assert.strictEqual(reg.size(), 0);
   });
 
+  check("isMcpCanceledError matches mcp connect aborted", () => {
+    assert.strictEqual(isMcpCanceledError(new Error("CANCELED: mcp connect aborted")), true);
+    assert.strictEqual(isMcpCanceledError(makeMcpCanceledError("CANCELED: mcp connect aborted")), true);
+  });
+
+  await checkAsync("createCancellableTimedMcpCall cancels during connect-then-call shape", async () => {
+    const reg = createChatAbortRegistry();
+    const run = createCancellableTimedMcpCall({
+      registry: reg,
+      defaultTimeoutMs: 5000,
+      cancelMessage: "CANCELED: mcp tool aborted"
+    });
+    let connectStarted = false;
+    let callStarted = false;
+    let caught = null;
+    const p = run(async () => {
+      connectStarted = true;
+      await new Promise(() => {}); // stuck connect
+      callStarted = true;
+      return { ok: true };
+    }, 5000).catch((e) => {
+      caught = e;
+    });
+    setTimeout(() => reg.cancelAll(), 20);
+    await p;
+    assert.ok(connectStarted);
+    assert.strictEqual(callStarted, false);
+    assert.ok(caught);
+    assert.strictEqual(caught.code, "CANCELED");
+    assert.match(caught.message, /mcp tool aborted/i);
+    assert.strictEqual(reg.size(), 0);
+  });
+
   if (failed) {
     console.error("mcp-helpers check FAILED (" + failed + ")");
     process.exit(1);

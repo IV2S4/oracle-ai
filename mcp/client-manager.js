@@ -158,8 +158,9 @@ class McpClientManager {
   }
 
   /**
-   * Call an external MCP tool. Optional `runTimed(fn, ms)` races Stop/timeout.
-   * On cancel/timeout, disconnects that server best-effort so stuck stdio work can stop.
+   * Call an external MCP tool. Optional `runTimed(fn, ms)` races Stop/timeout
+   * across **connect + callTool** (parity with listAllTools connect+list race).
+   * On cancel/timeout, `_safeDisconnect` so in-flight connect/stdio can stop.
    * @param {*} servers
    * @param {string} tool
    * @param {*} args
@@ -169,10 +170,10 @@ class McpClientManager {
     opts = opts || {};
     const parsed = this.parseToolName(tool, servers);
     if (parsed.kind !== "external") throw new Error("NOT_EXTERNAL_TOOL " + tool);
-    const { client } = await this.getClient(parsed.server, servers[parsed.server]);
-    const invoke = function () {
+    const invoke = async function () {
+      const { client } = await this.getClient(parsed.server, servers[parsed.server]);
       return client.callTool({ name: parsed.externalName, arguments: args || {} });
-    };
+    }.bind(this);
     try {
       let result;
       if (typeof opts.runTimed === "function") {
@@ -183,7 +184,7 @@ class McpClientManager {
       return { ok: true, server: parsed.server, tool: parsed.externalName, result };
     } catch (e) {
       if (isMcpCanceledError(e) || isMcpTimeoutError(e)) {
-        try { await this.disconnect(parsed.server); } catch (_) {}
+        await this._safeDisconnect(parsed.server);
       }
       throw e;
     }
