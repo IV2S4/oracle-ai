@@ -40,6 +40,7 @@ const {
   buildMacosScreenshotArgs,
   pngFileLooksCaptureWorthy,
   enrichScreenshotError: enrichScreenshotErrorBase,
+  summarizeScreenshotFailure,
   summarizeWaylandCaptureStack,
   WAYLAND_PORTAL_BACKENDS,
   thumbnailLooksBlank
@@ -1587,7 +1588,15 @@ ipcMain.handle("desktop:action", async (_evt, opts = {}) => {
 
 ipcMain.handle("desktop:screenshot", async () => {
   if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
-  return await captureScreenshotWithFallback();
+  try {
+    return await captureScreenshotWithFallback();
+  } catch (e) {
+    // Structured failure so the renderer can toast portal/PipeWire stack status
+    // without relying only on Error.message serialization.
+    return summarizeScreenshotFailure(e, {
+      waylandStack: (e && e.waylandStack) || cachedWaylandCaptureStack || null
+    });
+  }
 });
 
 ipcMain.handle("workspace:importPaths", async (_evt, paths = []) => {
@@ -2371,7 +2380,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.41",
+          version: "2.9.42",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -2732,7 +2741,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.41",
+      version: "2.9.42",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,
@@ -2749,15 +2758,21 @@ async function executeBuiltinMcpTool(tool, args) {
   }
   if (tool === "screenshot") {
     if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
-    const shot = await captureScreenshotWithFallback();
-    return {
-      ok: !!shot.ok,
-      base64: shot.base64,
-      mime: shot.mime || "image/png",
-      via: shot.via || "electron",
-      displayServer: shot.displayServer || "",
-      wayland: !!shot.wayland
-    };
+    try {
+      const shot = await captureScreenshotWithFallback();
+      return {
+        ok: !!shot.ok,
+        base64: shot.base64,
+        mime: shot.mime || "image/png",
+        via: shot.via || "electron",
+        displayServer: shot.displayServer || "",
+        wayland: !!shot.wayland
+      };
+    } catch (e) {
+      return summarizeScreenshotFailure(e, {
+        waylandStack: (e && e.waylandStack) || cachedWaylandCaptureStack || null
+      });
+    }
   }
   throw new Error("UNKNOWN_MCP_TOOL " + tool);
 }

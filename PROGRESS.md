@@ -34,20 +34,20 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Desktop openScreenshotSettings | macOS → System Settings Privacy → Screen Recording |
 | Desktop screenshot | Electron `desktopCapturer` (+ Windows PowerShell; Linux `grim` / `gnome-screenshot` / `spectacle` / `flameshot` / ImageMagick `import` / `scrot` / `maim`; **macOS `screencapture` CLI fallback**) |
 | Wayland capture stack probe | Detects `xdg-desktop-portal` + backends (gnome/kde/wlr/hyprland/gtk) + PipeWire socket/CLI; exposed via `envInfo.waylandCapture` |
+| Screenshot failure toast | Workspace status + agent lines include **portal/PipeWire stack note** (embedded Stack: / live `waylandCapture` / summary) |
 | Desktop mouse/keyboard | Windows-only (clear error elsewhere) |
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
 | Smoke tests | `npm run check` (HTML JS + preload API + git + desktop + local-model + **provider-helpers**) |
 
-## Done this run (v2.9.41)
-- Pure helpers: `WAYLAND_PORTAL_BACKENDS`, `listWaylandPortalBackendIds`, `summarizeWaylandCaptureStack`, `formatWaylandCaptureStackNote`.
-- `probeWaylandCaptureStack` in `main.js` (which + PipeWire runtime socket); cached for screenshot error enrichment.
-- `system:envInfo` returns `waylandCapture` / `waylandCaptureReady` / `waylandCaptureSummary`; guidance hint includes live stack note.
-- Settings → General: Wayland portal/backend/PipeWire health chips + **Recheck portal / PipeWire** button.
-- Agent VISION prompt references `envInfo.waylandCapture` readiness.
-- Extended `npm run check:desktop` + preload assertions; version → 2.9.41.
+## Done this run (v2.9.42)
+- Pure helpers: `extractScreenshotErrorCore`, `extractEmbeddedWaylandStackNote`, `resolveScreenshotWaylandStackNote`, `describeScreenshotFailureToast`, `summarizeScreenshotFailure`.
+- `desktop:screenshot` + MCP `screenshot` return structured `{ error, waylandStack, stackNote, kind }` on failure (no lost Error props).
+- Workspace capture toast appends `· Stack: …` from embedded note or live `envInfo.waylandCapture` (refreshes envInfo once when missing).
+- Agent screenshot failures emit `screenshot stack:` line with portal readiness.
+- Extended `npm run check:desktop` + preload assertions; version → 2.9.42.
 
 ## Next priorities
 1. Extract more pure helpers from remaining `main.js` IPC paths (web/media) when next touching them.
 2. Lightweight agent integration test for stash branch/rename dry-run shapes (beyond unit helpers).
 3. Optional Accessibility TCC deep-link on macOS for future UI automation (still Windows-only today).
-4. Surface portal stack status in workspace screenshot error toast (beyond Settings + envInfo).
+4. Optional one-click “Recheck portal” affordance on the workspace status line after a Wayland screenshot failure.

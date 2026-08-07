@@ -731,6 +731,7 @@ body{
       shotWaylandStackPartial:"Portal stack incomplete — fix missing pieces below, then retry capture.",
       shotWaylandStackMissing:"Portal stack not detected — install xdg-desktop-portal, a desktop backend, and start PipeWire.",
       shotWaylandRefresh:"Recheck portal / PipeWire",
+      shotStackPrefix:"Stack",
       shotSettingsUnsupported:"No deep-link on this OS — follow the hint below.",
       keySet:"Set", keyEmpty:"Empty", keyFromFile:"From file",
       modelReady:"Ready", modelNeedsKey:"Needs key", modelNeedsLocal:"Start local server",
@@ -806,6 +807,7 @@ body{
       shotWaylandStackPartial:"Stack incompleto — corrige lo que falta abajo y reintenta la captura.",
       shotWaylandStackMissing:"No se detecto el stack del portal — instala xdg-desktop-portal, un backend de escritorio y arranca PipeWire.",
       shotWaylandRefresh:"Revisar portal / PipeWire",
+      shotStackPrefix:"Stack",
       shotSettingsUnsupported:"Sin deep-link en este SO — sigue la pista abajo.",
       keySet:"OK", keyEmpty:"Vacía", keyFromFile:"Desde archivo",
       modelReady:"Listo", modelNeedsKey:"Falta clave", modelNeedsLocal:"Arranca el servidor local",
@@ -850,7 +852,7 @@ body{
 
   function detectLang() { try { var n = (navigator.language || "es").slice(0, 2).toLowerCase(); for (var i = 0; i < LANGS.length; i++) if (LANGS[i].code === n) return n; return "es"; } catch (e) { return "es"; } }
 
-  var ORACLE_FALLBACK_VERSION = "2.9.38";
+  var ORACLE_FALLBACK_VERSION = "2.9.42";
   var activeProviderAbort = null;
   var LOCAL_PROBE_DEBOUNCE_MS = 450;
   var LOCAL_PROBE_AGE_TICK_MS = 1000;
@@ -3891,11 +3893,16 @@ body{
           if (!S.workspace.fullAccess) { lines.push("screenshot: requiere Full Access"); continue; }
           var sc = await api.captureScreenshot().catch(function (e) { return { error: String(e.message || e) }; });
           if (sc.error) {
-            lines.push("screenshot error: " + formatScreenshotError(sc.error));
-            if (/MACOS_SCREEN_CAPTURE|MACOS_CLI_/i.test(String(sc.error || ""))) {
+            var shotToast = describeScreenshotFailureToast(sc.error, screenshotToastExtras(sc));
+            lines.push("screenshot error: " + shotToast.toast);
+            if (shotToast.kind === "macos") {
               lines.push("screenshot hint: " + t("shotMacosHint"));
-            } else if (/WAYLAND_SCREEN_CAPTURE|BLANK_SCREEN|NO_SCREEN_SOURCE/i.test(String(sc.error || ""))) {
+            } else if (shotToast.kind === "wayland") {
               lines.push("screenshot hint: " + t("shotWaylandHint"));
+              if (shotToast.stackNote) lines.push("screenshot stack: " + shotToast.stackNote);
+              else if (S.envInfo && S.envInfo.waylandCaptureSummary) {
+                lines.push("screenshot stack: " + S.envInfo.waylandCaptureSummary);
+              }
             }
           } else {
             lastShot = sc;
@@ -4722,17 +4729,82 @@ body{
       '<iframe id="previewFrame" class="pv-frame" sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-pointer-lock"></iframe>' +
       '</div></div>';
   }
-  function formatScreenshotError(err) {
-    var msg = String(err || "SCREENSHOT_FAILED");
-    if (/MACOS_SCREEN_CAPTURE|MACOS_CLI_/i.test(msg)) {
-      var shortMac = msg.split(" | MACOS_SCREEN_CAPTURE:")[0];
-      return shortMac + " — " + t("shotMacosHint");
-    }
-    if (/WAYLAND_SCREEN_CAPTURE|BLANK_SCREEN|NO_SCREEN_SOURCE|DESKTOP_CAPTURER_FAILED/i.test(msg)) {
-      var short = msg.split(" | WAYLAND_SCREEN_CAPTURE:")[0];
-      return short + " — " + t("shotWaylandHint");
+  function extractScreenshotErrorCore(err) {
+    var msg = String(err && err.message ? err.message : err || "SCREENSHOT_FAILED");
+    var markers = [" | WAYLAND_SCREEN_CAPTURE:", " | MACOS_SCREEN_CAPTURE:"];
+    for (var i = 0; i < markers.length; i++) {
+      var idx = msg.indexOf(markers[i]);
+      if (idx >= 0) {
+        var core = msg.slice(0, idx).trim();
+        return core || msg;
+      }
     }
     return msg;
+  }
+  function extractEmbeddedWaylandStackNote(err) {
+    var msg = String(err && err.message ? err.message : err || "");
+    var waylandIdx = msg.search(/WAYLAND_SCREEN_CAPTURE:/i);
+    var region = waylandIdx >= 0 ? msg.slice(waylandIdx) : msg;
+    var m = region.match(/\bStack:\s*([^|]+)/i);
+    return m && m[1] ? String(m[1]).trim() : "";
+  }
+  function formatWaylandCaptureStackNoteUi(stack) {
+    if (!stack || stack.applicable === false) return "";
+    var base = String(stack.summary || "").trim();
+    var extra = String(stack.hint || "").trim();
+    if (!base) return extra;
+    if (!extra || String(stack.ready || "") === "ok") return base;
+    return base + ". " + extra;
+  }
+  function resolveScreenshotWaylandStackNote(err, extras) {
+    extras = extras || {};
+    var embedded = extractEmbeddedWaylandStackNote(err);
+    if (embedded) return embedded;
+    var stack = extras.waylandStack || extras.stack
+      || (extras.envInfo && extras.envInfo.waylandCapture)
+      || (err && err.waylandStack)
+      || null;
+    var fromStack = formatWaylandCaptureStackNoteUi(stack);
+    if (fromStack) return fromStack;
+    var summary = extras.waylandCaptureSummary
+      || (extras.envInfo && extras.envInfo.waylandCaptureSummary)
+      || (stack && stack.summary)
+      || "";
+    return String(summary || "").trim();
+  }
+  function describeScreenshotFailureToast(err, extras) {
+    extras = extras || {};
+    var raw = String(err && err.message ? err.message : err || "SCREENSHOT_FAILED");
+    var core = extractScreenshotErrorCore(raw);
+    if (/MACOS_SCREEN_CAPTURE|MACOS_CLI_/i.test(raw)) {
+      return { core: core, kind: "macos", stackNote: "", toast: core + " — " + (extras.macosHint || t("shotMacosHint")) };
+    }
+    if (/WAYLAND_SCREEN_CAPTURE|BLANK_SCREEN|NO_SCREEN_SOURCE|DESKTOP_CAPTURER_FAILED|LINUX_CLI_/i.test(raw)) {
+      var hint = extras.waylandHint || t("shotWaylandHint");
+      var stackNote = resolveScreenshotWaylandStackNote(raw, {
+        waylandStack: extras.waylandStack || (err && err.waylandStack) || null,
+        stack: extras.stack,
+        envInfo: extras.envInfo,
+        waylandCaptureSummary: extras.waylandCaptureSummary
+      });
+      var toast = stackNote
+        ? (core + " — " + hint + " · " + t("shotStackPrefix") + ": " + stackNote)
+        : (core + " — " + hint);
+      return { core: core, kind: "wayland", stackNote: stackNote, toast: toast };
+    }
+    return { core: raw, kind: "other", stackNote: "", toast: raw };
+  }
+  function screenshotToastExtras(sc) {
+    return {
+      macosHint: t("shotMacosHint"),
+      waylandHint: t("shotWaylandHint"),
+      waylandStack: (sc && sc.waylandStack) || (S.envInfo && S.envInfo.waylandCapture) || null,
+      envInfo: S.envInfo,
+      waylandCaptureSummary: S.envInfo && S.envInfo.waylandCaptureSummary
+    };
+  }
+  function formatScreenshotError(err, sc) {
+    return describeScreenshotFailureToast(err, screenshotToastExtras(sc)).toast;
   }
   async function captureScreenshot() {
     var api = localApi();
@@ -4744,7 +4816,17 @@ body{
     }
     S.workspace.status = "Capturando pantalla..."; render();
     var sc = await api.captureScreenshot().catch(function (e) { return { error: String(e.message || e) }; });
-    if (sc.error) { S.workspace.status = formatScreenshotError(sc.error); render(); return; }
+    if (sc.error) {
+      var toastInfo = describeScreenshotFailureToast(sc.error, screenshotToastExtras(sc));
+      // If Wayland failed without a stack note, refresh envInfo once so the toast can show portal status.
+      if (toastInfo.kind === "wayland" && !toastInfo.stackNote) {
+        await refreshEnvInfo();
+        toastInfo = describeScreenshotFailureToast(sc.error, screenshotToastExtras(sc));
+      }
+      S.workspace.status = toastInfo.toast;
+      render();
+      return;
+    }
     S.attachments.push({ name: "screenshot-" + Date.now() + ".png", text: "[Captura de pantalla del escritorio]", image: sc.base64, mime: sc.mime || "image/png" });
     S.workspace.status = "Captura lista — adjuntada al mensaje" + (sc.wayland ? " (Wayland)" : "") + (sc.via && sc.via !== "electron" ? " via " + sc.via : "");
     render();

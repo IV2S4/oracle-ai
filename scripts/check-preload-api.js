@@ -89,6 +89,10 @@ if (!/function\s+summarizeWaylandCaptureStack\s*\(/.test(desktopHelpers) || !/WA
 if (!/function\s+probeWaylandCaptureStack\s*\(/.test(main) || !/waylandCapture/.test(main) || !/summarizeWaylandCaptureStack/.test(main)) {
   console.error("MISSING probeWaylandCaptureStack / envInfo waylandCapture wiring in main.js");
   failed += 1;
+}
+if (!/summarizeScreenshotFailure/.test(main) || !/waylandStack:\s*\(e\s*&&\s*e\.waylandStack\)\s*\|\|\s*cachedWaylandCaptureStack/.test(main)) {
+  console.error("MISSING summarizeScreenshotFailure / structured screenshot error return in main.js");
+  failed += 1;
 }if (!/function\s+pickLinuxScreenshotCli\s*\(/.test(desktopHelpers) || !/function\s+buildLinuxScreenshotArgs\s*\(/.test(desktopHelpers)) {
   console.error("MISSING Linux CLI screenshot helpers in lib/desktop-helpers.js");
   failed += 1;
@@ -165,6 +169,10 @@ if (!/refresh-wayland-stack/.test(html) || !/function\s+refreshWaylandCaptureSta
 }
 if (!/function\s+formatScreenshotError\s*\(/.test(html) || !/shotWaylandHint/.test(html)) {
   console.error("MISSING screenshot Wayland UX helpers in ORACLE.html");
+  failed += 1;
+}
+if (!/function\s+describeScreenshotFailureToast\s*\(/.test(html) || !/function\s+resolveScreenshotWaylandStackNote\s*\(/.test(html) || !/shotStackPrefix/.test(html) || !/screenshot stack:/.test(html)) {
+  console.error("MISSING screenshot portal-stack toast helpers in ORACLE.html");
   failed += 1;
 }
 if (!/function\s+formatGitSyncResult\s*\(/.test(html) || !/\bgitFetch\b/.test(html)) {

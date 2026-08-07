@@ -21,6 +21,11 @@ const {
   buildMacosScreenshotArgs,
   pngFileLooksCaptureWorthy,
   enrichScreenshotError,
+  extractScreenshotErrorCore,
+  extractEmbeddedWaylandStackNote,
+  resolveScreenshotWaylandStackNote,
+  describeScreenshotFailureToast,
+  summarizeScreenshotFailure,
   bitmapBufferLooksBlank,
   thumbnailLooksBlank
 } = require("../lib/desktop-helpers.js");
@@ -488,6 +493,94 @@ check("enrichScreenshotError appends stack note when provided", () => {
   assert.match(err.message, /Stack:/);
   assert.match(err.message, /xdg-desktop-portal/);
   assert.strictEqual(err.waylandStack.ready, "partial");
+});
+
+check("extractScreenshotErrorCore strips enrichment suffixes", () => {
+  const core = extractScreenshotErrorCore(
+    "BLANK_SCREEN | denied | session=wayland | WAYLAND_SCREEN_CAPTURE: long hint Stack: missing portal"
+  );
+  assert.strictEqual(core, "BLANK_SCREEN | denied | session=wayland");
+  assert.strictEqual(extractScreenshotErrorCore("plain failure"), "plain failure");
+});
+
+check("extractEmbeddedWaylandStackNote reads Stack segment", () => {
+  const note = extractEmbeddedWaylandStackNote(
+    "BLANK_SCREEN | session=wayland | WAYLAND_SCREEN_CAPTURE: grant portal. Stack: Wayland capture incomplete — missing xdg-desktop-portal"
+  );
+  assert.match(note, /missing xdg-desktop-portal/);
+  assert.strictEqual(extractEmbeddedWaylandStackNote("no stack here"), "");
+});
+
+check("resolveScreenshotWaylandStackNote prefers embedded then live stack", () => {
+  const embedded = resolveScreenshotWaylandStackNote(
+    "ERR | WAYLAND_SCREEN_CAPTURE: hint Stack: from-error",
+    { waylandStack: summarizeWaylandCaptureStack({ wayland: true, portal: true, backends: ["gnome"], pipewireSocket: true }) }
+  );
+  assert.strictEqual(embedded, "from-error");
+
+  const live = resolveScreenshotWaylandStackNote("BLANK_SCREEN | DENIED", {
+    waylandStack: summarizeWaylandCaptureStack({
+      wayland: true,
+      portal: true,
+      backends: {},
+      pipewireSocket: false
+    })
+  });
+  assert.match(live, /missing/);
+  assert.match(live, /portal-backend|pipewire/i);
+
+  const summaryOnly = resolveScreenshotWaylandStackNote("BLANK_SCREEN", {
+    waylandCaptureSummary: "summary-from-env"
+  });
+  assert.strictEqual(summaryOnly, "summary-from-env");
+});
+
+check("describeScreenshotFailureToast surfaces stack in wayland toast", () => {
+  const stack = summarizeWaylandCaptureStack({
+    wayland: true,
+    portal: false,
+    backends: {},
+    pipewireSocket: false
+  });
+  const toast = describeScreenshotFailureToast(
+    "BLANK_SCREEN | session=wayland | WAYLAND_SCREEN_CAPTURE: allow share",
+    { waylandHint: "HINT", waylandStack: stack }
+  );
+  assert.strictEqual(toast.kind, "wayland");
+  assert.match(toast.toast, /^BLANK_SCREEN \| session=wayland — HINT · Stack:/);
+  assert.match(toast.stackNote, /missing/);
+  assert.match(toast.toast, /Stack:/);
+
+  const mac = describeScreenshotFailureToast("MACOS_CLI_FAILED | MACOS_SCREEN_CAPTURE: grant", {
+    macosHint: "MAC_HINT"
+  });
+  assert.strictEqual(mac.kind, "macos");
+  assert.match(mac.toast, /MAC_HINT/);
+  assert.strictEqual(mac.stackNote, "");
+});
+
+check("summarizeScreenshotFailure returns IPC-shaped payload with stack", () => {
+  const stack = summarizeWaylandCaptureStack({
+    wayland: true,
+    portal: true,
+    backends: ["wlr"],
+    pipewireSocket: true
+  });
+  const err = enrichScreenshotError(
+    "NO_SCREEN_SOURCE",
+    "none",
+    { XDG_SESSION_TYPE: "wayland", WAYLAND_DISPLAY: "wayland-0" },
+    "linux",
+    { waylandStack: stack }
+  );
+  const payload = summarizeScreenshotFailure(err);
+  assert.strictEqual(payload.ok, false);
+  assert.strictEqual(payload.code, "NO_SCREEN_SOURCE");
+  assert.ok(payload.error);
+  assert.strictEqual(payload.kind, "wayland");
+  assert.ok(payload.waylandStack);
+  assert.strictEqual(payload.waylandStack.ready, "ok");
+  assert.match(payload.stackNote, /ready/i);
 });
 
 if (failed) {
