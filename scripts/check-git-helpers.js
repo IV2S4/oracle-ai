@@ -21,6 +21,8 @@ const {
   formatAmendSafetyChip,
   sanitizeStashRef,
   resolveGitStashPlan,
+  buildGitStashArgs,
+  stashRefAfterStore,
   parseStashList,
   emptyStashNothingResult,
   classifyGitStashFailure,
@@ -377,6 +379,33 @@ check("sanitizeStashRef + resolveGitStashPlan", () => {
   assert.strictEqual(show.ref, "stash@{0}");
   assert.strictEqual(show.mutates, false);
 
+  const applyIdx = resolveGitStashPlan({ action: "apply", ref: 0, restoreIndex: true });
+  assert.strictEqual(applyIdx.restoreIndex, true);
+  assert.strictEqual(applyIdx.ref, "stash@{0}");
+  assert.match(buildGitStashArgs(applyIdx), /stash apply --index stash@\{0\}/);
+
+  const popIdx = resolveGitStashPlan({ action: "pop", withIndex: true, stash: 2 });
+  assert.strictEqual(popIdx.restoreIndex, true);
+  assert.strictEqual(popIdx.ref, "stash@{2}");
+  assert.match(buildGitStashArgs(popIdx), /stash pop --index stash@\{2\}/);
+
+  const branch = resolveGitStashPlan({ action: "checkout", branch: "fix/from-stash", ref: 1 });
+  assert.strictEqual(branch.action, "branch");
+  assert.strictEqual(branch.branch, "fix/from-stash");
+  assert.strictEqual(branch.ref, "stash@{1}");
+  assert.strictEqual(branch.mutates, true);
+  assert.strictEqual(buildGitStashArgs(branch), "stash branch fix/from-stash stash@{1}");
+
+  const rename = resolveGitStashPlan({ action: "reword", message: "wip rename", ref: 0 });
+  assert.strictEqual(rename.action, "rename");
+  assert.strictEqual(rename.message, "wip rename");
+  assert.strictEqual(buildGitStashArgs(rename), null);
+  assert.strictEqual(stashRefAfterStore("stash@{0}"), "stash@{1}");
+  assert.strictEqual(stashRefAfterStore(3), "stash@{4}");
+
+  assert.throws(() => resolveGitStashPlan({ action: "branch" }), /BAD_STASH_BRANCH/);
+  assert.throws(() => resolveGitStashPlan({ action: "rename", ref: 0 }), /BAD_STASH_MESSAGE/);
+  assert.throws(() => resolveGitStashPlan({ action: "branch", branch: "bad..name" }), /BAD_GIT_REF/);
   assert.throws(() => resolveGitStashPlan({ action: "rebase" }), /BAD_STASH_ACTION/);
 });
 
@@ -441,6 +470,31 @@ check("parseStashList + summarizeGitStashResult", () => {
   }, { action: "pop", ref: "stash@{0}" });
   assert.strictEqual(conflict.ok, false);
   assert.strictEqual(conflict.error, "CONFLICT");
+
+  const branchOk = summarizeGitStashResult({
+    code: 0, stdout: "Switched to a new branch...\n", stderr: ""
+  }, { action: "branch", branch: "wip/x", ref: "stash@{0}" });
+  assert.strictEqual(branchOk.ok, true);
+  assert.strictEqual(branchOk.branch, "wip/x");
+  assert.match(branchOk.hint, /stash branch OK/i);
+
+  const renameOk = summarizeGitStashResult({
+    code: 0, stdout: "Dropped...\n", stderr: ""
+  }, { action: "rename", message: "new label", ref: "stash@{1}" });
+  assert.strictEqual(renameOk.ok, true);
+  assert.match(renameOk.hint, /rename OK/i);
+
+  const applyIdxOk = summarizeGitStashResult({
+    code: 0, stdout: "On branch main\n", stderr: ""
+  }, { action: "apply", restoreIndex: true, ref: "stash@{0}" });
+  assert.strictEqual(applyIdxOk.ok, true);
+  assert.strictEqual(applyIdxOk.restoreIndex, true);
+  assert.match(applyIdxOk.hint, /--index/i);
+
+  assert.strictEqual(classifyGitStashFailure({
+    code: 128,
+    stderr: "fatal: A branch named 'wip/x' already exists."
+  }, { action: "branch" }).error, "BRANCH_EXISTS");
 });
 
 if (failed) {

@@ -604,7 +604,7 @@ body{
     { id: 122, name: "Arquitecto IA local/offline", instruction: "Cuando el usuario quiera capacidades sin API keys ni pagos, prioriza opciones locales o browser-native: WebLLM para LLM con WebGPU, Transformers.js para vision/audio/NLP en navegador, Canvas/WebCodecs/MediaRecorder para video local, y modelos open-weight cuando el equipo lo soporte. Explica limites de GPU/RAM y propone integraciones incrementales y reversibles.", on: true, builtIn: true },
     { id: 123, name: "Director de video AI", instruction: "Para video, convierte prompts en direccion cinematografica: duracion, plano, camara, movimiento, lente, iluminacion, ritmo, escena, estilo, resolucion y formato. Si hay modo local, genera escenas procedural/canvas exportables; si hay modo AI, prepara prompts compatibles con Puter txt2vid/Veo/Sora.", on: true, builtIn: true },
     { id: 124, name: "Cursor Code Surgeon", instruction: "Edita codigo como Cursor/Claude Code: siempre lee readFile antes de cambiar; prefiere patchFile/editFile con oldText/newText exactos en lugar de reescribir archivos enteros; usa grep para localizar simbolos; despues de cada cambio ejecuta runBuild o runTest; si falla, analiza stderr, corrige y reintenta hasta exit 0.", on: true, builtIn: true },
-    { id: 125, name: "Git workflow local", instruction: "Antes de cambios grandes usa gitStatus/gitBranch/gitLog; tras editar revisa gitDiff; si el usuario pide actualizar: primero gitFetch para inspeccionar remotos, luego gitPull (ff-only, sin push). Si gitPull falla con DIRTY_WORKTREE: gitStash action:push (includeUntracked si hace falta), luego gitPull, luego pop/apply. Si NON_FF/CONFLICT, explica el hint y no fuerces merge/rebase/push. gitStatus ya incluye ahead/behind/upstream y una linea amend: OK|AMEND_PUBLISHED — usala antes de gitCommit amend. gitCommit solo si el usuario lo pide: add -A por defecto; stagedOnly/amend tipados. Si amend falla con AMEND_PUBLISHED (HEAD ya en upstream), NO uses forceAmend salvo que el usuario lo pida explicitamente. gitStash: list/show (lectura) o push/pop/apply/drop (Full Access). Nunca hagas commit sin mensaje claro ni push remoto.", on: true, builtIn: true },
+    { id: 125, name: "Git workflow local", instruction: "Antes de cambios grandes usa gitStatus/gitBranch/gitLog; tras editar revisa gitDiff; si el usuario pide actualizar: primero gitFetch para inspeccionar remotos, luego gitPull (ff-only, sin push). Si gitPull falla con DIRTY_WORKTREE: gitStash action:push (includeUntracked si hace falta), luego gitPull, luego pop/apply. Si NON_FF/CONFLICT, explica el hint y no fuerces merge/rebase/push. gitStatus ya incluye ahead/behind/upstream y una linea amend: OK|AMEND_PUBLISHED — usala antes de gitCommit amend. gitCommit solo si el usuario lo pide: add -A por defecto; stagedOnly/amend tipados. Si amend falla con AMEND_PUBLISHED (HEAD ya en upstream), NO uses forceAmend salvo que el usuario lo pida explicitamente. gitStash: list/show (lectura) o push/pop/apply/drop/branch/rename (Full Access). pop/apply con restoreIndex:true = --index; branch+branch name crea rama desde stash; rename+message reescribe el mensaje (store+drop). Nunca hagas commit sin mensaje claro ni push remoto.", on: true, builtIn: true },
     { id: 126, name: "Brand & Visual Designer", instruction: "Para webs/apps: define marca, tipografias expresivas (no Inter/Roboto/Arial), paleta cromatica con 2+ acentos saturados, atmosfera (gradientes/imagen), hero full-bleed y jerarquia clara. PROHIBIDO monocromo blanco/negro/gris salvo pedido explicito. Evita cards innecesarias, pills genericos y layouts plantilla.", on: true, builtIn: true },
     { id: 127, name: "Frontend Performance", instruction: "Optimiza Core Web Vitals: reduce JS/CSS, lazy-load imagenes, tipografia eficiente, evitar layout shift, estados de carga, y entrega HTML usable sin frameworks pesados salvo que el brief lo pida.", on: true, builtIn: true },
     { id: 128, name: "Security Reviewer", instruction: "Revisa XSS, inyeccion, secretos en cliente, auth/CORS debil, path traversal, comandos peligrosos y dependencias dudosas. Prioriza hallazgos criticos con remediacion concreta antes del resumen.", on: true, builtIn: true },
@@ -1265,6 +1265,9 @@ body{
     var head = "gitStash " + act + (r.ok ? " OK" : (" FAIL" + (code ? " [" + code + "]" : "")));
     var parts = [head + " (exit " + (r.code != null ? r.code : "?") + ")"];
     if (r.ref) parts.push("ref: " + r.ref);
+    if (r.branch) parts.push("branch: " + r.branch);
+    if (r.restoreIndex) parts.push("restoreIndex: --index");
+    if (r.message && (act === "rename" || act === "push" || act === "branch")) parts.push("message: " + String(r.message).slice(0, 120));
     if (r.hint) parts.push("hint: " + r.hint);
     if ((r.entries || []).length) {
       (r.entries || []).slice(0, 20).forEach(function (e) {
@@ -1617,7 +1620,7 @@ body{
     local: { ollamaBase: "http://127.0.0.1:11434", ollamaReady: false, ollamaModels: [], ollamaError: "", ollamaErrorAt: 0, ollamaHint: "", ollamaModel: "", ollamaPreferredMissing: false, ollamaPreferredMissStreak: 0, lmBase: "http://127.0.0.1:1234/v1", lmReady: false, lmModels: [], lmError: "", lmErrorAt: 0, lmHint: "", lmModel: "", lmPreferredMissing: false, lmPreferredMissStreak: 0, probing: false, lastProbeAt: 0, probeScheduledAt: 0 },
     google: { connected: false, email: "" }, skills: mergeDefaultSkills([]), newSkill: { name: "", instruction: "" }, attachments: [],
     mcpInfo: null, mcpTools: [], mcpStatus: "",
-    workspace: { root: "", query: "", hits: [], filePath: "", fileText: "", status: "", fullAccess: false, command: "", commandOutput: "", newDir: "", commitMessage: "", commitStagedOnly: false, commitAmend: false, commitForceAmend: false, stashMessage: "", stashKeepIndex: false },
+    workspace: { root: "", query: "", hits: [], filePath: "", fileText: "", status: "", fullAccess: false, command: "", commandOutput: "", newDir: "", commitMessage: "", commitStagedOnly: false, commitAmend: false, commitForceAmend: false, stashMessage: "", stashKeepIndex: false, stashRestoreIndex: false, stashBranchName: "" },
     providerBlocked: {},
     dragOver: false,
     saved: false, ttsOn: false, listening: false, voices: [], voiceURI: "", lang: detectLang()
@@ -3476,7 +3479,7 @@ body{
     s += "\n\nMODELO LOCAL PREFERIDO: " + activeLocalModelSelection() + ". La preferencia del selector Ollama/LM Studio persiste al cambiar model-cards; usa esos nombres al hablar de modelos locales (no asumas solo el preset del card).";
     if (isAgentMode()) {
       s += "\n\nMODO AGENTE BUILDER (como Cursor/Claude Code): Eres un ingeniero autonomo que EJECUTA, no un planificador. Flujo: 1) si hay proyecto, listFiles/readFile; 2) escribe o parchea codigo REAL completo; 3) runBuild/runTest; 4) si falla, patch y reintenta. Maximo 24 pasos. Prioriza ACCIONES sobre texto.";
-      s += "\n\nACCIONES BUILDER: {\"type\":\"detectProject\"}, {\"type\":\"grep\",\"pattern\":\"funcName\"}, {\"type\":\"readFile\",\"path\":\"...\"}, {\"type\":\"readFiles\",\"paths\":[\"a.ts\",\"b.ts\"]}, {\"type\":\"patchFile\",\"path\":\"...\",\"oldText\":\"...\",\"newText\":\"...\"}, {\"type\":\"editFile\",...} (alias patch), {\"type\":\"writeFile\",\"path\":\"...\",\"text\":\"...\"} (solo archivos nuevos), {\"type\":\"runBuild\"}, {\"type\":\"runTest\"}, {\"type\":\"runBuild\",\"kind\":\"install\"}, {\"type\":\"runBuild\",\"kind\":\"lint\"}, {\"type\":\"parseErrors\",\"text\":\"stderr...\"}, {\"type\":\"gitStatus\"}, {\"type\":\"gitDiff\",\"path\":\"...\"}, {\"type\":\"gitLog\",\"limit\":20}, {\"type\":\"gitBranch\"}, {\"type\":\"gitFetch\"} (inspeccionar remotos sin merge), {\"type\":\"gitPull\"} (solo si el usuario pide actualizar; ff-only, sin push; errores tipados NON_FF/CONFLICT/DIRTY…), {\"type\":\"gitStash\",\"action\":\"push|list|pop|apply|drop|show\"} (ante DIRTY_WORKTREE: push → pull → pop; includeUntracked/ref opcionales; mutaciones Full Access), {\"type\":\"gitCommit\",\"message\":\"...\"} (solo si el usuario lo pide; add -A por defecto; {\"stagedOnly\":true} o {\"addAll\":false} = solo index; {\"paths\":[\"a.js\"]} stagea rutas; {\"amend\":true} = --amend, message vacio = --no-edit; AMEND_PUBLISHED si HEAD ya en upstream — {\"forceAmend\":true} solo con OK del usuario), {\"type\":\"runCommand\",\"command\":\"...\",\"cwd\":\"...\",\"timeout\":90000}.";
+      s += "\n\nACCIONES BUILDER: {\"type\":\"detectProject\"}, {\"type\":\"grep\",\"pattern\":\"funcName\"}, {\"type\":\"readFile\",\"path\":\"...\"}, {\"type\":\"readFiles\",\"paths\":[\"a.ts\",\"b.ts\"]}, {\"type\":\"patchFile\",\"path\":\"...\",\"oldText\":\"...\",\"newText\":\"...\"}, {\"type\":\"editFile\",...} (alias patch), {\"type\":\"writeFile\",\"path\":\"...\",\"text\":\"...\"} (solo archivos nuevos), {\"type\":\"runBuild\"}, {\"type\":\"runTest\"}, {\"type\":\"runBuild\",\"kind\":\"install\"}, {\"type\":\"runBuild\",\"kind\":\"lint\"}, {\"type\":\"parseErrors\",\"text\":\"stderr...\"}, {\"type\":\"gitStatus\"}, {\"type\":\"gitDiff\",\"path\":\"...\"}, {\"type\":\"gitLog\",\"limit\":20}, {\"type\":\"gitBranch\"}, {\"type\":\"gitFetch\"} (inspeccionar remotos sin merge), {\"type\":\"gitPull\"} (solo si el usuario pide actualizar; ff-only, sin push; errores tipados NON_FF/CONFLICT/DIRTY…), {\"type\":\"gitStash\",\"action\":\"push|list|pop|apply|drop|show|branch|rename\"} (ante DIRTY_WORKTREE: push → pull → pop; includeUntracked/ref; restoreIndex=--index; branch+branch name; rename+message; mutaciones Full Access), {\"type\":\"gitCommit\",\"message\":\"...\"} (solo si el usuario lo pide; add -A por defecto; {\"stagedOnly\":true} o {\"addAll\":false} = solo index; {\"paths\":[\"a.js\"]} stagea rutas; {\"amend\":true} = --amend, message vacio = --no-edit; AMEND_PUBLISHED si HEAD ya en upstream — {\"forceAmend\":true} solo con OK del usuario), {\"type\":\"runCommand\",\"command\":\"...\",\"cwd\":\"...\",\"timeout\":90000}.";
       s += "\n\nREGLA CURSOR: NUNCA escribas 'Paso 1/Paso 2' ni bloques ```json sueltos con una accion. Emite UN solo bloque ```oracle-actions con {\"actions\":[...]} y el contenido COMPLETO de cada archivo. EJECUTA: crea, edita, instala, compila, arregla errores en bucle. En updates: PRESERVA lo que funciona — usa patchFile, NO deletePath ni reescribas el proyecto entero salvo que el usuario lo pida.";
       s += "\n\nCALIDAD UI PRO + ORIGINALIDAD (CRITICO — builds feos = FALLO):\n"
         + "OBLIGATORIO en cada web: 1) <link> Google Fonts expresivas (NO Inter/Roboto/Arial/system), 2) CSS embebido >=400 lineas utiles O styles.css completo con :root variables, flex/grid, clamp(), gradientes, 3) hero full-bleed con imagen Unsplash https://images.unsplash.com/... (nunca rutas relativas img/, ./assets, fotos locales), 4) paleta cromatica (2+ acentos saturados; PROHIBIDO solo blanco/gris), 5) tipografia display + body distintas, 6) espaciado generoso (padding secciones 64–96px), 7) formularios estilizados (inputs con border-radius, focus ring, boton CTA con gradiente), 8) minimo 4 secciones + nav + footer, 9) JS de interaccion (menu/filtros/form).\n"
@@ -3525,7 +3528,7 @@ body{
     s += "\n\nAGENTE MULTI-PASO: continua actuando por tu cuenta hasta que la tarea quede terminada o hasta que falte una decision real del usuario. HERRAMIENTAS DE AGENTE (todas disponibles con cualquier modelo Claude/GPT/Gemini): puedes ACTUAR devolviendo al FINAL de tu mensaje un unico bloque ```oracle-actions con JSON valido {\"actions\":[ ... ]}. Tras ejecutarse recibiras el resultado y podras continuar en varios pasos. Acciones web SIEMPRE disponibles: {\"type\":\"webSearch\",\"query\":\"texto\"}, {\"type\":\"fetchUrl\",\"url\":\"https://...\"}, {\"type\":\"githubSearch\",\"query\":\"...\",\"kind\":\"repositories|code\"}, {\"type\":\"npmSearch\",\"query\":\"...\"}, {\"type\":\"screenshot\"} para ver el escritorio. Para datos actuales, codigo open source o del mundo real NO inventes: emite webSearch/githubSearch/npmSearch/fetchUrl/screenshot y espera el resultado.";
     if (S.google && S.google.connected) s += " CORREO Y AGENDA conectados (Gmail/Google Calendar de " + (S.google.email||"") + "): {\"type\":\"listEmails\",\"query\":\"in:inbox\",\"max\":8}, {\"type\":\"sendEmail\",\"to\":\"a@b.com\",\"subject\":\"...\",\"body\":\"...\"}, {\"type\":\"listEvents\",\"max\":10}, {\"type\":\"createEvent\",\"summary\":\"...\",\"start\":\"2026-07-03T15:00:00\",\"end\":\"2026-07-03T16:00:00\",\"location\":\"...\"} (fechas ISO 8601). Confirma con el usuario antes de enviar correos o crear eventos importantes.";
     if (S.workspace.fullAccess) s += " ARCHIVOS, COMANDOS Y ESCRITORIO (Full Access activo): {\"type\":\"readFile\",\"path\":\"C:/ruta\"}, {\"type\":\"listFiles\",\"limit\":120}, {\"type\":\"searchFiles\",\"query\":\"texto\"}, {\"type\":\"grep\",\"pattern\":\"regex\"}, {\"type\":\"patchFile\",\"path\":\"...\",\"oldText\":\"...\",\"newText\":\"...\"}, {\"type\":\"writeFile\",\"path\":\"C:/ruta/archivo\",\"text\":\"...\"}, {\"type\":\"detectProject\"}, {\"type\":\"runBuild\"}, {\"type\":\"runTest\"}, {\"type\":\"runBuild\",\"kind\":\"install\"}, {\"type\":\"runCommand\",\"command\":\"...\",\"cwd\":\"C:/ruta\"}, {\"type\":\"deletePath\",\"path\":\"C:/ruta\"}, {\"type\":\"desktopAction\",...}.";
-    s += "\n\nMCP COMPLETO (bidireccional): ORACLE es servidor MCP (oracle_*) y cliente de tus MCP externos. Builtin: web_search, web_fetch, github_search, read_file, write_file, run_command, cancel_exec, grep, detect_project, build, git_status, git_diff, git_log, git_branch, git_fetch, git_pull, git_commit, git_stash, desktop_action, open_preview, http_request, download_file, unzip, clipboard_read, clipboard_write, env_info, screenshot. write_file/run_command/build/git_fetch/git_pull/git_commit/git_stash(push|pop|apply|drop) requieren Full Access. En oracle-actions usa camelCase (openPreview, httpRequest, gitLog, gitFetch, gitStash…) o mcpTool con esos nombres. Externos: {\"type\":\"mcpTool\",\"tool\":\"NombreServidor/herramienta\",\"arguments\":{...}}. Lista: mcpListTools / mcpListServers.";
+    s += "\n\nMCP COMPLETO (bidireccional): ORACLE es servidor MCP (oracle_*) y cliente de tus MCP externos. Builtin: web_search, web_fetch, github_search, read_file, write_file, run_command, cancel_exec, grep, detect_project, build, git_status, git_diff, git_log, git_branch, git_fetch, git_pull, git_commit, git_stash, desktop_action, open_preview, http_request, download_file, unzip, clipboard_read, clipboard_write, env_info, screenshot. write_file/run_command/build/git_fetch/git_pull/git_commit/git_stash(push|pop|apply|drop|branch|rename) requieren Full Access. En oracle-actions usa camelCase (openPreview, httpRequest, gitLog, gitFetch, gitStash…) o mcpTool con esos nombres. Externos: {\"type\":\"mcpTool\",\"tool\":\"NombreServidor/herramienta\",\"arguments\":{...}}. Lista: mcpListTools / mcpListServers.";
     s += "\n\nAUTO-PROVEEDOR: Groq → Pollinations → APIs con key → Puter → Cursor MCP → Ollama/local. Si falla uno, ORACLE cambia automaticamente.";
     s += "\n\nHERRAMIENTAS EXTRA: {\"type\":\"openPreview\",\"path\":\"carpeta-proyecto\"} (localhost estatico sin npm run dev), {\"type\":\"httpRequest\",\"url\":\"https://...\",\"method\":\"GET\"}, {\"type\":\"downloadFile\",\"url\":\"...\",\"path\":\"...\"}, {\"type\":\"unzip\",\"path\":\"file.zip\",\"dest\":\"out\"}, {\"type\":\"clipboardRead\"}, {\"type\":\"clipboardWrite\",\"text\":\"...\"}, {\"type\":\"envInfo\"}, {\"type\":\"runCode\",\"lang\":\"js|python\",\"code\":\"...\"}.";
     var persona = getPersona();
@@ -3730,7 +3733,9 @@ body{
     if (ty === "gitStash") {
       var act = String((a && (a.action || a.op || a.cmd)) || "list").toLowerCase();
       if (act === "save") act = "push";
-      return /^(push|pop|apply|drop)$/.test(act);
+      if (act === "checkout" || act === "branch-from" || act === "from-stash") act = "branch";
+      if (act === "reword" || act === "message") act = "rename";
+      return /^(push|pop|apply|drop|branch|rename)$/.test(act);
     }
     return ty === "mkdir" || ty === "writeFile" || ty === "patchFile" || ty === "editFile" || ty === "runCommand" || ty === "runBuild" || ty === "runTest" || ty === "deletePath" || ty === "desktopAction" || ty === "gitCommit" || ty === "gitPull" || ty === "gitFetch" || ty === "downloadFile" || ty === "unzip" || ty === "openPreview";
   }
@@ -4128,13 +4133,15 @@ body{
               includeUntracked: a.includeUntracked === true || a.u === true,
               keepIndex: a.keepIndex === true,
               stagedOnly: a.stagedOnly === true || a.staged === true,
+              restoreIndex: a.restoreIndex === true || a.withIndex === true || a.indexRestore === true,
+              branch: a.branch || a.name || a.branchName,
               ref: a.ref != null ? a.ref : (a.stash != null ? a.stash : a.index)
             };
             var gst = await api.gitStash(gsOpts).catch(function (e) { return { error: String(e.message || e) }; });
             S.gitSync = Object.assign({ op: "stash:" + (gst.action || gsOpts.action || "stash"), at: Date.now() }, gst || {});
             if (gst && (gst.entries || []).length) S.gitStashes = gst.entries;
             lines.push(formatGitStashResult(gst));
-            if (gst && gst.ok && /^(push|pop|apply|drop)$/i.test(String(gst.action || gsOpts.action || ""))) await refreshGitStatus();
+            if (gst && gst.ok && /^(push|pop|apply|drop|branch|rename)$/i.test(String(gst.action || gsOpts.action || ""))) await refreshGitStatus();
           }
         } else if (ty === "listFiles") {
           if (!S.workspace.root && !S.workspace.fullAccess) { lines.push("listFiles: elige workspace o activa Full Access"); }
@@ -4757,38 +4764,64 @@ body{
       S.gitStashes = st && st.ok ? (st.entries || []) : (S.gitStashes || null);
     }
   }
-  async function runWorkspaceGitStash(action, ref) {
+  async function runWorkspaceGitStash(action, ref, extra) {
     var api = localApi();
     if (!api || !api.gitStash || !S.workspace.root) return;
     var act = String(action || "list").toLowerCase();
-    if (/^(push|pop|apply|drop)$/.test(act) && !S.workspace.fullAccess) {
+    if (act === "checkout" || act === "branch-from" || act === "from-stash") act = "branch";
+    if (act === "reword" || act === "message") act = "rename";
+    if (/^(push|pop|apply|drop|branch|rename)$/.test(act) && !S.workspace.fullAccess) {
       S.gitSync = { ok: false, op: "stash:" + act, error: "FULL_ACCESS_REQUIRED", hint: "Activa Full Access para git stash " + act + ".", at: Date.now() };
       render();
       return;
     }
     S.gitSync = { ok: null, op: "stash:" + act, error: null, hint: "Ejecutando git stash " + act + "…", at: Date.now() };
     render();
-    var opts = { action: act };
+    var opts = Object.assign({ action: act }, extra || {});
     if (act === "push") {
       opts.message = String(S.workspace.stashMessage || "").trim() || "oracle-stash";
       opts.includeUntracked = true;
       opts.keepIndex = S.workspace.stashKeepIndex === true;
     }
+    if (act === "rename") {
+      opts.message = String((extra && extra.message) || S.workspace.stashMessage || "").trim();
+      if (!opts.message) {
+        S.gitSync = { ok: false, op: "stash:rename", error: "BAD_STASH_MESSAGE", hint: "Escribe un mensaje en Stash message para rename.", at: Date.now() };
+        render();
+        return;
+      }
+      opts.ref = ref != null && ref !== "" ? ref : (S.gitStashPreviewRef || 0);
+    }
+    if (act === "branch") {
+      opts.branch = String((extra && (extra.branch || extra.name)) || S.workspace.stashBranchName || "").trim();
+      if (!opts.branch) {
+        S.gitSync = { ok: false, op: "stash:branch", error: "BAD_STASH_BRANCH", hint: "Indica un nombre de rama para stash branch.", at: Date.now() };
+        render();
+        return;
+      }
+      opts.ref = ref != null && ref !== "" ? ref : (S.gitStashPreviewRef || 0);
+    }
     if (act === "show" || act === "pop" || act === "apply" || act === "drop") {
-      opts.ref = ref != null && ref !== "" ? ref : 0;
+      opts.ref = ref != null && ref !== "" ? ref : (S.gitStashPreviewRef || 0);
+    }
+    if ((act === "pop" || act === "apply") && S.workspace.stashRestoreIndex) {
+      opts.restoreIndex = true;
     }
     var r = await api.gitStash(opts).catch(function (e) {
       return { ok: false, error: String(e.message || e), hint: String(e.message || e), action: act };
     });
     S.gitSync = Object.assign({ op: "stash:" + (r.action || act), at: Date.now() }, r || {});
     if (r && (r.entries || []).length) S.gitStashes = r.entries;
-    if (act === "push" && r && r.ok) {
+    if ((act === "push" || act === "rename") && r && r.ok) {
       S.workspace.stashMessage = "";
+    }
+    if (act === "branch" && r && r.ok) {
+      S.workspace.stashBranchName = "";
     }
     if (act === "show" && r && r.ok) {
       S.gitStashPreview = String(r.diff || r.stdout || "").slice(0, 8000);
       S.gitStashPreviewRef = String(r.ref || opts.ref || "");
-    } else if (act === "list" || act === "push" || act === "pop" || act === "drop") {
+    } else if (act === "list" || act === "push" || act === "pop" || act === "drop" || act === "branch" || act === "rename") {
       if (act !== "list") {
         S.gitStashPreview = null;
         S.gitStashPreviewRef = "";
@@ -6768,17 +6801,21 @@ body{
       if (S.gitStatus && S.gitStatus.isRepo) {
         var stashN = (S.gitStashes || []).length;
         var dropTarget = S.gitStashPreviewRef || ((S.gitStashes && S.gitStashes[0] && S.gitStashes[0].ref) || "stash@{0}");
-        h += '<div class="field" style="margin-top:8px"><label>Stash message</label><input data-field="workspace.stashMessage" type="text" placeholder="oracle-stash (opcional)" value="' + esc(S.workspace.stashMessage || "") + '"/></div>';
+        h += '<div class="field" style="margin-top:8px"><label>Stash message</label><input data-field="workspace.stashMessage" type="text" placeholder="oracle-stash / rename message" value="' + esc(S.workspace.stashMessage || "") + '"/></div>';
+        h += '<div class="field" style="margin-top:6px"><label>Branch from stash</label><input data-field="workspace.stashBranchName" type="text" placeholder="feature/from-stash" value="' + esc(S.workspace.stashBranchName || "") + '"/></div>';
         h += '<div class="workspace-actions" style="margin-top:6px">';
         h += '<button class="mini-btn" data-act="git-stash-push"' + (S.workspace.fullAccess ? "" : " disabled title=\"Full Access required\"") + '>' + icon("save", 14) + ' Stash (+untracked)</button>';
         h += '<button class="mini-btn" data-act="git-stash-pop"' + (S.workspace.fullAccess && stashN ? "" : " disabled title=\"" + (S.workspace.fullAccess ? "No stash entries" : "Full Access required") + "\"") + '>' + icon("refresh", 14) + ' Pop' + (stashN ? " (" + stashN + ")" : "") + '</button>';
         h += '<button class="mini-btn" data-act="git-stash-apply"' + (S.workspace.fullAccess && stashN ? "" : " disabled title=\"" + (S.workspace.fullAccess ? "No stash entries" : "Full Access required") + "\"") + '>' + icon("filetext", 14) + ' Apply</button>';
         h += '<button class="mini-btn" data-act="git-stash-drop"' + (S.workspace.fullAccess && stashN ? "" : " disabled title=\"" + (S.workspace.fullAccess ? "No stash entries" : "Full Access required") + "\"") + '>' + icon("trash", 14) + ' Drop' + (stashN ? " (" + esc(String(dropTarget)) + ")" : "") + '</button>';
+        h += '<button class="mini-btn" data-act="git-stash-branch"' + (S.workspace.fullAccess && stashN ? "" : " disabled title=\"" + (S.workspace.fullAccess ? "No stash entries" : "Full Access required") + "\"") + '>' + icon("diff", 14) + ' Branch</button>';
+        h += '<button class="mini-btn" data-act="git-stash-rename"' + (S.workspace.fullAccess && stashN ? "" : " disabled title=\"" + (S.workspace.fullAccess ? "No stash entries" : "Full Access required") + "\"") + '>' + icon("edit", 14) + ' Rename</button>';
         h += '<button class="mini-btn" data-act="git-stash-list">' + icon("menu", 14) + ' Stash list</button>';
         h += '</div>';
         h += '<button class="mini-btn' + (S.workspace.stashKeepIndex ? ' on' : '') + '" data-act="toggle-stash-keep-index" style="margin:4px 0 2px">' + (S.workspace.stashKeepIndex ? '●' : '○') + ' Keep index (--keep-index)</button>';
+        h += '<button class="mini-btn' + (S.workspace.stashRestoreIndex ? ' on' : '') + '" data-act="toggle-stash-restore-index" style="margin:4px 0 2px">' + (S.workspace.stashRestoreIndex ? '●' : '○') + ' Apply/Pop --index</button>';
         if (stashN) {
-          h += '<div class="note" style="font-size:10.5px;margin-top:4px">Click una entrada para stash show (diff); Drop usa la seleccionada o stash@{0}:</div>';
+          h += '<div class="note" style="font-size:10.5px;margin-top:4px">Click una entrada para stash show (diff); Drop/Branch/Rename usan la seleccionada o stash@{0}:</div>';
           h += '<div class="git-stash-list">';
           (S.gitStashes || []).slice(0, 5).forEach(function (e) {
             var ref = e.ref || "?";
@@ -6792,7 +6829,7 @@ body{
           h += '<div class="cmd-output" style="max-height:160px;margin-top:4px">' + esc(S.gitStashPreview) + '</div>';
           h += '<button class="mini-btn" data-act="clear-stash-preview" style="margin-top:4px">Hide preview</button>';
         }
-        h += '<div class="note" style="font-size:10.5px;margin-top:2px">Stash → Pull ff-only → Pop/Apply: recupera dirty worktree sin push · Keep index deja staged intacto · Drop pide confirmacion (irreversible)</div>';
+        h += '<div class="note" style="font-size:10.5px;margin-top:2px">Stash → Pull ff-only → Pop/Apply: dirty worktree sin push · Keep index en push · Apply/Pop --index restaura staged · Branch = stash branch · Rename = store+drop mensaje · Drop pide confirmacion</div>';
         h += '<div class="field" style="margin-top:8px"><label>Commit message' + (gsc.staged ? ' <span style="opacity:.7">(' + gsc.staged + ' staged)</span>' : '') + '</label><input data-field="workspace.commitMessage" type="text" placeholder="' + (S.workspace.commitAmend ? 'Amend message (vacio = --no-edit)' : 'Mensaje de commit') + '" value="' + esc(S.workspace.commitMessage || "") + '"/></div>';
         h += '<button class="mini-btn' + (S.workspace.commitAmend ? ' on' : '') + '" data-act="toggle-commit-amend" style="margin:6px 0 2px">' + (S.workspace.commitAmend ? '●' : '○') + ' Amend last commit (sin push)</button>';
         if (S.workspace.commitAmend) {
@@ -6937,8 +6974,29 @@ body{
     }
     else if (act === "git-stash-list") { runWorkspaceGitStash("list"); }
     else if (act === "git-stash-show") { runWorkspaceGitStash("show", el.getAttribute("data-ref") || 0); }
+    else if (act === "git-stash-branch") {
+      var branchRef = S.gitStashPreviewRef || ((S.gitStashes && S.gitStashes[0] && S.gitStashes[0].ref) || "stash@{0}");
+      var branchName = String(S.workspace.stashBranchName || "").trim();
+      if (!branchName) {
+        branchName = String(prompt("Branch name from " + branchRef + ":", "stash/" + String(Date.now()).slice(-6)) || "").trim();
+        if (!branchName) return;
+        S.workspace.stashBranchName = branchName;
+      }
+      runWorkspaceGitStash("branch", branchRef, { branch: branchName });
+    }
+    else if (act === "git-stash-rename") {
+      var renameRef = S.gitStashPreviewRef || ((S.gitStashes && S.gitStashes[0] && S.gitStashes[0].ref) || "stash@{0}");
+      var renameMsg = String(S.workspace.stashMessage || "").trim();
+      if (!renameMsg) {
+        renameMsg = String(prompt("New stash message for " + renameRef + ":", "") || "").trim();
+        if (!renameMsg) return;
+        S.workspace.stashMessage = renameMsg;
+      }
+      runWorkspaceGitStash("rename", renameRef, { message: renameMsg });
+    }
     else if (act === "clear-stash-preview") { S.gitStashPreview = null; S.gitStashPreviewRef = ""; render(); }
     else if (act === "toggle-stash-keep-index") { S.workspace.stashKeepIndex = !S.workspace.stashKeepIndex; render(); }
+    else if (act === "toggle-stash-restore-index") { S.workspace.stashRestoreIndex = !S.workspace.stashRestoreIndex; render(); }
     else if (act === "toggle-amend-chip") {
       S.workspace.commitForceAmend = !S.workspace.commitForceAmend;
       if (S.workspace.commitForceAmend) S.workspace.commitAmend = true;

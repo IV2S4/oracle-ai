@@ -263,6 +263,18 @@ if (!/data-act=\"git-stash-drop\"/.test(html) || !/data-field=\"workspace.stashM
   console.error("MISSING workspace stash drop / stashMessage field in ORACLE.html");
   failed += 1;
 }
+if (!/data-act=\"git-stash-branch\"/.test(html) || !/data-act=\"git-stash-rename\"/.test(html) || !/data-field=\"workspace.stashBranchName\"/.test(html)) {
+  console.error("MISSING workspace stash branch/rename UI in ORACLE.html");
+  failed += 1;
+}
+if (!/toggle-stash-restore-index/.test(html) || !/stashRestoreIndex/.test(html) || !/restoreIndex/.test(html)) {
+  console.error("MISSING workspace stash apply/pop --index (restoreIndex) UI in ORACLE.html");
+  failed += 1;
+}
+if (!/buildGitStashArgs/.test(main) || !/stashRefAfterStore/.test(main) || !/stash store/.test(main) || !/stash branch/.test(gitHelpers)) {
+  console.error("MISSING stash branch/rename helpers wiring in main.js / git-helpers");
+  failed += 1;
+}
 if (!/confirm\([\s\S]{0,120}Drop[\s\S]{0,80}permanently/.test(html)) {
   console.error("MISSING stash drop confirm() in ORACLE.html");
   failed += 1;
