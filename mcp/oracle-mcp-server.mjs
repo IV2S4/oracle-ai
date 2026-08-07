@@ -38,6 +38,12 @@ const TOOLS = [
   { name: "oracle_detect_project", description: "Detecta tipo de proyecto (node/python/rust/go) y comandos build/test", inputSchema: { type: "object", properties: { cwd: { type: "string" } } } },
   { name: "oracle_build", description: "Ejecuta build/install/test en el proyecto", inputSchema: { type: "object", properties: { kind: { type: "string" }, cwd: { type: "string" }, command: { type: "string" } } } },
   { name: "oracle_git_status", description: "Estado git del workspace", inputSchema: { type: "object", properties: {} } },
+  { name: "oracle_git_log", description: "Historial git del workspace", inputSchema: { type: "object", properties: { limit: { type: "number" }, path: { type: "string" } } } },
+  { name: "oracle_git_branch", description: "Rama actual y lista de ramas", inputSchema: { type: "object", properties: {} } },
+  { name: "oracle_git_pull", description: "git pull --ff-only (Full Access; sin push; errores tipados NON_FF/CONFLICT/DIRTY…)", inputSchema: { type: "object", properties: { remote: { type: "string" }, branch: { type: "string" } } } },
+  { name: "oracle_git_fetch", description: "git fetch --prune (Full Access; sin merge ni push)", inputSchema: { type: "object", properties: { remote: { type: "string" }, branch: { type: "string" }, all: { type: "boolean" } } } },
+  { name: "oracle_git_commit", description: "Commit git (Full Access). stagedOnly=true omite add -A; paths opcional; amend=true → --amend (sin push); noEdit con amend permite message vacio.", inputSchema: { type: "object", properties: { message: { type: "string" }, stagedOnly: { type: "boolean" }, addAll: { type: "boolean" }, path: { type: "string" }, paths: { type: "array", items: { type: "string" } }, amend: { type: "boolean" }, noEdit: { type: "boolean" } }, required: ["message"] } },
+  { name: "oracle_cancel_exec", description: "Cancelar comandos locales en curso", inputSchema: { type: "object", properties: {} } },
   { name: "oracle_web_search", description: "Busqueda web via ORACLE", inputSchema: { type: "object", properties: { query: { type: "string" } }, required: ["query"] } },
   { name: "oracle_list_mcp_servers", description: "Lista servidores MCP configurados en ORACLE/Cursor", inputSchema: { type: "object", properties: {} } },
   { name: "oracle_call_mcp", description: "Llama una herramienta MCP externa via ORACLE (formato servidor/herramienta)", inputSchema: { type: "object", properties: { tool: { type: "string" }, arguments: { type: "object" } }, required: ["tool"] } }
@@ -62,6 +68,12 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
     else if (name === "oracle_detect_project") result = await bridge("/tool/detect_project", { cwd: args.cwd });
     else if (name === "oracle_build") result = await bridge("/tool/build", { kind: args.kind, cwd: args.cwd, command: args.command });
     else if (name === "oracle_git_status") result = await bridge("/tool/git_status", {});
+    else if (name === "oracle_git_log") result = await bridge("/tool/git_log", { limit: args.limit, path: args.path });
+    else if (name === "oracle_git_branch") result = await bridge("/tool/git_branch", {});
+    else if (name === "oracle_git_pull") result = await bridge("/tool/git_pull", { remote: args.remote, branch: args.branch });
+    else if (name === "oracle_git_fetch") result = await bridge("/tool/git_fetch", { remote: args.remote, branch: args.branch, all: args.all });
+    else if (name === "oracle_git_commit") result = await bridge("/tool/git_commit", { message: args.message, stagedOnly: args.stagedOnly, addAll: args.addAll, path: args.path, paths: args.paths, amend: args.amend, noEdit: args.noEdit });
+    else if (name === "oracle_cancel_exec") result = await bridge("/tool/cancel_exec", {});
     else if (name === "oracle_web_search") result = await bridge("/tool/web_search", { query: args.query });
     else if (name === "oracle_list_mcp_servers") result = await bridge("/tool/list_mcp_servers", {});
     else if (name === "oracle_call_mcp") result = await bridge("/tool/call_mcp", { tool: args.tool, arguments: args.arguments || {} });
