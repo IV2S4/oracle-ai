@@ -885,7 +885,7 @@ body{
     if (e && e.name === "AbortError") return true;
     if (e && e.code === "CANCELED") return true;
     var msg = String((e && e.message) || e || "");
-    return /^(Cancelado|CANCELED)\b/i.test(msg) || /aborted|The user aborted|provider chat aborted|web fetch aborted/i.test(msg);
+    return /^(Cancelado|CANCELED)\b/i.test(msg) || /aborted|The user aborted|provider chat aborted|web fetch aborted|mcp tool aborted/i.test(msg);
   }
   function formatRelativeAge(ts, now, labels) {
     var t = Number(ts) || 0;
@@ -1312,7 +1312,7 @@ body{
   }
   function displayAgentStatus() {
     if (S.busy && S.agentStatus) return S.agentStatus;
-    if (S.agentAbortSticky) return "Cancelado · provider/exec/web abortados";
+    if (S.agentAbortSticky) return "Cancelado · provider/exec/web/mcp abortados";
     return S.agentStatus || "";
   }
   function clearAgentAbortSticky() {
@@ -3475,7 +3475,7 @@ body{
     h += '<button data-act="toggle-terminal-expand">' + (S.terminalExpanded ? "−" : "+") + '</button>';
     h += '<button data-act="toggle-terminal">' + icon("x", 14) + '</button>';
     h += '</div></div>';
-    if (S.agentAbortSticky) h += '<div class="note" style="color:var(--amber);margin:0 0 6px;font-size:11px">Stop sticky: Cancelado · provider/exec/web abortados (se limpia en la proxima generacion exitosa)</div>';
+    if (S.agentAbortSticky) h += '<div class="note" style="color:var(--amber);margin:0 0 6px;font-size:11px">Stop sticky: Cancelado · provider/exec/web/mcp abortados (se limpia en la proxima generacion exitosa)</div>';
     h += '<pre class="term-out" id="term-out">' + esc(stripAnsi((S.terminalHistory.length ? S.terminalHistory : [S.agentTerminal]).filter(Boolean).join("\n").slice(-12000) || "(terminal vacío)")) + '</pre>';
     h += '<div class="term-in"><input data-field="terminalInput" type="text" placeholder="npm test · git status · dir · powershell ..." value="' + esc(S.terminalInput) + '" data-enter="terminal"/><button class="mini-btn" data-act="run-terminal">' + icon("play", 14) + '</button></div>';
     h += '</div>';
@@ -3556,7 +3556,7 @@ body{
     s += "\n\nAGENTE MULTI-PASO: continua actuando por tu cuenta hasta que la tarea quede terminada o hasta que falte una decision real del usuario. HERRAMIENTAS DE AGENTE (todas disponibles con cualquier modelo Claude/GPT/Gemini): puedes ACTUAR devolviendo al FINAL de tu mensaje un unico bloque ```oracle-actions con JSON valido {\"actions\":[ ... ]}. Tras ejecutarse recibiras el resultado y podras continuar en varios pasos. Acciones web SIEMPRE disponibles: {\"type\":\"webSearch\",\"query\":\"texto\"}, {\"type\":\"fetchUrl\",\"url\":\"https://...\"}, {\"type\":\"githubSearch\",\"query\":\"...\",\"kind\":\"repositories|code\"}, {\"type\":\"npmSearch\",\"query\":\"...\"}, {\"type\":\"screenshot\"} para ver el escritorio. Para datos actuales, codigo open source o del mundo real NO inventes: emite webSearch/githubSearch/npmSearch/fetchUrl/screenshot y espera el resultado.";
     if (S.google && S.google.connected) s += " CORREO Y AGENDA conectados (Gmail/Google Calendar de " + (S.google.email||"") + "): {\"type\":\"listEmails\",\"query\":\"in:inbox\",\"max\":8}, {\"type\":\"sendEmail\",\"to\":\"a@b.com\",\"subject\":\"...\",\"body\":\"...\"}, {\"type\":\"listEvents\",\"max\":10}, {\"type\":\"createEvent\",\"summary\":\"...\",\"start\":\"2026-07-03T15:00:00\",\"end\":\"2026-07-03T16:00:00\",\"location\":\"...\"} (fechas ISO 8601). Confirma con el usuario antes de enviar correos o crear eventos importantes.";
     if (S.workspace.fullAccess) s += " ARCHIVOS, COMANDOS Y ESCRITORIO (Full Access activo): {\"type\":\"readFile\",\"path\":\"C:/ruta\"}, {\"type\":\"listFiles\",\"limit\":120}, {\"type\":\"searchFiles\",\"query\":\"texto\"}, {\"type\":\"grep\",\"pattern\":\"regex\"}, {\"type\":\"patchFile\",\"path\":\"...\",\"oldText\":\"...\",\"newText\":\"...\"}, {\"type\":\"writeFile\",\"path\":\"C:/ruta/archivo\",\"text\":\"...\"}, {\"type\":\"detectProject\"}, {\"type\":\"runBuild\"}, {\"type\":\"runTest\"}, {\"type\":\"runBuild\",\"kind\":\"install\"}, {\"type\":\"runCommand\",\"command\":\"...\",\"cwd\":\"C:/ruta\"}, {\"type\":\"deletePath\",\"path\":\"C:/ruta\"}, {\"type\":\"desktopAction\",...}.";
-    s += "\n\nMCP COMPLETO (bidireccional): ORACLE es servidor MCP (oracle_*) y cliente de tus MCP externos. Builtin: web_search, web_fetch, github_search, read_file, write_file, run_command, cancel_exec, grep, detect_project, build, git_status, git_diff, git_log, git_branch, git_fetch, git_pull, git_commit, git_stash, desktop_action, open_preview, http_request, download_file, unzip, clipboard_read, clipboard_write, env_info, screenshot. write_file/run_command/build/git_fetch/git_pull/git_commit/git_stash(push|pop|apply|drop|branch|rename) requieren Full Access. En oracle-actions usa camelCase (openPreview, httpRequest, gitLog, gitFetch, gitStash…) o mcpTool con esos nombres. Externos: {\"type\":\"mcpTool\",\"tool\":\"NombreServidor/herramienta\",\"arguments\":{...}}. Lista: mcpListTools / mcpListServers.";
+    s += "\n\nMCP COMPLETO (bidireccional): ORACLE es servidor MCP (oracle_*) y cliente de tus MCP externos. Builtin: web_search, web_fetch, github_search, read_file, write_file, run_command, cancel_exec, grep, detect_project, build, git_status, git_diff, git_log, git_branch, git_fetch, git_pull, git_commit, git_stash, desktop_action, open_preview, http_request, download_file, unzip, clipboard_read, clipboard_write, env_info, screenshot. write_file/run_command/build/git_fetch/git_pull/git_commit/git_stash(push|pop|apply|drop|branch|rename) requieren Full Access. En oracle-actions usa camelCase (openPreview, httpRequest, gitLog, gitFetch, gitStash…) o mcpTool con esos nombres. Externos: {\"type\":\"mcpTool\",\"tool\":\"NombreServidor/herramienta\",\"arguments\":{...}} (timeout opcional; Stop cancela callTool externos con CANCELED|TIMEOUT). Lista: mcpListTools / mcpListServers.";
     s += "\n\nAUTO-PROVEEDOR: Groq → Pollinations → APIs con key → Puter → Cursor MCP → Ollama/local. Si falla uno, ORACLE cambia automaticamente.";
     s += "\n\nHERRAMIENTAS EXTRA: {\"type\":\"openPreview\",\"path\":\"carpeta-proyecto\"} (localhost estatico sin npm run dev), {\"type\":\"httpRequest\",\"url\":\"https://...\",\"method\":\"GET\"}, {\"type\":\"downloadFile\",\"url\":\"...\",\"path\":\"...\"}, {\"type\":\"unzip\",\"path\":\"file.zip\",\"dest\":\"out\"}, {\"type\":\"clipboardRead\"}, {\"type\":\"clipboardWrite\",\"text\":\"...\"}, {\"type\":\"envInfo\"}, {\"type\":\"runCode\",\"lang\":\"js|python\",\"code\":\"...\"}.";
     var persona = getPersona();
@@ -4277,8 +4277,15 @@ body{
         } else if (ty === "mcpTool" || ty === "mcpCall") {
           if (!api.mcpCallTool) { lines.push("MCP no disponible"); }
           else {
-            var mc = await api.mcpCallTool({ tool: a.tool || a.name, arguments: a.arguments || a.args || {} }).catch(function (e) { return { ok: false, error: String(e.message || e) }; });
-            if (!mc || mc.ok === false) lines.push("mcpTool error: " + (mc && (mc.error || mc.message) || "fallo"));
+            var mc = await api.mcpCallTool({ tool: a.tool || a.name, arguments: a.arguments || a.args || {}, timeout: a.timeout }).catch(function (e) { return { ok: false, error: String(e.message || e) }; });
+            if (mc && (mc.canceled || mc.code === "CANCELED" || isCancelError(mc.error))) {
+              lines.push("mcpTool CANCELED");
+              S.stopRequested = true;
+            } else if (mc && (mc.timedOut || mc.code === "TIMEOUT" || /^timeout$/i.test(String(mc.error || "")))) {
+              lines.push("mcpTool TIMEOUT" + (mc.error ? (": " + mc.error) : ""));
+              lastExit = 1;
+              buildFailed = true;
+            } else if (!mc || mc.ok === false) lines.push("mcpTool error: " + (mc && (mc.error || mc.message) || "fallo"));
             else lines.push("mcpTool " + (a.tool || a.name) + ":\n" + JSON.stringify(mc.result || mc, null, 2).slice(0, 8000));
           }
         } else if (ty === "mcpListTools" || ty === "mcpListServers") {
@@ -5748,8 +5755,8 @@ body{
     S.busy = false;
     S.activeProviderTrying = false;
     S.agentAbortSticky = true;
-    S.agentStatus = "Cancelado · provider/exec/web abortados";
-    var stopLine = "[stop] Provider chat + exec + web cancelados (" + new Date().toLocaleTimeString() + ")";
+    S.agentStatus = "Cancelado · provider/exec/web/mcp abortados";
+    var stopLine = "[stop] Provider chat + exec + web + mcp cancelados (" + new Date().toLocaleTimeString() + ")";
     S.agentTerminal = S.agentTerminal ? (String(S.agentTerminal).replace(/\s+$/, "") + "\n" + stopLine) : stopLine;
     if (S.terminalHistory && S.terminalHistory.length) S.terminalHistory.push(stopLine);
     if (window.speechSynthesis) window.speechSynthesis.cancel();

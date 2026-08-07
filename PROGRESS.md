@@ -20,12 +20,13 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Agent gitStash branch/rename lines | Dry-run shapes covered by `simulateAgentGitStashDryRun` + `formatGitStashResult` (lib + HTML mirror) |
 | Workspace git panel | Branch list + ahead/behind · Fetch/Pull + Stash/Pop/Apply/**Drop (confirm)**/**Branch**/**Rename**/List + **stash message + branch-from-stash fields** + clickable stash show preview + keep-index + **Apply/Pop --index** toggles + staged counts + commit/amend/force-amend + sync chips + clickable amendSafety chip |
 | Preferred Ollama/LM model | Persists across model-card presets + soft probe retention; **soft-expires after 3 consecutive missing probes** |
-| Agent cancel mid-run (`cancelExec` + Stop button) | Working (sticky abort status until next successful generation; **also aborts in-flight web + GitHub/npm + media/download + generic httpRequest fetches**) |
+| Agent cancel mid-run (`cancelExec` + Stop button) | Working (sticky abort status until next successful generation; **also aborts in-flight web + GitHub/npm + media/download + generic httpRequest + external MCP tool calls**) |
 | Provider chat/stream abort (Stop cancels in-flight LLM calls) | Working (registry + cancellable fetch in `lib/provider-helpers.js`) |
 | Web search / fetch cancel + per-engine timeout | Working (`createCancellableTimedFetchText` + `runWebSearchCascade`; Stop via `webAbortRegistry`) |
 | GitHub / npm API cancel + timeout | Working (`createCancellableTimedFetchJson` + `summarizeApiSearchFailure`; 12s default; same `webAbortRegistry`) |
 | Media / download cancel + timeout | Working (`createCancellableTimedFetchBinary` + `summarizeMediaFetchFailure`; 45s default / 120s max; same `webAbortRegistry`) |
 | Generic `httpRequest` / MCP `http_request` cancel + timeout | Working (`createCancellableTimedFetchHttp` + `summarizeHttpRequestFailure`; 30s default / 120s max; same `webAbortRegistry`) |
+| External MCP `callTool` cancel + timeout | Working (`createCancellableTimedMcpCall` + `summarizeMcpCallFailure`; 60s default / 180s max; `mcpAbortRegistry`; disconnect on cancel/timeout) |
 | Exec timeouts report `timedOut` / exit 124 (not fake success) | Working |
 | Web search / fetch / media download | Working (**pure helpers** in `lib/web-helpers.js`: stripHtml, DDG/Bing parse, media save source, GitHub/npm mappers, **timed/cancellable text + JSON + binary + generic HTTP fetch**) |
 | GitHub / npm search helpers | Working (shared mappers + timed/cancellable JSON; agent reports CANCELED\|TIMEOUT) |
@@ -33,7 +34,7 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Local models (Ollama, LM Studio, Groq, OpenRouter, Pollinations) | Working |
 | Settings Models tab: key badges + local provider readiness | Working (preferred-missing streak/expire + live relative last-check / last-error age + retry countdown + **soft health-chip refresh / 30s soft re-probe**) |
 | Settings General: screenshot permission guidance | Working (**macOS Screen Recording deep-link**; **Wayland portal/PipeWire stack chips + recheck**) |
-| MCP client manager + bridge + install configs | Working (`oracle_git_commit` + `oracle_git_stash` branch/rename/restoreIndex; status shares IPC path; web_search/web_fetch use timed cascade; download_file + **http_request** share cancellable paths) |
+| MCP client manager + bridge + install configs | Working (`oracle_git_commit` + `oracle_git_stash` branch/rename/restoreIndex; status shares IPC path; web_search/web_fetch use timed cascade; download_file + **http_request** share cancellable paths; **external callTool timed/cancellable**) |
 | Automations tick + cloud sync (Supabase) | Working |
 | Desktop openPath / openUrl / wait | Cross-platform (`openUrl` allows http(s) + macOS Screen Recording privacy URL only) |
 | Desktop openScreenshotSettings | macOS → System Settings Privacy → Screen Recording |
@@ -43,17 +44,17 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Workspace Wayland fail actions | After Wayland screenshot failure, status line offers **Recheck portal / PipeWire** + **Capture screen** retry; **cleared when unrelated workspace status overwrites** via `setWorkspaceStatus` |
 | Desktop mouse/keyboard | Windows-only (clear error elsewhere) |
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
-| Smoke tests | `npm run check` (HTML JS + preload API + git incl. **stash branch/rename agent dry-run** + desktop + local-model + provider-helpers + **web-helpers** incl. text/JSON/binary/**HTTP** cancel + timeout) |
+| Smoke tests | `npm run check` (HTML JS + preload API + git incl. **stash branch/rename agent dry-run** + desktop + local-model + provider-helpers + web-helpers + **mcp-helpers** cancel + timeout) |
 
-## Done this run (v2.9.50)
-- Extracted `emptyStashPlanErrorResult`, `describeGitStashCommandPlan`, `formatGitStashResult`, and `simulateAgentGitStashDryRun` into `lib/git-helpers.js`.
-- Wired `runGitStash` plan-error path through `emptyStashPlanErrorResult` (shared hints for BAD_STASH_BRANCH / BAD_STASH_MESSAGE / …).
-- Mirrored `formatGitStashResult` in `ORACLE.html` with an explicit lib-parity comment.
-- Added agent integration checks for stash **branch** / **rename** dry-run shapes (aliases → command args/steps → OK / BRANCH_EXISTS / NO_STASH / plan-error agent lines) in `npm run check:git`.
-- Extended preload wiring asserts; version → 2.9.50.
+## Done this run (v2.9.51)
+- Extracted `lib/mcp-helpers.js`: `createCancellableTimedMcpCall`, `summarizeMcpCallFailure`, `withMcpTimeout`, cancel/timeout classifiers (60s default / 180s max).
+- Wired `mcpAbortRegistry` in `main.js`; Stop (`cancelAllProviderChats` / `cancelAllTrackedExecs`) also aborts in-flight external MCP calls.
+- `McpClientManager.callExternal` accepts `runTimed` + timeout; disconnects the server best-effort on cancel/timeout.
+- IPC `mcp:callTool` + bridge `call_mcp` return structured `canceled` / `timedOut` / `code`; agent reports `mcpTool CANCELED|TIMEOUT`.
+- Sticky Stop copy now mentions mcp; added `npm run check:mcp` + preload wiring asserts; version → 2.9.51.
 
 ## Next priorities
 1. Optional Accessibility TCC deep-link on macOS for future UI automation (still Windows-only today).
 2. Surface `setWorkspaceStatus` for any remaining agent-driven workspace status toasts if added later.
-3. Optional cancellable wrappers for remaining long I/O (MCP external tool calls) if Stop should cover those too.
-4. Keep stash/git dry-run helpers in sync if new stash actions are added.
+3. Keep stash/git dry-run helpers in sync if new stash actions are added.
+4. Optional MCP listTools cancel (currently short connect/list timeouts only).

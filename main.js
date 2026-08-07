@@ -97,6 +97,13 @@ const {
   SEARCH_UA,
   BING_UA
 } = require("./lib/web-helpers.js");
+const {
+  MCP_TOOL_TIMEOUT_MS,
+  createCancellableTimedMcpCall,
+  summarizeMcpCallFailure,
+  isMcpCanceledError,
+  isMcpTimeoutError
+} = require("./lib/mcp-helpers.js");
 
 let workspaceRoot = "";
 let fullAccess = false;
@@ -117,6 +124,7 @@ const MCP_BRIDGE_PORT = 17831;
 const activeChildProcs = new Set();
 const chatAbortRegistry = createChatAbortRegistry();
 const webAbortRegistry = createChatAbortRegistry();
+const mcpAbortRegistry = createChatAbortRegistry();
 
 function trackChatAbort() {
   return chatAbortRegistry.track();
@@ -130,11 +138,27 @@ function cancelAllWebFetches() {
   return webAbortRegistry.cancelAll();
 }
 
+function cancelAllMcpCalls() {
+  return mcpAbortRegistry.cancelAll();
+}
+
 function cancelAllProviderChats() {
   const chats = chatAbortRegistry.cancelAll();
   const web = cancelAllWebFetches();
-  return { ok: true, aborted: chats.aborted || 0, abortedWeb: web.aborted || 0 };
+  const mcp = cancelAllMcpCalls();
+  return {
+    ok: true,
+    aborted: chats.aborted || 0,
+    abortedWeb: web.aborted || 0,
+    abortedMcp: mcp.aborted || 0
+  };
 }
+
+const runMcpCallCancellableTimed = createCancellableTimedMcpCall({
+  registry: mcpAbortRegistry,
+  isAbortError,
+  defaultTimeoutMs: MCP_TOOL_TIMEOUT_MS
+});
 
 let fetchJsonCancellable = async function fetchJsonCancellableUnavailable() {
   throw new Error("fetchJsonCancellable not initialized");
@@ -223,7 +247,8 @@ function cancelAllTrackedExecs() {
     ok: true,
     killed,
     abortedChats: chats.aborted || 0,
-    abortedWeb: chats.abortedWeb || 0
+    abortedWeb: chats.abortedWeb || 0,
+    abortedMcp: chats.abortedMcp || 0
   };
 }
 
@@ -2369,7 +2394,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.50",
+          version: "2.9.51",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -2697,7 +2722,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.50",
+      version: "2.9.51",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,
@@ -2710,7 +2735,9 @@ async function executeBuiltinMcpTool(tool, args) {
     return { servers: Object.values(servers).map((s) => ({ name: s.name, command: s.command || "", url: s.url || "", source: s.source || "" })) };
   }
   if (tool === "call_mcp") {
-    return await invokeMcpTool(String(args.tool || ""), args.arguments || args.args || {});
+    return await invokeMcpTool(String(args.tool || ""), args.arguments || args.args || {}, {
+      timeout: args.timeout
+    });
   }
   if (tool === "screenshot") {
     if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
@@ -2733,15 +2760,29 @@ async function executeBuiltinMcpTool(tool, args) {
   throw new Error("UNKNOWN_MCP_TOOL " + tool);
 }
 
-async function invokeMcpTool(tool, args) {
+async function invokeMcpTool(tool, args, opts) {
+  opts = opts || {};
   await ensureMcpBridge();
   const servers = await loadMcpServers();
   let parsed = { kind: "builtin", name: String(tool || "").replace(/^server:/, "") };
   if (mcpClientManager) {
     parsed = mcpClientManager.parseToolName(tool, servers);
     if (parsed.kind === "external") {
-      const out = await mcpClientManager.callExternal(servers, tool, args);
-      return out.result || out;
+      try {
+        const out = await mcpClientManager.callExternal(servers, tool, args, {
+          runTimed: runMcpCallCancellableTimed,
+          timeoutMs: opts.timeout
+        });
+        return out.result || out;
+      } catch (e) {
+        const shaped = summarizeMcpCallFailure(e, { tool: tool, server: parsed.server });
+        const err = new Error(shaped.error);
+        err.code = shaped.code;
+        err.canceled = shaped.canceled;
+        err.timedOut = shaped.timedOut;
+        err.mcpFailure = shaped;
+        throw err;
+      }
     }
   }
   const builtin = parsed.name || tool;
@@ -2827,10 +2868,14 @@ ipcMain.handle("mcp:callTool", async (_evt, opts = {}) => {
   const tool = String(opts.tool || opts.name || "").trim();
   const args = opts.arguments || opts.args || {};
   try {
-    const result = await invokeMcpTool(tool, args);
+    const result = await invokeMcpTool(tool, args, { timeout: opts.timeout });
     return { ok: true, result };
   } catch (e) {
-    return { ok: false, error: String(e.message || e) };
+    if (e && e.mcpFailure) return e.mcpFailure;
+    if (isMcpCanceledError(e) || isMcpTimeoutError(e)) {
+      return summarizeMcpCallFailure(e, { tool: tool });
+    }
+    return { ok: false, error: String(e.message || e), code: (e && e.code) ? String(e.code) : "MCP_CALL_FAILED" };
   }
 });
 

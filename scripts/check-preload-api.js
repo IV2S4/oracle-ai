@@ -232,7 +232,7 @@ if (!/data-act=\"toggle-commit-amend\"/.test(html) || !/commitAmend/.test(html) 
   console.error("MISSING workspace amend / staged-count UI in ORACLE.html");
   failed += 1;
 }
-if (!/Cancelado · provider\/exec\/web abortados/.test(html)) {
+if (!/Cancelado · provider\/exec\/web\/mcp abortados/.test(html)) {
   console.error("MISSING Stop abort status messaging in ORACLE.html");
   failed += 1;
 }
@@ -379,8 +379,37 @@ if (!/requireHttpUrl/.test(main) || !/summarizeWebFetchSuccess/.test(main) || !/
   console.error("MISSING web fetch / media helper usage in main.js");
   failed += 1;
 }
-if (!/provider\/exec\/web abortados/.test(html) || !/webSearch CANCELED/.test(html) || !/fetchUrl CANCELED/.test(html) || !/downloadFile CANCELED/.test(html) || !/httpRequest CANCELED/.test(html) || !/web fetch aborted/.test(html)) {
+if (!/provider\/exec\/web(?:\/mcp)? abortados/.test(html) || !/webSearch CANCELED/.test(html) || !/fetchUrl CANCELED/.test(html) || !/downloadFile CANCELED/.test(html) || !/httpRequest CANCELED/.test(html) || !/web fetch aborted/.test(html)) {
   console.error("MISSING web cancel/timeout UX in ORACLE.html");
+  failed += 1;
+}
+if (!/provider\/exec\/web\/mcp abortados/.test(html) || !/mcpTool CANCELED/.test(html) || !/mcp tool aborted/.test(html)) {
+  console.error("MISSING MCP cancel/timeout UX in ORACLE.html");
+  failed += 1;
+}
+
+const mcpHelpersPath = path.join(root, "lib", "mcp-helpers.js");
+if (!fs.existsSync(mcpHelpersPath)) {
+  console.error("MISSING lib/mcp-helpers.js");
+  failed += 1;
+} else {
+  const mcpHelpers = fs.readFileSync(mcpHelpersPath, "utf8");
+  if (!/function\s+createCancellableTimedMcpCall\s*\(/.test(mcpHelpers) || !/function\s+summarizeMcpCallFailure\s*\(/.test(mcpHelpers) || !/function\s+withMcpTimeout\s*\(/.test(mcpHelpers) || !/MCP_TOOL_TIMEOUT_MS/.test(mcpHelpers)) {
+    console.error("MISSING core helpers in lib/mcp-helpers.js");
+    failed += 1;
+  }
+}
+if (!/lib\/mcp-helpers\.js/.test(main) || !/mcpAbortRegistry/.test(main) || !/cancelAllMcpCalls/.test(main) || !/runMcpCallCancellableTimed/.test(main) || !/createCancellableTimedMcpCall/.test(main) || !/summarizeMcpCallFailure/.test(main) || !/MCP_TOOL_TIMEOUT_MS/.test(main)) {
+  console.error("MISSING lib/mcp-helpers.js wiring in main.js");
+  failed += 1;
+}
+if (!/runTimed:\s*runMcpCallCancellableTimed/.test(main)) {
+  console.error("MISSING runTimed MCP cancel wiring in main.js invokeMcpTool");
+  failed += 1;
+}
+const mcpClient = fs.readFileSync(path.join(root, "mcp", "client-manager.js"), "utf8");
+if (!/withMcpTimeout/.test(mcpClient) || !/disconnect\s*\(/.test(mcpClient) || !/opts\.runTimed/.test(mcpClient)) {
+  console.error("MISSING cancellable/timeout support in mcp/client-manager.js");
   failed += 1;
 }
 
