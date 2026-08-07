@@ -18,6 +18,10 @@ const {
 const {
   summarizeExecError,
   detectDisplayServer,
+  waylandScreenshotHint,
+  pickLinuxScreenshotCli,
+  buildLinuxScreenshotArgs,
+  pngFileLooksCaptureWorthy,
   enrichScreenshotError,
   thumbnailLooksBlank
 } = require("./lib/desktop-helpers.js");
@@ -1076,6 +1080,96 @@ async function captureScreenshotWindows() {
   return { ok: true, base64: b64, mime: "image/png", via: "powershell", displayServer: "windows", wayland: false };
 }
 
+function whichBinary(bin) {
+  return new Promise((resolve) => {
+    execFile("which", [String(bin)], { timeout: 4000, windowsHide: true }, (err, stdout) => {
+      resolve(!err && String(stdout || "").trim() ? String(stdout).trim() : "");
+    });
+  });
+}
+
+async function resolveLinuxScreenshotTool() {
+  const display = detectDisplayServer();
+  const [grim, gnome, magickImport] = await Promise.all([
+    whichBinary("grim"),
+    whichBinary("gnome-screenshot"),
+    whichBinary("import")
+  ]);
+  return pickLinuxScreenshotCli({
+    grim: !!grim,
+    "gnome-screenshot": !!gnome,
+    import: !!magickImport
+  }, display);
+}
+
+async function captureScreenshotLinuxCli() {
+  if (process.platform === "win32" || process.platform === "darwin") {
+    throw enrichScreenshotError("LINUX_CLI_SCREENSHOT_UNSUPPORTED", "CLI screenshot fallback is Linux-only");
+  }
+  const display = detectDisplayServer();
+  const tool = await resolveLinuxScreenshotTool();
+  if (!tool) {
+    throw enrichScreenshotError(
+      "LINUX_CLI_SCREENSHOT_UNAVAILABLE",
+      "install grim (Wayland), gnome-screenshot, or ImageMagick import for CLI capture fallback"
+    );
+  }
+  const tmp = path.join(os.tmpdir(), "oracle-shot-" + Date.now() + ".png");
+  const built = buildLinuxScreenshotArgs(tool, tmp);
+  if (!built) {
+    throw enrichScreenshotError("LINUX_CLI_SCREENSHOT_UNSUPPORTED", "unknown tool " + tool);
+  }
+  await new Promise((resolve, reject) => {
+    execFile(built.bin, built.args, {
+      timeout: 25000,
+      windowsHide: true,
+      env: process.env,
+      maxBuffer: 1024 * 1024
+    }, (error, _stdout, stderr) => {
+      if (error) {
+        reject(enrichScreenshotError(
+          "LINUX_CLI_SCREENSHOT_FAILED",
+          built.tool + ": " + String(stderr || error.message || error)
+        ));
+        return;
+      }
+      resolve();
+    });
+  });
+  let st = null;
+  try {
+    st = await fsp.stat(tmp);
+  } catch (e) {
+    throw enrichScreenshotError(
+      "LINUX_CLI_SCREENSHOT_FAILED",
+      built.tool + " produced no output file: " + String(e && e.message ? e.message : e)
+    );
+  }
+  if (!pngFileLooksCaptureWorthy(st.size)) {
+    await fsp.unlink(tmp).catch(() => {});
+    throw enrichScreenshotError(
+      "BLANK_SCREEN_THUMBNAIL",
+      built.tool + " wrote tiny/empty PNG (" + st.size + " bytes)"
+    );
+  }
+  const data = await fsp.readFile(tmp);
+  await fsp.unlink(tmp).catch(() => {});
+  return {
+    ok: true,
+    base64: data.toString("base64"),
+    mime: "image/png",
+    via: built.tool,
+    displayServer: display.sessionType,
+    wayland: !!display.wayland
+  };
+}
+
+function shouldTryLinuxScreenshotFallback(err) {
+  const code = String((err && err.code) || "");
+  const msg = String((err && err.message) || err || "");
+  return /WAYLAND_SCREEN_CAPTURE|BLANK_|NO_SCREEN_|DESKTOP_CAPTURER_|EMPTY_SCREEN_|SCREENSHOT_FAILED|LINUX_CLI_/i.test(code + " " + msg);
+}
+
 async function captureScreenshotWithFallback() {
   try {
     return await captureScreenshotElectron();
@@ -1088,6 +1182,15 @@ async function captureScreenshotWithFallback() {
           "SCREENSHOT_FAILED",
           String(winErr.message || winErr) + " | electron: " + String(electronErr.message || electronErr)
         );
+      }
+    }
+    if (process.platform === "linux" && shouldTryLinuxScreenshotFallback(electronErr)) {
+      try {
+        return await captureScreenshotLinuxCli();
+      } catch (cliErr) {
+        const cliMsg = String(cliErr && cliErr.message ? cliErr.message : cliErr);
+        const electronMsg = String(electronErr && electronErr.message ? electronErr.message : electronErr);
+        throw enrichScreenshotError("SCREENSHOT_FAILED", cliMsg + " | electron: " + electronMsg);
       }
     }
     if (electronErr && electronErr.code && /WAYLAND_SCREEN_CAPTURE|BLANK_|NO_SCREEN_|DESKTOP_CAPTURER_|EMPTY_SCREEN_/i.test(String(electronErr.message || ""))) {
@@ -1961,7 +2064,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.22",
+          version: "2.9.23",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -2296,7 +2399,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.22",
+      version: "2.9.23",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,

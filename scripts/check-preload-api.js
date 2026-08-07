@@ -68,8 +68,16 @@ if (!/function\s+waylandScreenshotHint\s*\(/.test(desktopHelpers) || !/function\
   console.error("MISSING screenshot blank/Wayland hint helpers in lib/desktop-helpers.js");
   failed += 1;
 }
+if (!/function\s+pickLinuxScreenshotCli\s*\(/.test(desktopHelpers) || !/function\s+buildLinuxScreenshotArgs\s*\(/.test(desktopHelpers)) {
+  console.error("MISSING Linux CLI screenshot helpers in lib/desktop-helpers.js");
+  failed += 1;
+}
 if (!/thumbnailLooksBlank\s*\(/.test(main) || !/enrichScreenshotError\s*\(/.test(main)) {
   console.error("MISSING thumbnailLooksBlank / enrichScreenshotError usage in main.js");
+  failed += 1;
+}
+if (!/function\s+captureScreenshotLinuxCli\s*\(/.test(main) || !/pickLinuxScreenshotCli/.test(main) || !/waylandScreenshotHint/.test(main)) {
+  console.error("MISSING captureScreenshotLinuxCli / grim fallback wiring in main.js");
   failed += 1;
 }
 if (!/tool === "screenshot"[\s\S]*captureScreenshotWithFallback/.test(main)) {

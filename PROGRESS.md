@@ -29,21 +29,21 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | MCP client manager + bridge + install configs | Working (`oracle_git_commit` exposed) |
 | Automations tick + cloud sync (Supabase) | Working |
 | Desktop openPath / openUrl / wait | Cross-platform |
-| Desktop screenshot | Electron `desktopCapturer` (+ Windows PowerShell fallback); Wayland permission guidance |
+| Desktop screenshot | Electron `desktopCapturer` (+ Windows PowerShell; Linux `grim` / `gnome-screenshot` / ImageMagick `import` fallback) |
 | Desktop mouse/keyboard | Windows-only (clear error elsewhere) |
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
 | Smoke tests | `npm run check` (HTML JS + preload API + git + desktop + local-model helpers) |
 
-## Done this run (v2.9.22)
-- Preferred Ollama/LM model persists across model-card presets (`lib/local-model.js`: `resolvePreferredModel`, `nextPreferredAfterCardSelect`, `describeLocalModelSelection`).
-- Model picker / cards / settings show the active preferred local model; agent system prompt includes `MODELO LOCAL PREFERIDO`.
-- Workspace panel: commit message field + Commit all / Commit staged (Full Access; uses existing staged-only git helpers).
-- Stop button surfaces `Cancelado · provider/exec abortados` in agent banner + terminal history.
-- Unit tests: `npm run check:local`; version → 2.9.22.
+## Done this run (v2.9.23)
+- Linux screenshot fallback when Electron capture is blank/denied: try `grim` (Wayland), then `gnome-screenshot`, then ImageMagick `import`.
+- Pure helpers in `lib/desktop-helpers.js`: `pickLinuxScreenshotCli`, `buildLinuxScreenshotArgs`, `pngFileLooksCaptureWorthy`; unit tests in `check:desktop`.
+- Shared path still `captureScreenshotWithFallback` (IPC + MCP); UI/agent hints mention installing `grim`.
+- Fixed missing `waylandScreenshotHint` import used by `system:envInfo`.
+- Version → 2.9.23.
 
 ## Next priorities
-1. Optional PipeWire/`grim` Linux screenshot fallback when Electron capture stays blank on Wayland.
-2. Extract more pure helpers from `main.js` (e.g. provider cancel/fetch) as unit-tested libs when touching those paths.
-3. Soften probe reset when a preferred local model is temporarily missing from the installed list.
-4. Optional commit amend / show staged file count in workspace panel.
-5. Keep abort status sticky in the terminal dock until the next successful generation.
+1. Soften probe reset when a preferred local model is temporarily missing from the installed list.
+2. Optional commit amend / show staged file count in workspace panel.
+3. Keep abort status sticky in the terminal dock until the next successful generation.
+4. Extract more pure helpers from `main.js` (e.g. provider cancel/fetch) as unit-tested libs when touching those paths.
+5. Optional `spectacle` / `scrot` CLI candidates if present on more distros.
