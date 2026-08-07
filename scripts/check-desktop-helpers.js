@@ -1,0 +1,397 @@
+#!/usr/bin/env node
+/**
+ * Unit smoke tests for lib/desktop-helpers.js (no Electron).
+ */
+const assert = require("assert");
+const {
+  summarizeExecError,
+  detectDisplayServer,
+  waylandScreenshotHint,
+  macosScreenshotHint,
+  MACOS_SCREEN_RECORDING_SETTINGS_URL,
+  macosScreenRecordingSettingsUrl,
+  isSafeDesktopExternalUrl,
+  describeScreenshotPermissionGuidance,
+  pickLinuxScreenshotCli,
+  buildLinuxScreenshotArgs,
+  buildMacosScreenshotArgs,
+  pngFileLooksCaptureWorthy,
+  enrichScreenshotError,
+  bitmapBufferLooksBlank,
+  thumbnailLooksBlank
+} = require("../lib/desktop-helpers.js");
+
+let failed = 0;
+function check(name, fn) {
+  try {
+    fn();
+    console.log("ok -", name);
+  } catch (e) {
+    failed += 1;
+    console.error("FAIL -", name + ":", e && e.message ? e.message : e);
+  }
+}
+
+check("summarizeExecError success has code 0", () => {
+  const r = summarizeExecError(null, "hello", "");
+  assert.strictEqual(r.code, 0);
+  assert.strictEqual(r.stdout, "hello");
+  assert.strictEqual(r.timedOut, false);
+  assert.strictEqual(r.canceled, false);
+});
+
+check("summarizeExecError numeric exit code", () => {
+  const err = new Error("Command failed");
+  err.code = 7;
+  const r = summarizeExecError(err, "", "boom");
+  assert.strictEqual(r.code, 7);
+  assert.strictEqual(r.stderr, "boom");
+  assert.strictEqual(r.timedOut, false);
+});
+
+check("summarizeExecError timeout with null code becomes 124", () => {
+  const err = new Error("Command failed: timed out");
+  err.code = null;
+  err.killed = true;
+  const r = summarizeExecError(err, "partial", "");
+  assert.strictEqual(r.code, 124);
+  assert.strictEqual(r.timedOut, true);
+  assert.match(r.stderr, /TIMEOUT:/);
+  assert.match(r.stderr, /tiempo limite/i);
+});
+
+check("summarizeExecError ETIMEDOUT message", () => {
+  const err = new Error("ETIMEDOUT");
+  err.code = "ETIMEDOUT";
+  const r = summarizeExecError(err, "", "still running");
+  assert.strictEqual(r.code, 124);
+  assert.strictEqual(r.timedOut, true);
+  assert.match(r.stderr, /TIMEOUT:/);
+  assert.match(r.stderr, /still running/);
+});
+
+check("summarizeExecError non-timeout string code becomes 1", () => {
+  const err = new Error("spawn foo ENOENT");
+  err.code = "ENOENT";
+  const r = summarizeExecError(err, "", "");
+  assert.strictEqual(r.code, 1);
+  assert.strictEqual(r.timedOut, false);
+  assert.match(r.stderr, /ENOENT/);
+});
+
+check("summarizeExecError truncates stdout/stderr", () => {
+  const r = summarizeExecError(null, "x".repeat(50), "y".repeat(50), { stdout: 10, stderr: 8 });
+  assert.strictEqual(r.stdout.length, 10);
+  assert.strictEqual(r.stderr.length, 8);
+});
+
+check("detectDisplayServer win32 / darwin", () => {
+  const win = detectDisplayServer({}, "win32");
+  assert.strictEqual(win.sessionType, "windows");
+  assert.strictEqual(win.wayland, false);
+  const mac = detectDisplayServer({}, "darwin");
+  assert.strictEqual(mac.sessionType, "aqua");
+  assert.strictEqual(mac.x11, false);
+});
+
+check("detectDisplayServer wayland via session", () => {
+  const d = detectDisplayServer({
+    XDG_SESSION_TYPE: "wayland",
+    WAYLAND_DISPLAY: "wayland-0",
+    DISPLAY: ":0"
+  }, "linux");
+  assert.strictEqual(d.wayland, true);
+  assert.strictEqual(d.sessionType, "wayland");
+  assert.strictEqual(d.x11, false);
+});
+
+check("detectDisplayServer x11 session", () => {
+  const d = detectDisplayServer({
+    XDG_SESSION_TYPE: "x11",
+    DISPLAY: ":1",
+    WAYLAND_DISPLAY: ""
+  }, "linux");
+  assert.strictEqual(d.x11, true);
+  assert.strictEqual(d.wayland, false);
+  assert.strictEqual(d.sessionType, "x11");
+});
+
+check("detectDisplayServer wayland via WAYLAND_DISPLAY when session empty", () => {
+  const d = detectDisplayServer({
+    WAYLAND_DISPLAY: "wayland-1",
+    DISPLAY: ""
+  }, "linux");
+  assert.strictEqual(d.wayland, true);
+  assert.strictEqual(d.sessionType, "wayland");
+});
+
+check("enrichScreenshotError adds WAYLAND_SCREEN_CAPTURE on wayland", () => {
+  const err = enrichScreenshotError(
+    "BLANK_SCREEN_THUMBNAIL",
+    "empty",
+    { XDG_SESSION_TYPE: "wayland", WAYLAND_DISPLAY: "wayland-0" },
+    "linux"
+  );
+  assert.strictEqual(err.code, "BLANK_SCREEN_THUMBNAIL");
+  assert.match(err.message, /WAYLAND_SCREEN_CAPTURE/);
+  assert.match(err.message, /xdg-desktop-portal/i);
+  assert.strictEqual(err.displayServer.wayland, true);
+  assert.match(waylandScreenshotHint(), /PipeWire/);
+});
+
+check("enrichScreenshotError unknown linux session hint", () => {
+  const err = enrichScreenshotError("NO_SCREEN_SOURCE", "none", {}, "linux");
+  assert.match(err.message, /could not detect X11\/Wayland/i);
+  assert.strictEqual(err.displayServer.sessionType, "unknown");
+});
+
+check("enrichScreenshotError adds MACOS_SCREEN_CAPTURE on darwin", () => {
+  const err = enrichScreenshotError(
+    "BLANK_SCREEN_THUMBNAIL",
+    "empty",
+    {},
+    "darwin"
+  );
+  assert.strictEqual(err.code, "BLANK_SCREEN_THUMBNAIL");
+  assert.match(err.message, /MACOS_SCREEN_CAPTURE/);
+  assert.match(err.message, /Screen Recording/i);
+  assert.strictEqual(err.displayServer.sessionType, "aqua");
+  assert.match(macosScreenshotHint(), /screencapture/i);
+});
+
+check("buildMacosScreenshotArgs uses silent PNG dump", () => {
+  assert.deepStrictEqual(buildMacosScreenshotArgs("/tmp/mac.png"), {
+    tool: "screencapture",
+    bin: "screencapture",
+    args: ["-x", "-t", "png", "/tmp/mac.png"]
+  });
+  assert.deepStrictEqual(buildMacosScreenshotArgs("/tmp/mac2.png", "/usr/sbin/screencapture"), {
+    tool: "screencapture",
+    bin: "/usr/sbin/screencapture",
+    args: ["-x", "-t", "png", "/tmp/mac2.png"]
+  });
+  assert.strictEqual(buildMacosScreenshotArgs(""), null);
+});
+
+check("bitmapBufferLooksBlank detects black vs lit pixels", () => {
+  const black = Buffer.alloc(64, 0);
+  assert.strictEqual(bitmapBufferLooksBlank(black), true);
+  assert.strictEqual(bitmapBufferLooksBlank(null), true);
+
+  const lit = Buffer.alloc(256, 0);
+  for (let i = 0; i < 8; i++) {
+    const o = i * 16;
+    lit[o] = 40;
+    lit[o + 1] = 40;
+    lit[o + 2] = 40;
+    lit[o + 3] = 255;
+  }
+  assert.strictEqual(bitmapBufferLooksBlank(lit), false);
+});
+
+check("thumbnailLooksBlank duck-typed nativeImage", () => {
+  assert.strictEqual(thumbnailLooksBlank(null), true);
+  assert.strictEqual(thumbnailLooksBlank({
+    isEmpty: () => true,
+    getSize: () => ({ width: 100, height: 100 }),
+    toBitmap: () => Buffer.alloc(0)
+  }), true);
+  assert.strictEqual(thumbnailLooksBlank({
+    isEmpty: () => false,
+    getSize: () => ({ width: 1, height: 1 }),
+    toBitmap: () => Buffer.alloc(16, 255)
+  }), true);
+
+  const lit = Buffer.alloc(256, 0);
+  for (let i = 0; i < 8; i++) {
+    const o = i * 16;
+    lit[o] = 50;
+    lit[o + 1] = 50;
+    lit[o + 2] = 50;
+    lit[o + 3] = 255;
+  }
+  assert.strictEqual(thumbnailLooksBlank({
+    isEmpty: () => false,
+    getSize: () => ({ width: 8, height: 8 }),
+    toBitmap: () => lit
+  }), false);
+});
+
+check("pickLinuxScreenshotCli prefers grim on Wayland", () => {
+  assert.strictEqual(pickLinuxScreenshotCli({
+    grim: true,
+    "gnome-screenshot": true,
+    spectacle: true,
+    flameshot: true,
+    import: true,
+    scrot: true,
+    maim: true
+  }, { wayland: true }), "grim");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    "gnome-screenshot": true,
+    spectacle: true,
+    flameshot: true,
+    import: true
+  }, { wayland: true }), "gnome-screenshot");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    spectacle: true,
+    flameshot: true,
+    import: true,
+    scrot: true
+  }, { wayland: true }), "spectacle");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    flameshot: true,
+    import: true,
+    scrot: true,
+    maim: true
+  }, { wayland: true }), "flameshot");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    import: true,
+    scrot: true,
+    maim: true
+  }, { wayland: true }), "import");
+  assert.strictEqual(pickLinuxScreenshotCli({ scrot: true, maim: true }, { wayland: true }), "scrot");
+  assert.strictEqual(pickLinuxScreenshotCli({ maim: true }, { wayland: true }), "maim");
+  assert.strictEqual(pickLinuxScreenshotCli({}, { wayland: true }), null);
+});
+
+check("pickLinuxScreenshotCli prefers gnome-screenshot on X11", () => {
+  assert.strictEqual(pickLinuxScreenshotCli({
+    grim: true,
+    "gnome-screenshot": true,
+    spectacle: true,
+    flameshot: true,
+    import: true,
+    scrot: true,
+    maim: true
+  }, { wayland: false, x11: true }), "gnome-screenshot");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    grim: true,
+    import: true,
+    maim: true,
+    spectacle: true,
+    flameshot: true,
+    scrot: true
+  }, { wayland: false, x11: true }), "import");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    grim: true,
+    maim: true,
+    spectacle: true,
+    flameshot: true,
+    scrot: true
+  }, { wayland: false, x11: true }), "maim");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    grim: true,
+    spectacle: true,
+    flameshot: true,
+    scrot: true
+  }, { wayland: false, x11: true }), "spectacle");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    grim: true,
+    flameshot: true,
+    scrot: true
+  }, { wayland: false, x11: true }), "flameshot");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    grim: true,
+    scrot: true
+  }, { wayland: false, x11: true }), "scrot");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    grim: true
+  }, { wayland: false, x11: true }), "grim");
+});
+
+check("buildLinuxScreenshotArgs for grim/gnome/spectacle/flameshot/import/scrot/maim", () => {
+  assert.deepStrictEqual(buildLinuxScreenshotArgs("grim", "/tmp/a.png"), {
+    tool: "grim", bin: "grim", args: ["/tmp/a.png"]
+  });
+  assert.deepStrictEqual(buildLinuxScreenshotArgs("gnome-screenshot", "/tmp/b.png"), {
+    tool: "gnome-screenshot", bin: "gnome-screenshot", args: ["-f", "/tmp/b.png"]
+  });
+  assert.deepStrictEqual(buildLinuxScreenshotArgs("spectacle", "/tmp/s.png"), {
+    tool: "spectacle", bin: "spectacle", args: ["-b", "-n", "-o", "/tmp/s.png"]
+  });
+  assert.deepStrictEqual(buildLinuxScreenshotArgs("flameshot", "/tmp/f.png"), {
+    tool: "flameshot", bin: "flameshot", args: ["full", "-p", "/tmp/f.png"]
+  });
+  assert.deepStrictEqual(buildLinuxScreenshotArgs("import", "/tmp/c.png"), {
+    tool: "import", bin: "import", args: ["-window", "root", "/tmp/c.png"]
+  });
+  assert.deepStrictEqual(buildLinuxScreenshotArgs("scrot", "/tmp/d.png"), {
+    tool: "scrot", bin: "scrot", args: ["/tmp/d.png"]
+  });
+  assert.deepStrictEqual(buildLinuxScreenshotArgs("maim", "/tmp/m.png"), {
+    tool: "maim", bin: "maim", args: ["/tmp/m.png"]
+  });
+  assert.strictEqual(buildLinuxScreenshotArgs("grim", ""), null);
+  assert.strictEqual(buildLinuxScreenshotArgs("nope", "/tmp/x.png"), null);
+});
+
+check("pngFileLooksCaptureWorthy size heuristic", () => {
+  assert.strictEqual(pngFileLooksCaptureWorthy(0), false);
+  assert.strictEqual(pngFileLooksCaptureWorthy(120), false);
+  assert.strictEqual(pngFileLooksCaptureWorthy(800), true);
+  assert.strictEqual(pngFileLooksCaptureWorthy(2048, 1000), true);
+  assert.strictEqual(pngFileLooksCaptureWorthy(null), false);
+});
+
+check("waylandScreenshotHint mentions grim/flameshot/maim CLI fallback", () => {
+  assert.match(waylandScreenshotHint(), /grim/i);
+  assert.match(waylandScreenshotHint(), /spectacle/i);
+  assert.match(waylandScreenshotHint(), /scrot/i);
+  assert.match(waylandScreenshotHint(), /flameshot/i);
+  assert.match(waylandScreenshotHint(), /maim/i);
+});
+
+check("macosScreenshotHint mentions Screen Recording + screencapture", () => {
+  assert.match(macosScreenshotHint(), /Screen Recording/i);
+  assert.match(macosScreenshotHint(), /screencapture/i);
+  assert.match(macosScreenshotHint(), /Privacy & Security/i);
+  assert.match(macosScreenshotHint(), /Privacy_ScreenCapture/);
+});
+
+check("macosScreenRecordingSettingsUrl is x-apple privacy deep-link", () => {
+  assert.strictEqual(
+    macosScreenRecordingSettingsUrl(),
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+  );
+  assert.strictEqual(MACOS_SCREEN_RECORDING_SETTINGS_URL, macosScreenRecordingSettingsUrl());
+});
+
+check("isSafeDesktopExternalUrl allows http(s) and Screen Recording deep-link only", () => {
+  assert.strictEqual(isSafeDesktopExternalUrl("https://example.com/a"), true);
+  assert.strictEqual(isSafeDesktopExternalUrl("http://127.0.0.1:3000"), true);
+  assert.strictEqual(isSafeDesktopExternalUrl(MACOS_SCREEN_RECORDING_SETTINGS_URL), true);
+  assert.strictEqual(
+    isSafeDesktopExternalUrl("x-apple.systempreferences:com.apple.Settings.extension?Privacy_ScreenCapture"),
+    true
+  );
+  assert.strictEqual(isSafeDesktopExternalUrl("file:///etc/passwd"), false);
+  assert.strictEqual(isSafeDesktopExternalUrl("javascript:alert(1)"), false);
+  assert.strictEqual(isSafeDesktopExternalUrl("x-apple.systempreferences:com.apple.preference.security"), false);
+  assert.strictEqual(isSafeDesktopExternalUrl(""), false);
+});
+
+check("describeScreenshotPermissionGuidance darwin opens Screen Recording", () => {
+  const g = describeScreenshotPermissionGuidance({}, "darwin");
+  assert.strictEqual(g.kind, "macos-screen-recording");
+  assert.strictEqual(g.canOpenSettings, true);
+  assert.strictEqual(g.settingsUrl, MACOS_SCREEN_RECORDING_SETTINGS_URL);
+  assert.match(g.hint, /Screen Recording/i);
+});
+
+check("describeScreenshotPermissionGuidance wayland portal guidance", () => {
+  const g = describeScreenshotPermissionGuidance(
+    { XDG_SESSION_TYPE: "wayland", WAYLAND_DISPLAY: "wayland-0" },
+    "linux"
+  );
+  assert.strictEqual(g.kind, "wayland-portal");
+  assert.strictEqual(g.canOpenSettings, false);
+  assert.strictEqual(g.settingsUrl, "");
+  assert.match(g.hint, /xdg-desktop-portal/i);
+});
+
+if (failed) {
+  console.error("desktop helpers check FAILED (" + failed + ")");
+  process.exit(1);
+}
+console.log("desktop helpers OK");
