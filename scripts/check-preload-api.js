@@ -187,6 +187,19 @@ if (!/function\s+refreshShotFailOfferFromEnv\s*\(/.test(html) || !/function\s+de
   console.error("MISSING shot-fail offer refresh helpers in ORACLE.html");
   failed += 1;
 }
+if (!/function\s+resolveWorkspaceStatusUpdate\s*\(/.test(html) || !/function\s+nextWorkspaceShotFailOffer\s*\(/.test(html) || !/function\s+setWorkspaceStatus\s*\(/.test(html)) {
+  console.error("MISSING setWorkspaceStatus / resolveWorkspaceStatusUpdate helpers in ORACLE.html");
+  failed += 1;
+}
+if (!/function\s+resolveWorkspaceStatusUpdate\s*\(/.test(desktopHelpers) || !/function\s+nextWorkspaceShotFailOffer\s*\(/.test(desktopHelpers)) {
+  console.error("MISSING resolveWorkspaceStatusUpdate helpers in lib/desktop-helpers.js");
+  failed += 1;
+}
+// Unrelated workspace status writes must go through setWorkspaceStatus (clears sticky offer).
+if (!/setWorkspaceStatus\s*\(\s*"Archivo abierto"\s*\)/.test(html) || !/setWorkspaceStatus\s*\(\s*toastInfo\.toast\s*,\s*\{\s*shotFailOffer:/.test(html)) {
+  console.error("MISSING setWorkspaceStatus wiring for workspace / shot-fail status in ORACLE.html");
+  failed += 1;
+}
 if (!/function\s+formatGitSyncResult\s*\(/.test(html) || !/\bgitFetch\b/.test(html)) {
   console.error("MISSING gitFetch / formatGitSyncResult wiring in ORACLE.html");
   failed += 1;

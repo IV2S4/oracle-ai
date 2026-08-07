@@ -35,19 +35,19 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Desktop screenshot | Electron `desktopCapturer` (+ Windows PowerShell; Linux `grim` / `gnome-screenshot` / `spectacle` / `flameshot` / ImageMagick `import` / `scrot` / `maim`; **macOS `screencapture` CLI fallback**) |
 | Wayland capture stack probe | Detects `xdg-desktop-portal` + backends (gnome/kde/wlr/hyprland/gtk) + PipeWire socket/CLI; exposed via `envInfo.waylandCapture` |
 | Screenshot failure toast | Workspace status + agent lines include **portal/PipeWire stack note** (embedded Stack: / live `waylandCapture` / summary) |
-| Workspace Wayland fail actions | After Wayland screenshot failure, status line offers **Recheck portal / PipeWire** + **Capture screen** retry |
+| Workspace Wayland fail actions | After Wayland screenshot failure, status line offers **Recheck portal / PipeWire** + **Capture screen** retry; **cleared when unrelated workspace status overwrites** via `setWorkspaceStatus` |
 | Desktop mouse/keyboard | Windows-only (clear error elsewhere) |
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
 | Smoke tests | `npm run check` (HTML JS + preload API + git + desktop + local-model + **provider-helpers**) |
 
-## Done this run (v2.9.43)
-- Pure helpers: `shouldOfferWaylandPortalRecheck`, `nextShotFailOffer`, `describeWorkspaceShotFailActions`, `refreshShotFailOfferFromEnv` (+ `offerRecheck` on toast/IPC payloads).
-- Workspace status line after Wayland screenshot failure shows sticky **Recheck portal / PipeWire** and **Capture screen** actions (`workspaceShotStatusHTML` + `shotFailOffer`).
-- Recheck from the status line refreshes `envInfo`, updates sticky stack note, and keeps retry available until capture succeeds.
-- Extended `npm run check:desktop` + preload assertions; version → 2.9.43.
+## Done this run (v2.9.44)
+- Pure helpers: `nextWorkspaceShotFailOffer` + `resolveWorkspaceStatusUpdate` in `lib/desktop-helpers.js` (mirrored in `ORACLE.html`).
+- Shared `setWorkspaceStatus` routes workspace status writes; unrelated overwrites clear sticky `shotFailOffer` (Recheck/Capture no longer linger under file/import/git status).
+- Wayland fail/recheck paths keep or set the offer explicitly (`keepShotFailOffer` / `shotFailOffer`).
+- Extended `npm run check:desktop` + preload assertions; version → 2.9.44.
 
 ## Next priorities
 1. Extract more pure helpers from remaining `main.js` IPC paths (web/media) when next touching them.
 2. Lightweight agent integration test for stash branch/rename dry-run shapes (beyond unit helpers).
 3. Optional Accessibility TCC deep-link on macOS for future UI automation (still Windows-only today).
-4. Clear sticky `shotFailOffer` when unrelated workspace status overwrites (shared `setWorkspaceStatus` helper).
+4. Surface `setWorkspaceStatus` for any remaining agent-driven workspace status toasts if added later.

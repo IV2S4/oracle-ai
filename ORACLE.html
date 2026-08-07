@@ -856,7 +856,7 @@ body{
 
   function detectLang() { try { var n = (navigator.language || "es").slice(0, 2).toLowerCase(); for (var i = 0; i < LANGS.length; i++) if (LANGS[i].code === n) return n; return "es"; } catch (e) { return "es"; } }
 
-  var ORACLE_FALLBACK_VERSION = "2.9.43";
+  var ORACLE_FALLBACK_VERSION = "2.9.44";
   var activeProviderAbort = null;
   var LOCAL_PROBE_DEBOUNCE_MS = 450;
   var LOCAL_PROBE_AGE_TICK_MS = 1000;
@@ -2990,13 +2990,13 @@ body{
     if (!api || !api.googleAuth) { alert("Esta funcion solo esta disponible en la app de escritorio ORACLE."); return; }
     var cid = (S.keys.googleClientId || "").trim();
     if (!cid) { alert("Primero pega tu Google Client ID (tipo 'Aplicacion de escritorio' de Google Cloud) en el campo de arriba."); return; }
-    S.workspace.status = "Abriendo Google en el navegador..."; render();
+    setWorkspaceStatus("Abriendo Google en el navegador..."); render();
     try {
       var r = await api.googleAuth({ clientId: cid });
       S.google = { connected: !!r.connected, email: r.email || "" };
-      S.workspace.status = "";
+      setWorkspaceStatus("");
     } catch (e) {
-      S.workspace.status = "";
+      setWorkspaceStatus("");
       alert("No se pudo conectar con Google: " + String((e && e.message) || e));
     }
     render(); saveState();
@@ -4543,9 +4543,9 @@ body{
     }
   }
   async function chooseWorkspace() {
-    var api = localApi(); if (!api) { S.workspace.status = "Local API no disponible"; render(); return; }
+    var api = localApi(); if (!api) { setWorkspaceStatus("Local API no disponible"); render(); return; }
     var r = await api.chooseWorkspace().catch(function (e) { return { error: String(e.message || e) }; });
-    if (r && !r.canceled && r.root) { S.workspace.root = r.root; S.workspace.fullAccess = !!r.fullAccess; S.workspace.status = "OK"; await refreshGitStatus(); }
+    if (r && !r.canceled && r.root) { S.workspace.root = r.root; S.workspace.fullAccess = !!r.fullAccess; setWorkspaceStatus("OK"); await refreshGitStatus(); }
     render();
   }
   async function setFullAccess(noRender) {
@@ -4553,51 +4553,51 @@ body{
     var next = !S.workspace.fullAccess;
     var before = document.getElementById("composer"); if (before) S.input = before.value;
     if (next && !confirm("Activar Full Access permite rutas absolutas, comandos y cambios fuera de la carpeta raiz. Continuar?")) { focusComposer(); return; }
-    var r = await api.setFullAccess(next).catch(function (e) { S.workspace.status = String(e.message || e); return null; });
-    if (r) { S.workspace.fullAccess = !!r.fullAccess; S.workspace.root = r.root || S.workspace.root; S.workspace.status = S.workspace.fullAccess ? "Full Access ON" : "Full Access OFF"; }
+    var r = await api.setFullAccess(next).catch(function (e) { setWorkspaceStatus(String(e.message || e)); return null; });
+    if (r) { S.workspace.fullAccess = !!r.fullAccess; S.workspace.root = r.root || S.workspace.root; setWorkspaceStatus(S.workspace.fullAccess ? "Full Access ON" : "Full Access OFF"); }
     if (noRender && !S.panel) updateFullAccessUI();
     else { S.panel = null; render(); }
     focusComposer();
   }
   async function useHomeWorkspace() {
     var api = localApi(); if (!api) return;
-    var r = await api.useHome().catch(function (e) { S.workspace.status = String(e.message || e); return null; });
-    if (r) { S.workspace.root = r.root; S.workspace.status = "Home"; await refreshGitStatus(); }
+    var r = await api.useHome().catch(function (e) { setWorkspaceStatus(String(e.message || e)); return null; });
+    if (r) { S.workspace.root = r.root; setWorkspaceStatus("Home"); await refreshGitStatus(); }
     render();
   }
   async function searchWorkspace() {
     var api = localApi(); if (!api) return;
-    S.workspace.status = "Buscando..."; render();
+    setWorkspaceStatus("Buscando..."); render();
     var q = S.workspace.query.trim();
-    S.workspace.hits = q ? await api.searchFiles({ query: q }).catch(function (e) { S.workspace.status = String(e.message || e); return []; }) : [];
-    if (S.workspace.status === "Buscando...") S.workspace.status = S.workspace.hits.length + " resultados";
+    S.workspace.hits = q ? await api.searchFiles({ query: q }).catch(function (e) { setWorkspaceStatus(String(e.message || e)); return []; }) : [];
+    if (S.workspace.status === "Buscando...") setWorkspaceStatus(S.workspace.hits.length + " resultados");
     render();
   }
   async function openWorkspaceFile(p) {
     var api = localApi(); if (!api) return;
-    var r = await api.readFile(p).catch(function (e) { S.workspace.status = String(e.message || e); return null; });
-    if (r) { S.workspace.filePath = r.path; S.workspace.fileText = r.text; S.workspace.status = "Archivo abierto"; }
+    var r = await api.readFile(p).catch(function (e) { setWorkspaceStatus(String(e.message || e)); return null; });
+    if (r) { S.workspace.filePath = r.path; S.workspace.fileText = r.text; setWorkspaceStatus("Archivo abierto"); }
     render();
   }
   async function saveWorkspaceFile() {
     var api = localApi(); if (!api || !S.workspace.filePath) return;
     var ok = confirm("Guardar cambios en " + S.workspace.filePath + "?");
     if (!ok) return;
-    var r = await api.writeFile({ path: S.workspace.filePath, text: S.workspace.fileText }).catch(function (e) { S.workspace.status = String(e.message || e); return null; });
-    if (r) S.workspace.status = r.backup ? "Guardado con backup .oracle.bak" : "Guardado";
+    var r = await api.writeFile({ path: S.workspace.filePath, text: S.workspace.fileText }).catch(function (e) { setWorkspaceStatus(String(e.message || e)); return null; });
+    if (r) setWorkspaceStatus(r.backup ? "Guardado con backup .oracle.bak" : "Guardado");
     render();
   }
   async function makeWorkspaceDir() {
     var api = localApi(); if (!api || !S.workspace.newDir.trim()) return;
-    var r = await api.makeDir(S.workspace.newDir.trim()).catch(function (e) { S.workspace.status = String(e.message || e); return null; });
-    if (r) { S.workspace.status = "Carpeta creada: " + r.path; S.workspace.newDir = ""; }
+    var r = await api.makeDir(S.workspace.newDir.trim()).catch(function (e) { setWorkspaceStatus(String(e.message || e)); return null; });
+    if (r) { setWorkspaceStatus("Carpeta creada: " + r.path); S.workspace.newDir = ""; }
     render();
   }
   async function deleteWorkspacePath() {
     var api = localApi(); if (!api || !S.workspace.filePath.trim()) return;
     if (!confirm("Mover/borrar " + S.workspace.filePath + "?")) return;
-    var r = await api.deletePath(S.workspace.filePath.trim()).catch(function (e) { S.workspace.status = String(e.message || e); return null; });
-    if (r) S.workspace.status = "Movido a: " + r.movedTo;
+    var r = await api.deletePath(S.workspace.filePath.trim()).catch(function (e) { setWorkspaceStatus(String(e.message || e)); return null; });
+    if (r) setWorkspaceStatus("Movido a: " + r.movedTo);
     render();
   }
   async function runWorkspaceCommand() {
@@ -4838,8 +4838,36 @@ body{
       offerRecheck: true
     });
   }
+  function nextWorkspaceShotFailOffer(currentOffer, opts) {
+    opts = opts || {};
+    if (opts.clearShotFailOffer === true) return null;
+    if (Object.prototype.hasOwnProperty.call(opts, "shotFailOffer")) {
+      return shouldOfferWaylandPortalRecheck(opts.shotFailOffer)
+        ? nextShotFailOffer(opts.shotFailOffer)
+        : null;
+    }
+    if (opts.keepShotFailOffer === true) {
+      return shouldOfferWaylandPortalRecheck(currentOffer)
+        ? nextShotFailOffer(currentOffer)
+        : null;
+    }
+    return null;
+  }
+  function resolveWorkspaceStatusUpdate(currentOffer, status, opts) {
+    return {
+      status: status == null ? "" : String(status),
+      shotFailOffer: nextWorkspaceShotFailOffer(currentOffer, opts)
+    };
+  }
+  /** Shared workspace status writer — clears sticky Wayland fail actions unless kept/set. */
+  function setWorkspaceStatus(status, opts) {
+    var next = resolveWorkspaceStatusUpdate(S.workspace.shotFailOffer, status, opts || {});
+    S.workspace.status = next.status;
+    S.workspace.shotFailOffer = next.shotFailOffer;
+    return next;
+  }
   function clearWorkspaceShotFailOffer() {
-    S.workspace.shotFailOffer = null;
+    S.workspace.shotFailOffer = nextWorkspaceShotFailOffer(S.workspace.shotFailOffer, { clearShotFailOffer: true });
   }
   function workspaceShotStatusHTML(statusText) {
     var msg = String(statusText || "");
@@ -4871,14 +4899,13 @@ body{
   }
   async function captureScreenshot() {
     var api = localApi();
-    if (!api || !api.captureScreenshot) { clearWorkspaceShotFailOffer(); S.workspace.status = "Captura no disponible"; render(); return; }
+    if (!api || !api.captureScreenshot) { setWorkspaceStatus("Captura no disponible"); render(); return; }
     if (!S.workspace.fullAccess) {
       if (!confirm("Capturar pantalla requiere Full Access. ¿Activarlo ahora?")) return;
       await setFullAccess(true);
       if (!S.workspace.fullAccess) return;
     }
-    clearWorkspaceShotFailOffer();
-    S.workspace.status = "Capturando pantalla..."; render();
+    setWorkspaceStatus("Capturando pantalla..."); render();
     var sc = await api.captureScreenshot().catch(function (e) { return { error: String(e.message || e) }; });
     if (sc.error) {
       var toastInfo = describeScreenshotFailureToast(sc.error, screenshotToastExtras(sc));
@@ -4887,14 +4914,12 @@ body{
         await refreshEnvInfo();
         toastInfo = describeScreenshotFailureToast(sc.error, screenshotToastExtras(sc));
       }
-      S.workspace.shotFailOffer = nextShotFailOffer(toastInfo);
-      S.workspace.status = toastInfo.toast;
+      setWorkspaceStatus(toastInfo.toast, { shotFailOffer: nextShotFailOffer(toastInfo) });
       render();
       return;
     }
-    clearWorkspaceShotFailOffer();
     S.attachments.push({ name: "screenshot-" + Date.now() + ".png", text: "[Captura de pantalla del escritorio]", image: sc.base64, mime: sc.mime || "image/png" });
-    S.workspace.status = "Captura lista — adjuntada al mensaje" + (sc.wayland ? " (Wayland)" : "") + (sc.via && sc.via !== "electron" ? " via " + sc.via : "");
+    setWorkspaceStatus("Captura lista — adjuntada al mensaje" + (sc.wayland ? " (Wayland)" : "") + (sc.via && sc.via !== "electron" ? " via " + sc.via : ""));
     render();
     focusComposer();
   }
@@ -4919,7 +4944,7 @@ body{
   }
   async function refreshWaylandCaptureStack() {
     var keepOffer = shouldOfferWaylandPortalRecheck(S.workspace.shotFailOffer);
-    S.workspace.status = t("shotWaylandRefresh") + "…";
+    setWorkspaceStatus(t("shotWaylandRefresh") + "…", { keepShotFailOffer: keepOffer });
     render();
     await refreshEnvInfo();
     var stack = S.envInfo && S.envInfo.waylandCapture;
@@ -4927,32 +4952,31 @@ body{
       ? stack.summary
       : ((S.envInfo && S.envInfo.waylandCaptureSummary) || t("shotWaylandHint"));
     if (keepOffer) {
-      S.workspace.shotFailOffer = refreshShotFailOfferFromEnv(S.workspace.shotFailOffer, S.envInfo);
-      var note = (S.workspace.shotFailOffer && S.workspace.shotFailOffer.stackNote) || summary;
-      S.workspace.status = t("shotWaylandStackTitle") + ": " + note;
+      var refreshed = refreshShotFailOfferFromEnv(S.workspace.shotFailOffer, S.envInfo);
+      var note = (refreshed && refreshed.stackNote) || summary;
+      setWorkspaceStatus(t("shotWaylandStackTitle") + ": " + note, { shotFailOffer: refreshed });
     } else {
-      clearWorkspaceShotFailOffer();
-      S.workspace.status = summary;
+      setWorkspaceStatus(summary);
     }
     render();
   }
   async function openScreenshotSettingsPane() {
     var api = localApi();
-    if (!api) { S.workspace.status = t("shotSettingsUnsupported"); render(); return; }
+    if (!api) { setWorkspaceStatus(t("shotSettingsUnsupported")); render(); return; }
     var url = (S.envInfo && S.envInfo.screenshotSettingsUrl) || "";
     if ((!url || !(S.envInfo && S.envInfo.canOpenScreenshotSettings)) && api.envInfo) {
       await refreshEnvInfo();
       url = (S.envInfo && S.envInfo.screenshotSettingsUrl) || "";
     }
     if (!(S.envInfo && S.envInfo.canOpenScreenshotSettings) || !url) {
-      S.workspace.status = t("shotSettingsUnsupported");
+      setWorkspaceStatus(t("shotSettingsUnsupported"));
       render();
       return;
     }
     if (!S.workspace.fullAccess) {
       if (!confirm("Abrir Ajustes de captura requiere Full Access. ¿Activarlo ahora?")) return;
       var fa = await api.setFullAccess(true).catch(function (e) {
-        S.workspace.status = String(e.message || e);
+        setWorkspaceStatus(String(e.message || e));
         return null;
       });
       if (fa) {
@@ -4962,16 +4986,16 @@ body{
       if (!S.workspace.fullAccess) { render(); return; }
     }
     if (!api.desktopAction) {
-      S.workspace.status = "desktopAction no disponible";
+      setWorkspaceStatus("desktopAction no disponible");
       render();
       return;
     }
     var r = await api.desktopAction({ action: "openScreenshotSettings" }).catch(function (e) {
       return { ok: false, error: String(e.message || e) };
     });
-    S.workspace.status = r && r.ok
+    setWorkspaceStatus(r && r.ok
       ? ("Opened: " + (r.url || url))
-      : ("Screenshot settings: " + ((r && (r.error || r.hint)) || "failed"));
+      : ("Screenshot settings: " + ((r && (r.error || r.hint)) || "failed")));
     render();
   }
   async function installMcpConfigs() {
@@ -6318,13 +6342,13 @@ body{
     var files = Array.prototype.slice.call(fileList || []);
     var api = localApi();
     if (files.length && api && api.importFiles) {
-      S.workspace.status = "Importando...";
+      setWorkspaceStatus("Importando...");
       render();
       var imported = await api.importFiles(files).catch(function () { return []; });
       imported.forEach(function (f) {
         S.attachments.push({ name: f.name || f.path || "archivo", text: (f.path ? "[Ruta: " + f.path + "]\n" : "") + (f.text || "") });
       });
-      S.workspace.status = imported.length ? imported.length + " elementos importados" : "No se pudo extraer contenido";
+      setWorkspaceStatus(imported.length ? imported.length + " elementos importados" : "No se pudo extraer contenido");
       render();
       return;
     }
@@ -6332,7 +6356,7 @@ body{
     if (paths.length && api && api.importPaths) {
       var imported2 = await api.importPaths(paths).catch(function () { return []; });
       imported2.forEach(function (f) { S.attachments.push({ name: f.name || f.path || "archivo", text: (f.path ? "[Ruta: " + f.path + "]\n" : "") + (f.text || "") }); });
-      S.workspace.status = imported2.length + " elementos importados";
+      setWorkspaceStatus(imported2.length + " elementos importados");
       render();
       return;
     }

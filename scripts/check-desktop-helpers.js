@@ -29,6 +29,8 @@ const {
   nextShotFailOffer,
   describeWorkspaceShotFailActions,
   refreshShotFailOfferFromEnv,
+  nextWorkspaceShotFailOffer,
+  resolveWorkspaceStatusUpdate,
   summarizeScreenshotFailure,
   bitmapBufferLooksBlank,
   thumbnailLooksBlank
@@ -636,6 +638,33 @@ check("refreshShotFailOfferFromEnv updates sticky stackNote from envInfo", () =>
   assert.strictEqual(refreshed.offerRecheck, true);
   assert.match(refreshed.stackNote, /ready/i);
   assert.strictEqual(refreshShotFailOfferFromEnv(null, { waylandCapture: stack }), null);
+});
+
+check("resolveWorkspaceStatusUpdate clears sticky offer on unrelated status", () => {
+  const offer = nextShotFailOffer({ kind: "wayland", stackNote: "missing portal", offerRecheck: true });
+  const cleared = resolveWorkspaceStatusUpdate(offer, "Archivo abierto");
+  assert.strictEqual(cleared.status, "Archivo abierto");
+  assert.strictEqual(cleared.shotFailOffer, null);
+  assert.strictEqual(nextWorkspaceShotFailOffer(offer, {}), null);
+  assert.strictEqual(nextWorkspaceShotFailOffer(offer, { clearShotFailOffer: true }), null);
+
+  const kept = resolveWorkspaceStatusUpdate(offer, "Recheck…", { keepShotFailOffer: true });
+  assert.strictEqual(kept.status, "Recheck…");
+  assert.deepStrictEqual(kept.shotFailOffer, offer);
+
+  const setOffer = resolveWorkspaceStatusUpdate(null, "WAYLAND fail toast", {
+    shotFailOffer: { kind: "wayland", stackNote: "partial", offerRecheck: true }
+  });
+  assert.strictEqual(setOffer.status, "WAYLAND fail toast");
+  assert.deepStrictEqual(setOffer.shotFailOffer, {
+    kind: "wayland",
+    stackNote: "partial",
+    offerRecheck: true
+  });
+
+  const explicitNull = resolveWorkspaceStatusUpdate(offer, "Captura lista", { shotFailOffer: null });
+  assert.strictEqual(explicitNull.shotFailOffer, null);
+  assert.strictEqual(resolveWorkspaceStatusUpdate(offer, null).status, "");
 });
 
 if (failed) {
