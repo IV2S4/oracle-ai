@@ -354,12 +354,12 @@ if (!fs.existsSync(webHelpersPath)) {
   failed += 1;
 } else {
   const webHelpers = fs.readFileSync(webHelpersPath, "utf8");
-  if (!/function\s+stripHtml\s*\(/.test(webHelpers) || !/function\s+parseDdgHtmlResults\s*\(/.test(webHelpers) || !/function\s+mapNpmSearchResults\s*\(/.test(webHelpers) || !/function\s+resolveMediaSaveSource\s*\(/.test(webHelpers) || !/function\s+createCancellableTimedFetchText\s*\(/.test(webHelpers) || !/function\s+createCancellableTimedFetchJson\s*\(/.test(webHelpers) || !/function\s+createCancellableTimedFetchBinary\s*\(/.test(webHelpers) || !/function\s+summarizeApiSearchFailure\s*\(/.test(webHelpers) || !/function\s+summarizeMediaFetchFailure\s*\(/.test(webHelpers) || !/function\s+runWebSearchCascade\s*\(/.test(webHelpers)) {
+  if (!/function\s+stripHtml\s*\(/.test(webHelpers) || !/function\s+parseDdgHtmlResults\s*\(/.test(webHelpers) || !/function\s+mapNpmSearchResults\s*\(/.test(webHelpers) || !/function\s+resolveMediaSaveSource\s*\(/.test(webHelpers) || !/function\s+createCancellableTimedFetchText\s*\(/.test(webHelpers) || !/function\s+createCancellableTimedFetchJson\s*\(/.test(webHelpers) || !/function\s+createCancellableTimedFetchBinary\s*\(/.test(webHelpers) || !/function\s+createCancellableTimedFetchHttp\s*\(/.test(webHelpers) || !/function\s+summarizeApiSearchFailure\s*\(/.test(webHelpers) || !/function\s+summarizeMediaFetchFailure\s*\(/.test(webHelpers) || !/function\s+summarizeHttpRequestFailure\s*\(/.test(webHelpers) || !/function\s+buildHttpRequestInit\s*\(/.test(webHelpers) || !/function\s+runWebSearchCascade\s*\(/.test(webHelpers)) {
     console.error("MISSING core helpers in lib/web-helpers.js");
     failed += 1;
   }
 }
-if (!/lib\/web-helpers\.js/.test(main) || !/parseDdgHtmlResults/.test(main) || !/mapGithubSearchResults/.test(main) || !/mapNpmSearchResults/.test(main) || !/resolveMediaSaveSource/.test(main) || !/requireHttpUrl/.test(main) || !/createCancellableTimedFetchText/.test(main) || !/createCancellableTimedFetchJson/.test(main) || !/createCancellableTimedFetchBinary/.test(main) || !/summarizeApiSearchFailure/.test(main) || !/summarizeMediaFetchFailure/.test(main) || !/runWebSearchCascade/.test(main) || !/webAbortRegistry/.test(main) || !/cancelAllWebFetches/.test(main) || !/fetchTextCancellableTimed/.test(main) || !/fetchJsonCancellableTimed/.test(main) || !/fetchBinaryCancellableTimed/.test(main) || !/downloadUrlToWorkspace/.test(main) || !/WEB_API_TIMEOUT_MS/.test(main) || !/WEB_MEDIA_TIMEOUT_MS/.test(main)) {
+if (!/lib\/web-helpers\.js/.test(main) || !/parseDdgHtmlResults/.test(main) || !/mapGithubSearchResults/.test(main) || !/mapNpmSearchResults/.test(main) || !/resolveMediaSaveSource/.test(main) || !/requireHttpUrl/.test(main) || !/createCancellableTimedFetchText/.test(main) || !/createCancellableTimedFetchJson/.test(main) || !/createCancellableTimedFetchBinary/.test(main) || !/createCancellableTimedFetchHttp/.test(main) || !/summarizeApiSearchFailure/.test(main) || !/summarizeMediaFetchFailure/.test(main) || !/summarizeHttpRequestFailure/.test(main) || !/buildHttpRequestInit/.test(main) || !/runWebSearchCascade/.test(main) || !/webAbortRegistry/.test(main) || !/cancelAllWebFetches/.test(main) || !/fetchTextCancellableTimed/.test(main) || !/fetchJsonCancellableTimed/.test(main) || !/fetchBinaryCancellableTimed/.test(main) || !/fetchHttpCancellableTimed/.test(main) || !/runHttpRequest/.test(main) || !/downloadUrlToWorkspace/.test(main) || !/WEB_API_TIMEOUT_MS/.test(main) || !/WEB_MEDIA_TIMEOUT_MS/.test(main) || !/WEB_HTTP_TIMEOUT_MS/.test(main)) {
   console.error("MISSING lib/web-helpers.js wiring in main.js");
   failed += 1;
 }
@@ -367,7 +367,7 @@ if (!/requireHttpUrl/.test(main) || !/summarizeWebFetchSuccess/.test(main) || !/
   console.error("MISSING web fetch / media helper usage in main.js");
   failed += 1;
 }
-if (!/provider\/exec\/web abortados/.test(html) || !/webSearch CANCELED/.test(html) || !/fetchUrl CANCELED/.test(html) || !/downloadFile CANCELED/.test(html) || !/web fetch aborted/.test(html)) {
+if (!/provider\/exec\/web abortados/.test(html) || !/webSearch CANCELED/.test(html) || !/fetchUrl CANCELED/.test(html) || !/downloadFile CANCELED/.test(html) || !/httpRequest CANCELED/.test(html) || !/web fetch aborted/.test(html)) {
   console.error("MISSING web cancel/timeout UX in ORACLE.html");
   failed += 1;
 }

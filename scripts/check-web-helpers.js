@@ -38,8 +38,14 @@ const {
   createCancellableTimedFetchText,
   createCancellableTimedFetchJson,
   createCancellableTimedFetchBinary,
+  createCancellableTimedFetchHttp,
   summarizeApiSearchFailure,
   summarizeMediaFetchFailure,
+  normalizeHttpMethod,
+  buildHttpRequestInit,
+  headersToPlainObject,
+  summarizeHttpRequestSuccess,
+  summarizeHttpRequestFailure,
   runWebSearchCascade,
   MEDIA_MIN_IMAGE_BYTES,
   MEDIA_MIN_SAVE_BYTES,
@@ -47,7 +53,10 @@ const {
   WEB_FETCH_TIMEOUT_MS,
   WEB_API_TIMEOUT_MS,
   WEB_MEDIA_TIMEOUT_MS,
-  WEB_MEDIA_TIMEOUT_MAX_MS
+  WEB_MEDIA_TIMEOUT_MAX_MS,
+  WEB_HTTP_TIMEOUT_MS,
+  WEB_HTTP_TIMEOUT_MAX_MS,
+  WEB_HTTP_TEXT_LIMIT
 } = require("../lib/web-helpers.js");
 
 let failed = 0;
@@ -329,6 +338,9 @@ check("clampWebTimeoutMs + classify cancel/timeout", () => {
   assert.ok(WEB_API_TIMEOUT_MS >= 1000);
   assert.ok(WEB_MEDIA_TIMEOUT_MS >= WEB_FETCH_TIMEOUT_MS);
   assert.ok(WEB_MEDIA_TIMEOUT_MAX_MS >= WEB_MEDIA_TIMEOUT_MS);
+  assert.ok(WEB_HTTP_TIMEOUT_MS >= WEB_API_TIMEOUT_MS);
+  assert.ok(WEB_HTTP_TIMEOUT_MAX_MS >= WEB_HTTP_TIMEOUT_MS);
+  assert.ok(WEB_HTTP_TEXT_LIMIT >= 1000);
   const to = makeWebTimeoutError();
   const ca = makeWebCanceledError();
   assert.strictEqual(isWebTimeoutError(to), true);
@@ -603,6 +615,155 @@ check("clampWebTimeoutMs + classify cancel/timeout", () => {
     assert.strictEqual(ok.contentType, "image/png");
     assert.strictEqual(ok.buffer.length, 4);
     assert.strictEqual(ok.buffer[0], 1);
+  });
+
+  check("normalizeHttpMethod / buildHttpRequestInit / summarizeHttpRequest*", () => {
+    assert.strictEqual(normalizeHttpMethod("post"), "POST");
+    assert.strictEqual(normalizeHttpMethod(""), "GET");
+    assert.strictEqual(normalizeHttpMethod(null), "GET");
+    const getInit = buildHttpRequestInit({ method: "get" }, { userAgent: "ORACLE-Test/1" });
+    assert.strictEqual(getInit.method, "GET");
+    assert.strictEqual(getInit.redirect, "follow");
+    assert.strictEqual(getInit.headers["user-agent"], "ORACLE-Test/1");
+    assert.strictEqual(getInit.body, undefined);
+    const postInit = buildHttpRequestInit({ method: "POST", body: { a: 1 }, headers: { Accept: "application/json" } });
+    assert.strictEqual(postInit.method, "POST");
+    assert.strictEqual(postInit.body, JSON.stringify({ a: 1 }));
+    assert.strictEqual(postInit.headers["content-type"], "application/json");
+    assert.strictEqual(postInit.headers.Accept, "application/json");
+    const plain = headersToPlainObject({ "content-type": "text/plain", "x-a": "1" });
+    assert.strictEqual(plain["content-type"], "text/plain");
+    const shaped = summarizeHttpRequestSuccess({
+      ok: false,
+      status: 404,
+      headers: { get: () => null, entries: () => [["content-type", "text/html"]] },
+      text: "x".repeat(WEB_HTTP_TEXT_LIMIT + 20)
+    });
+    assert.strictEqual(shaped.ok, false);
+    assert.strictEqual(shaped.status, 404);
+    assert.strictEqual(shaped.headers["content-type"], "text/html");
+    assert.strictEqual(shaped.text.length, WEB_HTTP_TEXT_LIMIT);
+    const fail = summarizeHttpRequestFailure(makeWebCanceledError());
+    assert.strictEqual(fail.ok, false);
+    assert.strictEqual(fail.canceled, true);
+    assert.strictEqual(fail.code, "CANCELED");
+    const to = summarizeHttpRequestFailure(makeWebTimeoutError());
+    assert.strictEqual(to.timedOut, true);
+    assert.strictEqual(to.code, "TIMEOUT");
+  });
+
+  await checkAsync("createCancellableTimedFetchHttp timeout + success", async () => {
+    const registry = {
+      active: new Set(),
+      track() {
+        const ctrl = new AbortController();
+        this.active.add(ctrl);
+        return ctrl;
+      },
+      release(ctrl) {
+        this.active.delete(ctrl);
+      }
+    };
+    const fetchHttp = createCancellableTimedFetchHttp({
+      registry,
+      fetchImpl: (_url, opts) =>
+        new Promise((_resolve, reject) => {
+          const t = setTimeout(() => reject(new Error("should-have-timed-out")), 5000);
+          if (opts && opts.signal) {
+            opts.signal.addEventListener("abort", () => {
+              clearTimeout(t);
+              const err = new Error("aborted");
+              err.name = "AbortError";
+              reject(err);
+            });
+          }
+        }),
+      defaultTimeoutMs: 30,
+      maxTimeoutMs: 1000
+    });
+    let err = null;
+    try {
+      await fetchHttp("https://api.example/slow", { method: "GET" }, 40);
+    } catch (e) {
+      err = e;
+    }
+    assert.ok(err);
+    assert.strictEqual(err.code, "TIMEOUT");
+
+    const okFetch = createCancellableTimedFetchHttp({
+      registry,
+      fetchImpl: async (_url, opts) => {
+        assert.strictEqual(opts.method, "POST");
+        assert.strictEqual(opts.body, "{\"q\":1}");
+        return {
+          ok: true,
+          status: 201,
+          headers: { entries: () => [["content-type", "application/json"]] },
+          text: async () => "{\"ok\":true}"
+        };
+      },
+      defaultTimeoutMs: 2000,
+      maxTimeoutMs: 5000
+    });
+    const init = buildHttpRequestInit({ method: "POST", body: { q: 1 } }, { userAgent: "t" });
+    const ok = await okFetch("https://api.example/items", init);
+    assert.strictEqual(ok.ok, true);
+    assert.strictEqual(ok.status, 201);
+    assert.strictEqual(ok.text, "{\"ok\":true}");
+    const success = summarizeHttpRequestSuccess(ok);
+    assert.strictEqual(success.headers["content-type"], "application/json");
+  });
+
+  await checkAsync("createCancellableTimedFetchHttp cancel via registry", async () => {
+    const registry = {
+      active: new Set(),
+      track() {
+        const ctrl = new AbortController();
+        this.active.add(ctrl);
+        return ctrl;
+      },
+      release(ctrl) {
+        this.active.delete(ctrl);
+      },
+      cancelAll() {
+        let n = 0;
+        for (const c of Array.from(this.active)) {
+          try { c.abort(); n += 1; } catch (_) {}
+        }
+        this.active.clear();
+        return { ok: true, aborted: n };
+      }
+    };
+    const fetchHttp = createCancellableTimedFetchHttp({
+      registry,
+      fetchImpl: (_url, opts) =>
+        new Promise((_resolve, reject) => {
+          if (opts && opts.signal) {
+            opts.signal.addEventListener("abort", () => {
+              const err = new Error("aborted");
+              err.name = "AbortError";
+              reject(err);
+            });
+          }
+        }),
+      defaultTimeoutMs: 5000,
+      maxTimeoutMs: 10000
+    });
+    const pending = fetchHttp("https://api.example/long", { method: "GET" });
+    setTimeout(() => registry.cancelAll(), 20);
+    let err = null;
+    try {
+      await pending;
+    } catch (e) {
+      err = e;
+    }
+    assert.ok(err);
+    assert.strictEqual(err.code, "CANCELED");
+    assert.strictEqual(isWebCanceledError(err), true);
+    const shaped = summarizeHttpRequestFailure(err);
+    assert.strictEqual(shaped.ok, false);
+    assert.strictEqual(shaped.canceled, true);
+    assert.strictEqual(shaped.code, "CANCELED");
   });
 
   await checkAsync("createCancellableTimedFetchBinary cancel via registry", async () => {

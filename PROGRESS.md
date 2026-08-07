@@ -19,19 +19,20 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Agent gitStatus summary | Includes ahead/behind/upstream + `amend: OK\|AMEND_PUBLISHED` line |
 | Workspace git panel | Branch list + ahead/behind · Fetch/Pull + Stash/Pop/Apply/**Drop (confirm)**/**Branch**/**Rename**/List + **stash message + branch-from-stash fields** + clickable stash show preview + keep-index + **Apply/Pop --index** toggles + staged counts + commit/amend/force-amend + sync chips + clickable amendSafety chip |
 | Preferred Ollama/LM model | Persists across model-card presets + soft probe retention; **soft-expires after 3 consecutive missing probes** |
-| Agent cancel mid-run (`cancelExec` + Stop button) | Working (sticky abort status until next successful generation; **also aborts in-flight web + GitHub/npm + media/download fetches**) |
+| Agent cancel mid-run (`cancelExec` + Stop button) | Working (sticky abort status until next successful generation; **also aborts in-flight web + GitHub/npm + media/download + generic httpRequest fetches**) |
 | Provider chat/stream abort (Stop cancels in-flight LLM calls) | Working (registry + cancellable fetch in `lib/provider-helpers.js`) |
 | Web search / fetch cancel + per-engine timeout | Working (`createCancellableTimedFetchText` + `runWebSearchCascade`; Stop via `webAbortRegistry`) |
 | GitHub / npm API cancel + timeout | Working (`createCancellableTimedFetchJson` + `summarizeApiSearchFailure`; 12s default; same `webAbortRegistry`) |
 | Media / download cancel + timeout | Working (`createCancellableTimedFetchBinary` + `summarizeMediaFetchFailure`; 45s default / 120s max; same `webAbortRegistry`) |
+| Generic `httpRequest` / MCP `http_request` cancel + timeout | Working (`createCancellableTimedFetchHttp` + `summarizeHttpRequestFailure`; 30s default / 120s max; same `webAbortRegistry`) |
 | Exec timeouts report `timedOut` / exit 124 (not fake success) | Working |
-| Web search / fetch / media download | Working (**pure helpers** in `lib/web-helpers.js`: stripHtml, DDG/Bing parse, media save source, GitHub/npm mappers, **timed/cancellable text + JSON + binary fetch**) |
+| Web search / fetch / media download | Working (**pure helpers** in `lib/web-helpers.js`: stripHtml, DDG/Bing parse, media save source, GitHub/npm mappers, **timed/cancellable text + JSON + binary + generic HTTP fetch**) |
 | GitHub / npm search helpers | Working (shared mappers + timed/cancellable JSON; agent reports CANCELED\|TIMEOUT) |
 | Gmail + Calendar (OAuth) | Working (needs Google client id) |
 | Local models (Ollama, LM Studio, Groq, OpenRouter, Pollinations) | Working |
 | Settings Models tab: key badges + local provider readiness | Working (preferred-missing streak/expire + live relative last-check / last-error age + retry countdown + **soft health-chip refresh / 30s soft re-probe**) |
 | Settings General: screenshot permission guidance | Working (**macOS Screen Recording deep-link**; **Wayland portal/PipeWire stack chips + recheck**) |
-| MCP client manager + bridge + install configs | Working (`oracle_git_commit` + `oracle_git_stash` branch/rename/restoreIndex; status shares IPC path; web_search/web_fetch use timed cascade; download_file shares cancellable binary path) |
+| MCP client manager + bridge + install configs | Working (`oracle_git_commit` + `oracle_git_stash` branch/rename/restoreIndex; status shares IPC path; web_search/web_fetch use timed cascade; download_file + **http_request** share cancellable paths) |
 | Automations tick + cloud sync (Supabase) | Working |
 | Desktop openPath / openUrl / wait | Cross-platform (`openUrl` allows http(s) + macOS Screen Recording privacy URL only) |
 | Desktop openScreenshotSettings | macOS → System Settings Privacy → Screen Recording |
@@ -41,16 +42,16 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Workspace Wayland fail actions | After Wayland screenshot failure, status line offers **Recheck portal / PipeWire** + **Capture screen** retry; **cleared when unrelated workspace status overwrites** via `setWorkspaceStatus` |
 | Desktop mouse/keyboard | Windows-only (clear error elsewhere) |
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
-| Smoke tests | `npm run check` (HTML JS + preload API + git + desktop + local-model + provider-helpers + **web-helpers** incl. text/JSON/binary cancel + timeout) |
+| Smoke tests | `npm run check` (HTML JS + preload API + git + desktop + local-model + provider-helpers + **web-helpers** incl. text/JSON/binary/**HTTP** cancel + timeout) |
 
-## Done this run (v2.9.48)
-- Added `createCancellableTimedFetchBinary` + `summarizeMediaFetchFailure` + `WEB_MEDIA_TIMEOUT_MS` (45s) / `WEB_MEDIA_TIMEOUT_MAX_MS` (120s) in `lib/web-helpers.js`.
-- Wired `media:fetchBinary`, `media:saveToDownloads` (http), shared `downloadUrlToWorkspace` (IPC + MCP `download_file`) through `fetchBinaryCancellableTimed` on the shared `webAbortRegistry`.
-- Agent UI reports `downloadFile` CANCELED|TIMEOUT and treats cancel as stop.
-- Extended `npm run check:web` + preload wiring asserts; version → 2.9.48.
+## Done this run (v2.9.49)
+- Added `createCancellableTimedFetchHttp` + `buildHttpRequestInit` / `normalizeHttpMethod` / `summarizeHttpRequestSuccess` / `summarizeHttpRequestFailure` + `WEB_HTTP_TIMEOUT_MS` (30s) / `WEB_HTTP_TIMEOUT_MAX_MS` (120s) in `lib/web-helpers.js`.
+- Wired shared `runHttpRequest` for IPC `workspace:httpRequest` + MCP `http_request` through `fetchHttpCancellableTimed` on the shared `webAbortRegistry` (Stop cancels in-flight generic HTTP).
+- Agent UI reports `httpRequest` CANCELED|TIMEOUT and treats cancel as stop; HTTP status responses (e.g. 404) still surface body text.
+- Extended `npm run check:web` + preload wiring asserts; version → 2.9.49.
 
 ## Next priorities
 1. Lightweight agent integration test for stash branch/rename dry-run shapes (beyond unit helpers).
 2. Optional Accessibility TCC deep-link on macOS for future UI automation (still Windows-only today).
 3. Surface `setWorkspaceStatus` for any remaining agent-driven workspace status toasts if added later.
-4. Optional cancellable/timed wrappers for generic `httpRequest` / MCP `http_request` (same abort registry).
+4. Optional cancellable wrappers for remaining long I/O (MCP external tool calls) if Stop should cover those too.

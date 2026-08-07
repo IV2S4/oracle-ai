@@ -78,8 +78,12 @@ const {
   createCancellableTimedFetchText,
   createCancellableTimedFetchJson,
   createCancellableTimedFetchBinary,
+  createCancellableTimedFetchHttp,
   summarizeApiSearchFailure,
   summarizeMediaFetchFailure,
+  buildHttpRequestInit,
+  summarizeHttpRequestSuccess,
+  summarizeHttpRequestFailure,
   runWebSearchCascade,
   MEDIA_MIN_IMAGE_BYTES,
   MEDIA_MIN_SAVE_BYTES,
@@ -87,6 +91,7 @@ const {
   WEB_FETCH_TIMEOUT_MS,
   WEB_API_TIMEOUT_MS,
   WEB_MEDIA_TIMEOUT_MS,
+  WEB_HTTP_TIMEOUT_MS,
   ORACLE_UA,
   SEARCH_UA,
   BING_UA
@@ -153,6 +158,12 @@ const fetchBinaryCancellableTimed = createCancellableTimedFetchBinary({
   fetchImpl: (...args) => fetch(...args),
   isAbortError,
   defaultTimeoutMs: WEB_MEDIA_TIMEOUT_MS
+});
+const fetchHttpCancellableTimed = createCancellableTimedFetchHttp({
+  registry: webAbortRegistry,
+  fetchImpl: (...args) => fetch(...args),
+  isAbortError,
+  defaultTimeoutMs: WEB_HTTP_TIMEOUT_MS
 });
 
 function killChildTree(child) {
@@ -2325,7 +2336,7 @@ const ORACLE_BUILTIN_MCP_TOOLS = [
   { name: "cancel_exec", description: "Cancelar comandos locales en curso", server: "oracle-builtin" },
   { name: "desktop_action", description: "Control de escritorio (Full Access)", server: "oracle-builtin" },
   { name: "open_preview", description: "Servir carpeta estatica y abrir navegador", server: "oracle-builtin" },
-  { name: "http_request", description: "HTTP GET/POST generico con timeout", server: "oracle-builtin" },
+  { name: "http_request", description: "HTTP GET/POST generico con timeout + cancel (Stop)", server: "oracle-builtin" },
   { name: "download_file", description: "Descargar URL al workspace (Full Access)", server: "oracle-builtin" },
   { name: "unzip", description: "Extraer zip en workspace (Full Access)", server: "oracle-builtin" },
   { name: "clipboard_read", description: "Leer portapapeles", server: "oracle-builtin" },
@@ -2384,7 +2395,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.48",
+          version: "2.9.49",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -2654,24 +2665,7 @@ async function executeBuiltinMcpTool(tool, args) {
     return await openProjectPreview(args);
   }
   if (tool === "http_request") {
-    const url = String(args.url || "").trim();
-    if (!/^https?:\/\//i.test(url)) throw new Error("BAD_URL");
-    const method = String(args.method || "GET").toUpperCase();
-    const headers = Object.assign({ "user-agent": "ORACLE-Desktop/2.9.13" }, args.headers || {});
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), Math.min(Number(args.timeout) || 30000, 120000));
-    try {
-      const init = { method, headers, signal: ctrl.signal, redirect: "follow" };
-      if (method !== "GET" && method !== "HEAD" && args.body != null) {
-        init.body = typeof args.body === "string" ? args.body : JSON.stringify(args.body);
-        if (!headers["content-type"] && !headers["Content-Type"]) headers["content-type"] = "application/json";
-      }
-      const res = await fetch(url, init);
-      const text = await res.text();
-      return { ok: res.ok, status: res.status, headers: Object.fromEntries(res.headers.entries()), text: text.slice(0, 50000) };
-    } finally {
-      clearTimeout(timer);
-    }
+    return await runHttpRequest(args || {});
   }
   if (tool === "download_file") {
     return await downloadUrlToWorkspace(args || {});
@@ -2729,7 +2723,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.48",
+      version: "2.9.49",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,
@@ -2934,26 +2928,22 @@ ipcMain.handle("automations:list", async () => {
 
 ipcMain.handle("workspace:openPreview", async (_evt, opts = {}) => openProjectPreview(opts || {}));
 
-ipcMain.handle("workspace:httpRequest", async (_evt, opts = {}) => {
-  const url = String(opts.url || "").trim();
-  if (!/^https?:\/\//i.test(url)) throw new Error("BAD_URL");
-  const method = String(opts.method || "GET").toUpperCase();
-  const headers = Object.assign({ "user-agent": "ORACLE-Desktop/2.9" }, opts.headers || {});
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), Math.min(Number(opts.timeout) || 30000, 120000));
+async function runHttpRequest(opts = {}) {
+  const url = requireHttpUrl(String(opts.url || "").trim());
+  const init = buildHttpRequestInit(opts, { userAgent: ORACLE_UA });
   try {
-    const init = { method, headers, signal: ctrl.signal, redirect: "follow" };
-    if (method !== "GET" && method !== "HEAD" && opts.body != null) {
-      init.body = typeof opts.body === "string" ? opts.body : JSON.stringify(opts.body);
-      if (!headers["content-type"] && !headers["Content-Type"]) headers["content-type"] = "application/json";
-    }
-    const res = await fetch(url, init);
-    const text = await res.text();
-    return { ok: res.ok, status: res.status, headers: Object.fromEntries(res.headers.entries()), text: text.slice(0, 50000) };
-  } finally {
-    clearTimeout(timer);
+    const res = await fetchHttpCancellableTimed(
+      url,
+      init,
+      opts.timeout != null ? opts.timeout : WEB_HTTP_TIMEOUT_MS
+    );
+    return summarizeHttpRequestSuccess(res);
+  } catch (e) {
+    return summarizeHttpRequestFailure(e);
   }
-});
+}
+
+ipcMain.handle("workspace:httpRequest", async (_evt, opts = {}) => runHttpRequest(opts || {}));
 
 async function downloadUrlToWorkspace(opts = {}) {
   if (!workspaceRoot) throw new Error("NO_WORKSPACE");

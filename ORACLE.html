@@ -4297,8 +4297,20 @@ body{
           if (!api.httpRequest) lines.push("httpRequest no disponible");
           else {
             var hr = await api.httpRequest({ url: a.url, method: a.method, headers: a.headers, body: a.body, timeout: a.timeout }).catch(function (e) { return { error: String(e.message || e) }; });
-            if (hr.error) lines.push("httpRequest error: " + hr.error);
-            else lines.push("httpRequest " + (hr.status || "?") + ":\n" + String(hr.text || "").slice(0, 4000));
+            if (hr.canceled || hr.code === "CANCELED" || isCancelError(hr.error)) {
+              lines.push("httpRequest CANCELED");
+              S.stopRequested = true;
+            } else if (hr.timedOut || hr.code === "TIMEOUT" || /^timeout$/i.test(String(hr.error || ""))) {
+              lines.push("httpRequest TIMEOUT" + (hr.error ? (": " + hr.error) : ""));
+              lastExit = 1;
+              buildFailed = true;
+            } else if (hr.error || hr.ok === false && !hr.status) {
+              lines.push("httpRequest error: " + (hr.error || "fallo"));
+              lastExit = 1;
+              buildFailed = true;
+            } else {
+              lines.push("httpRequest " + (hr.status || "?") + ":\n" + String(hr.text || "").slice(0, 4000));
+            }
           }
         } else if (ty === "downloadFile") {
           if (!api.downloadFile) lines.push("downloadFile no disponible");
