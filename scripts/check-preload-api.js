@@ -23,6 +23,7 @@ const requiredApis = [
   ["gitBranch", "git:branch"],
   ["gitPull", "git:pull"],
   ["gitFetch", "git:fetch"],
+  ["gitStash", "git:stash"],
   ["captureScreenshot", "desktop:screenshot"],
   ["desktopAction", "desktop:action"],
   ["mcpListTools", "mcp:listTools"],
@@ -151,13 +152,29 @@ if (!/emptyAmendNoopResult/.test(main) || !/summarizePorcelainFiles/.test(main) 
   console.error("MISSING git amend / porcelain count wiring in main.js");
   failed += 1;
 }
+if (!/resolveGitStashPlan/.test(main) || !/summarizeGitStashResult/.test(main) || !/function\s+runGitStash\s*\(/.test(main) || !/stash push/.test(main)) {
+  console.error("MISSING git stash helpers wiring in main.js");
+  failed += 1;
+}
 if (!/git_fetch/.test(main)) {
   console.error("MISSING git_fetch MCP builtin in main.js");
+  failed += 1;
+}
+if (!/git_stash/.test(main)) {
+  console.error("MISSING git_stash MCP builtin in main.js");
   failed += 1;
 }
 const mcpServer = fs.readFileSync(path.join(root, "mcp", "oracle-mcp-server.mjs"), "utf8");
 if (!/oracle_git_commit/.test(mcpServer) || !/amend/.test(mcpServer)) {
   console.error("MISSING oracle_git_commit amend support in mcp/oracle-mcp-server.mjs");
+  failed += 1;
+}
+if (!/oracle_git_stash/.test(mcpServer)) {
+  console.error("MISSING oracle_git_stash in mcp/oracle-mcp-server.mjs");
+  failed += 1;
+}
+if (!/function\s+formatGitStashResult\s*\(/.test(html) || !/\bgitStash\b/.test(html) || !/data-act=\"git-stash-push\"/.test(html) || !/runWorkspaceGitStash/.test(html)) {
+  console.error("MISSING gitStash / workspace stash UI in ORACLE.html");
   failed += 1;
 }
 

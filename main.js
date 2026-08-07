@@ -16,7 +16,11 @@ const {
   resolveGitCommitPlan,
   emptyStagedCommitResult,
   emptyAmendNoopResult,
-  summarizeGitCommitResult
+  summarizeGitCommitResult,
+  resolveGitStashPlan,
+  parseStashList,
+  emptyStashNothingResult,
+  summarizeGitStashResult
 } = require("./lib/git-helpers.js");
 const {
   summarizeExecError,
@@ -997,6 +1001,82 @@ ipcMain.handle("git:fetch", async (_evt, opts = {}) => {
   const r = await gitExec(workspaceRoot, args, 120000);
   return summarizeGitSyncResult(r, "fetch");
 });
+
+async function runGitStash(opts = {}) {
+  if (!workspaceRoot) throw new Error("NO_WORKSPACE");
+  let plan;
+  try {
+    plan = resolveGitStashPlan(opts);
+  } catch (e) {
+    const code = e && e.code ? String(e.code) : "BAD_STASH_ACTION";
+    return {
+      ok: false,
+      code: 1,
+      stdout: "",
+      stderr: code,
+      timedOut: false,
+      canceled: false,
+      action: String((opts && (opts.action || opts.op || opts.cmd)) || ""),
+      message: "",
+      includeUntracked: false,
+      keepIndex: false,
+      stagedOnly: false,
+      ref: null,
+      entries: [],
+      count: 0,
+      error: code,
+      hint: code === "BAD_STASH_REF"
+        ? "Ref de stash invalido. Usa stash@{0} o un indice numerico."
+        : "Accion de stash invalida. Usa list|show|push|pop|apply|drop."
+    };
+  }
+  if (plan.mutates && !fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
+
+  if (plan.action === "list") {
+    const r = await gitExec(workspaceRoot, "stash list --pretty=format:%gd%x09%h%x09%ci%x09%s");
+    if (r.code !== 0 && /not a git repository/i.test(r.stderr)) {
+      return summarizeGitStashResult(r, plan, []);
+    }
+    const entries = parseStashList(r.stdout);
+    return summarizeGitStashResult(r, plan, entries);
+  }
+
+  if (plan.action === "show") {
+    const r = await gitExec(workspaceRoot, "stash show -p " + plan.ref);
+    const out = summarizeGitStashResult(r, plan, []);
+    if (out.ok) out.diff = String(r.stdout || "").slice(0, 40000);
+    return out;
+  }
+
+  if (plan.action === "push") {
+    let args = "stash push";
+    if (plan.stagedOnly) args += " --staged";
+    if (plan.includeUntracked) args += " --include-untracked";
+    if (plan.keepIndex) args += " --keep-index";
+    if (plan.message) args += " -m " + JSON.stringify(plan.message);
+    const r = await gitExec(workspaceRoot, args);
+    if (!r.timedOut && !r.canceled && Number(r.code) !== 0 && /no local changes to save|nothing to stash|no changes added/i.test(String(r.stderr || "") + String(r.stdout || ""))) {
+      return emptyStashNothingResult(plan);
+    }
+    return summarizeGitStashResult(r, plan, []);
+  }
+
+  if (plan.action === "pop") {
+    const r = await gitExec(workspaceRoot, "stash pop " + plan.ref);
+    return summarizeGitStashResult(r, plan, []);
+  }
+  if (plan.action === "apply") {
+    const r = await gitExec(workspaceRoot, "stash apply " + plan.ref);
+    return summarizeGitStashResult(r, plan, []);
+  }
+  if (plan.action === "drop") {
+    const r = await gitExec(workspaceRoot, "stash drop " + plan.ref);
+    return summarizeGitStashResult(r, plan, []);
+  }
+  return summarizeGitStashResult({ code: 1, stdout: "", stderr: "BAD_STASH_ACTION" }, plan, []);
+}
+
+ipcMain.handle("git:stash", async (_evt, opts = {}) => runGitStash(opts || {}));
 
 ipcMain.handle("workspace:parseErrors", async (_evt, opts = {}) => {
   const text = String(opts.text || opts.stderr || opts.stdout || "");
@@ -2025,6 +2105,7 @@ const ORACLE_BUILTIN_MCP_TOOLS = [
   { name: "git_pull", description: "git pull --ff-only (Full Access; sin push; errores tipados NON_FF/CONFLICT/DIRTY…)", server: "oracle-builtin" },
   { name: "git_fetch", description: "git fetch --prune (Full Access; sin merge ni push)", server: "oracle-builtin" },
   { name: "git_commit", description: "Commit git (Full Access; stagedOnly omite add -A; amend=true → --amend; noEdit con amend; errores tipados NO_STAGED/AMEND_NOOP/NOTHING_TO_COMMIT; sin push)", server: "oracle-builtin" },
+  { name: "git_stash", description: "git stash list/show/push/pop/apply/drop (push/pop/apply/drop: Full Access; sin push remoto; util ante DIRTY_WORKTREE)", server: "oracle-builtin" },
   { name: "cancel_exec", description: "Cancelar comandos locales en curso", server: "oracle-builtin" },
   { name: "desktop_action", description: "Control de escritorio (Full Access)", server: "oracle-builtin" },
   { name: "open_preview", description: "Servir carpeta estatica y abrir navegador", server: "oracle-builtin" },
@@ -2087,7 +2168,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.25",
+          version: "2.9.26",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -2321,6 +2402,17 @@ async function executeBuiltinMcpTool(tool, args) {
       noEdit: args.noEdit === true
     });
   }
+  if (tool === "git_stash") {
+    return await runGitStash({
+      action: args.action || args.op || args.cmd,
+      message: args.message || args.msg,
+      includeUntracked: args.includeUntracked === true || args.u === true,
+      keepIndex: args.keepIndex === true,
+      staged: args.staged === true || args.stagedOnly === true,
+      stagedOnly: args.stagedOnly === true || args.staged === true,
+      ref: args.ref != null ? args.ref : (args.stash != null ? args.stash : args.index)
+    });
+  }
   if (tool === "desktop_action") {
     if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
     const action = String(args.action || args.type || "");
@@ -2424,7 +2516,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.25",
+      version: "2.9.26",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,

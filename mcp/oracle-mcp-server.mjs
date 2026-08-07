@@ -43,6 +43,7 @@ const TOOLS = [
   { name: "oracle_git_pull", description: "git pull --ff-only (Full Access; sin push; errores tipados NON_FF/CONFLICT/DIRTY…)", inputSchema: { type: "object", properties: { remote: { type: "string" }, branch: { type: "string" } } } },
   { name: "oracle_git_fetch", description: "git fetch --prune (Full Access; sin merge ni push)", inputSchema: { type: "object", properties: { remote: { type: "string" }, branch: { type: "string" }, all: { type: "boolean" } } } },
   { name: "oracle_git_commit", description: "Commit git (Full Access). stagedOnly=true omite add -A; paths opcional; amend=true → --amend (sin push); noEdit con amend permite message vacio.", inputSchema: { type: "object", properties: { message: { type: "string" }, stagedOnly: { type: "boolean" }, addAll: { type: "boolean" }, path: { type: "string" }, paths: { type: "array", items: { type: "string" } }, amend: { type: "boolean" }, noEdit: { type: "boolean" } }, required: ["message"] } },
+  { name: "oracle_git_stash", description: "git stash list/show/push/pop/apply/drop. Mutaciones requieren Full Access. Util ante DIRTY_WORKTREE antes de pull (sin push remoto).", inputSchema: { type: "object", properties: { action: { type: "string", description: "list|show|push|pop|apply|drop" }, message: { type: "string" }, includeUntracked: { type: "boolean" }, keepIndex: { type: "boolean" }, stagedOnly: { type: "boolean" }, ref: { type: ["string", "number"] } } } },
   { name: "oracle_cancel_exec", description: "Cancelar comandos locales en curso", inputSchema: { type: "object", properties: {} } },
   { name: "oracle_web_search", description: "Busqueda web via ORACLE", inputSchema: { type: "object", properties: { query: { type: "string" } }, required: ["query"] } },
   { name: "oracle_list_mcp_servers", description: "Lista servidores MCP configurados en ORACLE/Cursor", inputSchema: { type: "object", properties: {} } },
@@ -73,6 +74,7 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
     else if (name === "oracle_git_pull") result = await bridge("/tool/git_pull", { remote: args.remote, branch: args.branch });
     else if (name === "oracle_git_fetch") result = await bridge("/tool/git_fetch", { remote: args.remote, branch: args.branch, all: args.all });
     else if (name === "oracle_git_commit") result = await bridge("/tool/git_commit", { message: args.message, stagedOnly: args.stagedOnly, addAll: args.addAll, path: args.path, paths: args.paths, amend: args.amend, noEdit: args.noEdit });
+    else if (name === "oracle_git_stash") result = await bridge("/tool/git_stash", { action: args.action || args.op, message: args.message, includeUntracked: args.includeUntracked, keepIndex: args.keepIndex, stagedOnly: args.stagedOnly, staged: args.staged, ref: args.ref != null ? args.ref : args.stash });
     else if (name === "oracle_cancel_exec") result = await bridge("/tool/cancel_exec", {});
     else if (name === "oracle_web_search") result = await bridge("/tool/web_search", { query: args.query });
     else if (name === "oracle_list_mcp_servers") result = await bridge("/tool/list_mcp_servers", {});

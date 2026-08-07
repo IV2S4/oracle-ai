@@ -13,7 +13,13 @@ const {
   classifyGitCommitFailure,
   emptyStagedCommitResult,
   emptyAmendNoopResult,
-  summarizeGitCommitResult
+  summarizeGitCommitResult,
+  sanitizeStashRef,
+  resolveGitStashPlan,
+  parseStashList,
+  emptyStashNothingResult,
+  classifyGitStashFailure,
+  summarizeGitStashResult
 } = require("../lib/git-helpers.js");
 
 let failed = 0;
@@ -62,6 +68,7 @@ check("classify NON_FF / CONFLICT / DIRTY", () => {
     stdout: ""
   }, "pull");
   assert.strictEqual(dirty.error, "DIRTY_WORKTREE");
+  assert.match(dirty.hint, /gitStash/i);
 });
 
 check("classify AUTH / NETWORK / NO_UPSTREAM", () => {
@@ -193,6 +200,78 @@ check("summarizeGitCommitResult + empty staged", () => {
     code: 128,
     stderr: "fatal: You have nothing to amend."
   }, { mode: "staged", amend: true }).error, "AMEND_FAILED");
+});
+
+check("sanitizeStashRef + resolveGitStashPlan", () => {
+  assert.strictEqual(sanitizeStashRef(0), "stash@{0}");
+  assert.strictEqual(sanitizeStashRef("2"), "stash@{2}");
+  assert.strictEqual(sanitizeStashRef("stash@{3}"), "stash@{3}");
+  assert.throws(() => sanitizeStashRef("HEAD"), /BAD_STASH_REF/);
+  assert.throws(() => sanitizeStashRef("stash@{x}"), /BAD_STASH_REF/);
+
+  const list = resolveGitStashPlan({});
+  assert.strictEqual(list.action, "list");
+  assert.strictEqual(list.mutates, false);
+
+  const push = resolveGitStashPlan({ action: "save", message: "wip", includeUntracked: true });
+  assert.strictEqual(push.action, "push");
+  assert.strictEqual(push.includeUntracked, true);
+  assert.strictEqual(push.mutates, true);
+  assert.strictEqual(push.message, "wip");
+
+  const pop = resolveGitStashPlan({ op: "pop", ref: 1 });
+  assert.strictEqual(pop.action, "pop");
+  assert.strictEqual(pop.ref, "stash@{1}");
+  assert.strictEqual(pop.mutates, true);
+
+  const staged = resolveGitStashPlan({ action: "push", stagedOnly: true });
+  assert.strictEqual(staged.stagedOnly, true);
+
+  assert.throws(() => resolveGitStashPlan({ action: "rebase" }), /BAD_STASH_ACTION/);
+});
+
+check("parseStashList + summarizeGitStashResult", () => {
+  const entries = parseStashList("stash@{0}\tabc1234\t2026-08-07T04:00:00Z\tWIP on main: msg\nstash@{1}\tdef5678\t2026-08-06T01:00:00Z\told\n");
+  assert.strictEqual(entries.length, 2);
+  assert.strictEqual(entries[0].ref, "stash@{0}");
+  assert.strictEqual(entries[0].short, "abc1234");
+  assert.match(entries[0].subject, /WIP/);
+
+  const legacy = parseStashList("stash@{0}: WIP on main: abc message\nstash@{1}: On feature: note\n");
+  assert.strictEqual(legacy.length, 2);
+  assert.strictEqual(legacy[1].ref, "stash@{1}");
+
+  const listOk = summarizeGitStashResult({ code: 0, stdout: "stash@{0}\th1\t2026-01-01\thello\n", stderr: "" }, { action: "list" });
+  assert.strictEqual(listOk.ok, true);
+  assert.strictEqual(listOk.count, 1);
+  assert.match(listOk.hint, /1 entrada/i);
+
+  const pushOk = summarizeGitStashResult({ code: 0, stdout: "Saved working directory...\n", stderr: "" }, {
+    action: "push", message: "wip", includeUntracked: false, keepIndex: false, stagedOnly: false, ref: null
+  });
+  assert.strictEqual(pushOk.ok, true);
+  assert.match(pushOk.hint, /gitPull|pop/i);
+
+  const nothing = emptyStashNothingResult({ action: "push" });
+  assert.strictEqual(nothing.error, "NOTHING_TO_STASH");
+
+  assert.strictEqual(classifyGitStashFailure({
+    code: 1,
+    stderr: "No stash entries found."
+  }, { action: "pop" }).error, "NO_STASH");
+
+  assert.strictEqual(classifyGitStashFailure({
+    code: 1,
+    stderr: "No local changes to save"
+  }, { action: "push" }).error, "NOTHING_TO_STASH");
+
+  const conflict = summarizeGitStashResult({
+    code: 1,
+    stdout: "",
+    stderr: "CONFLICT (content): Merge conflict in a.js"
+  }, { action: "pop", ref: "stash@{0}" });
+  assert.strictEqual(conflict.ok, false);
+  assert.strictEqual(conflict.error, "CONFLICT");
 });
 
 if (failed) {

@@ -40,6 +40,7 @@ contextBridge.exposeInMainWorld("oracleLocal", {
   gitBranch: () => ipcRenderer.invoke("git:branch"),
   gitPull: (opts) => ipcRenderer.invoke("git:pull", opts || {}),
   gitFetch: (opts) => ipcRenderer.invoke("git:fetch", opts || {}),
+  gitStash: (opts) => ipcRenderer.invoke("git:stash", opts || {}),
   desktopAction: (opts) => ipcRenderer.invoke("desktop:action", opts || {}),
   captureScreenshot: () => ipcRenderer.invoke("desktop:screenshot"),
   importPaths: (paths) => ipcRenderer.invoke("workspace:importPaths", paths || []),
