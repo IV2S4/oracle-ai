@@ -49,8 +49,8 @@ if (!/trackedExec\s*\(/.test(main) || !/cancelAllTrackedExecs\s*\(/.test(main)) 
   failed += 1;
 }
 
-if (!/summarizeExecError\s*\(/.test(main)) {
-  console.error("MISSING summarizeExecError helper in main.js");
+if (!/summarizeExecError/.test(main) || !/lib\/desktop-helpers\.js/.test(main)) {
+  console.error("MISSING summarizeExecError / lib/desktop-helpers.js wiring in main.js");
   failed += 1;
 }
 
@@ -59,12 +59,17 @@ if (!/cancelAllProviderChats\s*\(/.test(main) || !/fetchJsonCancellable\s*\(/.te
   failed += 1;
 }
 
-if (!/function\s+detectDisplayServer\s*\(/.test(main) || !/function\s+captureScreenshotWithFallback\s*\(/.test(main)) {
+if (!/detectDisplayServer/.test(main) || !/function\s+captureScreenshotWithFallback\s*\(/.test(main)) {
   console.error("MISSING Wayland/display screenshot helpers in main.js");
   failed += 1;
 }
-if (!/waylandScreenshotHint\s*\(/.test(main) || !/thumbnailLooksBlank\s*\(/.test(main)) {
-  console.error("MISSING screenshot blank/Wayland hint helpers in main.js");
+const desktopHelpers = fs.readFileSync(path.join(root, "lib", "desktop-helpers.js"), "utf8");
+if (!/function\s+waylandScreenshotHint\s*\(/.test(desktopHelpers) || !/function\s+thumbnailLooksBlank\s*\(/.test(desktopHelpers)) {
+  console.error("MISSING screenshot blank/Wayland hint helpers in lib/desktop-helpers.js");
+  failed += 1;
+}
+if (!/thumbnailLooksBlank\s*\(/.test(main) || !/enrichScreenshotError\s*\(/.test(main)) {
+  console.error("MISSING thumbnailLooksBlank / enrichScreenshotError usage in main.js");
   failed += 1;
 }
 if (!/tool === "screenshot"[\s\S]*captureScreenshotWithFallback/.test(main)) {

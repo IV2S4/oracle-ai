@@ -9,6 +9,12 @@ const { exec, execFile } = require("child_process");
 let McpClientManager = null;
 try { McpClientManager = require("./mcp/client-manager.js").McpClientManager; } catch (e) { console.error("MCP SDK load failed:", e); }
 const { sanitizeGitRef, summarizeGitSyncResult } = require("./lib/git-helpers.js");
+const {
+  summarizeExecError,
+  detectDisplayServer,
+  enrichScreenshotError,
+  thumbnailLooksBlank
+} = require("./lib/desktop-helpers.js");
 
 let workspaceRoot = "";
 let fullAccess = false;
@@ -70,33 +76,6 @@ async function fetchJsonCancellable(url, opts) {
   } finally {
     releaseChatAbort(ctrl);
   }
-}
-
-function summarizeExecError(error, stdout, stderr, limits = {}) {
-  const outLim = limits.stdout || 20000;
-  const errLim = limits.stderr || 20000;
-  const timedOut = !!(error && (error.killed || /ETIMEDOUT|timed out/i.test(String(error.message || ""))));
-  let code = 0;
-  if (error) {
-    if (typeof error.code === "number") code = error.code;
-    else if (timedOut) code = 124;
-    else code = 1;
-  }
-  let errText = String(stderr || "");
-  if (timedOut) {
-    const tip = "TIMEOUT: comando cancelado por tiempo limite";
-    errText = errText ? (tip + "\n" + errText) : tip;
-  } else if (error && error.message && !errText) {
-    errText = String(error.message);
-  }
-  return {
-    code,
-    stdout: String(stdout || "").slice(0, outLim),
-    stderr: errText.slice(0, errLim),
-    timedOut,
-    canceled: false,
-    signal: (error && error.signal) || null
-  };
 }
 
 function killChildTree(child) {
@@ -1003,84 +982,6 @@ function runPowerShell(script, timeout = 20000) {
       resolve({ code: error && typeof error.code === "number" ? error.code : 0, stdout: String(stdout || "").slice(0, 12000), stderr: String(stderr || "").slice(0, 12000) });
     });
   });
-}
-
-function detectDisplayServer() {
-  if (process.platform === "win32") {
-    return { platform: "win32", sessionType: "windows", wayland: false, x11: false, display: "", waylandDisplay: "" };
-  }
-  if (process.platform === "darwin") {
-    return { platform: "darwin", sessionType: "aqua", wayland: false, x11: false, display: "", waylandDisplay: "" };
-  }
-  const session = String(process.env.XDG_SESSION_TYPE || "").toLowerCase();
-  const waylandDisplay = String(process.env.WAYLAND_DISPLAY || "");
-  const xDisplay = String(process.env.DISPLAY || "");
-  const wayland = session === "wayland" || (!!waylandDisplay && session !== "x11");
-  const x11 = session === "x11" || (!!xDisplay && !wayland);
-  return {
-    platform: process.platform,
-    sessionType: session || (wayland ? "wayland" : (x11 ? "x11" : "unknown")),
-    wayland,
-    x11,
-    display: xDisplay,
-    waylandDisplay
-  };
-}
-
-function waylandScreenshotHint() {
-  return [
-    "Linux Wayland often blocks Electron desktopCapturer until screen-share is allowed.",
-    "When the portal/prompt appears, allow ORACLE / Electron to share the screen.",
-    "Install/enable xdg-desktop-portal + a backend (e.g. xdg-desktop-portal-gnome/kde/wlr).",
-    "Workarounds: log into an X11 session, or launch with ELECTRON_OZONE_PLATFORM_HINT=x11.",
-    "PipeWire must be running for modern Wayland capture."
-  ].join(" ");
-}
-
-function enrichScreenshotError(code, detail) {
-  const display = detectDisplayServer();
-  const parts = [String(code || "SCREENSHOT_FAILED")];
-  if (detail) parts.push(String(detail));
-  parts.push("session=" + (display.sessionType || "unknown"));
-  if (display.wayland) {
-    parts.push("WAYLAND_SCREEN_CAPTURE: " + waylandScreenshotHint());
-  } else if (display.platform === "linux" && !display.x11 && !display.wayland) {
-    parts.push("HINT: could not detect X11/Wayland (check DISPLAY / WAYLAND_DISPLAY / XDG_SESSION_TYPE).");
-  }
-  const err = new Error(parts.join(" | "));
-  err.code = String(code || "SCREENSHOT_FAILED");
-  err.displayServer = display;
-  return err;
-}
-
-function thumbnailLooksBlank(nativeImage) {
-  if (!nativeImage) return true;
-  try {
-    if (typeof nativeImage.isEmpty === "function" && nativeImage.isEmpty()) return true;
-  } catch (_) {}
-  let size = { width: 0, height: 0 };
-  try { size = nativeImage.getSize() || size; } catch (_) {}
-  if (!size.width || !size.height || size.width < 2 || size.height < 2) return true;
-  try {
-    if (typeof nativeImage.toBitmap !== "function") return false;
-    const bitmap = nativeImage.toBitmap();
-    if (!bitmap || !bitmap.length) return true;
-    const step = Math.max(16, Math.floor(bitmap.length / 6000) * 4) || 16;
-    let lit = 0;
-    for (let i = 0; i + 3 < bitmap.length; i += step) {
-      const b = bitmap[i];
-      const g = bitmap[i + 1];
-      const r = bitmap[i + 2];
-      const a = bitmap[i + 3];
-      if (a > 10 && (r > 12 || g > 12 || b > 12)) {
-        lit += 1;
-        if (lit > 4) return false;
-      }
-    }
-    return lit <= 4;
-  } catch (_) {
-    return false;
-  }
 }
 
 async function captureScreenshotElectron() {
@@ -2035,7 +1936,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.19",
+          version: "2.9.20",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -2369,7 +2270,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.19",
+      version: "2.9.20",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,
