@@ -8,7 +8,13 @@ const os = require("os");
 const { exec, execFile } = require("child_process");
 let McpClientManager = null;
 try { McpClientManager = require("./mcp/client-manager.js").McpClientManager; } catch (e) { console.error("MCP SDK load failed:", e); }
-const { sanitizeGitRef, summarizeGitSyncResult } = require("./lib/git-helpers.js");
+const {
+  sanitizeGitRef,
+  summarizeGitSyncResult,
+  resolveGitCommitPlan,
+  emptyStagedCommitResult,
+  summarizeGitCommitResult
+} = require("./lib/git-helpers.js");
 const {
   summarizeExecError,
   detectDisplayServer,
@@ -856,15 +862,34 @@ ipcMain.handle("git:diff", async (_evt, opts = {}) => {
   };
 });
 
-ipcMain.handle("git:commit", async (_evt, opts = {}) => {
+async function runGitCommit(opts = {}) {
   if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
   if (!workspaceRoot) throw new Error("NO_WORKSPACE");
-  const message = String(opts.message || opts.msg || "").trim();
-  if (!message) throw new Error("NO_MESSAGE");
-  if (opts.addAll !== false) await gitExec(workspaceRoot, "add -A");
-  const r = await gitExec(workspaceRoot, "commit -m " + JSON.stringify(message));
-  return { code: r.code, stdout: r.stdout, stderr: r.stderr, timedOut: !!r.timedOut, canceled: !!r.canceled };
-});
+  const plan = resolveGitCommitPlan(opts);
+  if (!plan.message) throw new Error("NO_MESSAGE");
+  if (plan.mode === "all") {
+    const add = await gitExec(workspaceRoot, "add -A");
+    if (add.timedOut || add.canceled || add.code !== 0) {
+      return summarizeGitCommitResult(add, plan);
+    }
+  } else if (plan.mode === "paths") {
+    for (const p of plan.paths) {
+      const add = await gitExec(workspaceRoot, "add -- " + JSON.stringify(p));
+      if (add.timedOut || add.canceled || add.code !== 0) {
+        return summarizeGitCommitResult(add, plan);
+      }
+    }
+  } else {
+    // stagedOnly: require a non-empty index (diff --cached --quiet → exit 1 when staged changes exist)
+    const staged = await gitExec(workspaceRoot, "diff --cached --quiet");
+    if (staged.timedOut || staged.canceled) return summarizeGitCommitResult(staged, plan);
+    if (staged.code === 0) return emptyStagedCommitResult();
+  }
+  const r = await gitExec(workspaceRoot, "commit -m " + JSON.stringify(plan.message));
+  return summarizeGitCommitResult(r, plan);
+}
+
+ipcMain.handle("git:commit", async (_evt, opts = {}) => runGitCommit(opts || {}));
 
 ipcMain.handle("git:log", async (_evt, opts = {}) => {
   if (!workspaceRoot) throw new Error("NO_WORKSPACE");
@@ -1873,7 +1898,7 @@ const ORACLE_BUILTIN_MCP_TOOLS = [
   { name: "git_branch", description: "Rama actual y lista de ramas", server: "oracle-builtin" },
   { name: "git_pull", description: "git pull --ff-only (Full Access; sin push; errores tipados NON_FF/CONFLICT/DIRTY…)", server: "oracle-builtin" },
   { name: "git_fetch", description: "git fetch --prune (Full Access; sin merge ni push)", server: "oracle-builtin" },
-  { name: "git_commit", description: "Commit git (Full Access)", server: "oracle-builtin" },
+  { name: "git_commit", description: "Commit git (Full Access; stagedOnly omite add -A; errores tipados NO_STAGED/NOTHING_TO_COMMIT)", server: "oracle-builtin" },
   { name: "cancel_exec", description: "Cancelar comandos locales en curso", server: "oracle-builtin" },
   { name: "desktop_action", description: "Control de escritorio (Full Access)", server: "oracle-builtin" },
   { name: "open_preview", description: "Servir carpeta estatica y abrir navegador", server: "oracle-builtin" },
@@ -1936,7 +1961,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.20",
+          version: "2.9.21",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -2160,12 +2185,13 @@ async function executeBuiltinMcpTool(tool, args) {
     return summarizeGitSyncResult(r, "fetch");
   }
   if (tool === "git_commit") {
-    if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
-    if (!workspaceRoot) throw new Error("NO_WORKSPACE");
-    const msg = String(args.message || args.msg || "oracle commit").replace(/"/g, "'");
-    await gitExec(workspaceRoot, "add -A");
-    const r = await gitExec(workspaceRoot, "commit -m \"" + msg + "\"");
-    return { code: r.code || 0, stdout: r.stdout || "", stderr: r.stderr || "", timedOut: !!r.timedOut, canceled: !!r.canceled };
+    return await runGitCommit({
+      message: args.message || args.msg || "oracle commit",
+      stagedOnly: args.stagedOnly === true || args.staged === true,
+      addAll: args.addAll,
+      path: args.path,
+      paths: args.paths
+    });
   }
   if (tool === "desktop_action") {
     if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
@@ -2270,7 +2296,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.20",
+      version: "2.9.21",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,

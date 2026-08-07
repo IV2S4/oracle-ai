@@ -6,7 +6,11 @@ const assert = require("assert");
 const {
   sanitizeGitRef,
   classifyGitSyncFailure,
-  summarizeGitSyncResult
+  summarizeGitSyncResult,
+  resolveGitCommitPlan,
+  classifyGitCommitFailure,
+  emptyStagedCommitResult,
+  summarizeGitCommitResult
 } = require("../lib/git-helpers.js");
 
 let failed = 0;
@@ -100,6 +104,41 @@ check("summarizeGitSyncResult success + failure", () => {
 check("timeout / canceled classification", () => {
   assert.strictEqual(classifyGitSyncFailure({ code: 124, timedOut: true, stderr: "TIMEOUT" }, "pull").error, "TIMEOUT");
   assert.strictEqual(classifyGitSyncFailure({ code: 130, canceled: true, stderr: "CANCELED" }, "fetch").error, "CANCELED");
+});
+
+check("resolveGitCommitPlan modes", () => {
+  assert.strictEqual(resolveGitCommitPlan({ message: "x" }).mode, "all");
+  assert.strictEqual(resolveGitCommitPlan({ message: "x", stagedOnly: true }).mode, "staged");
+  assert.strictEqual(resolveGitCommitPlan({ message: "x", addAll: false }).mode, "staged");
+  assert.strictEqual(resolveGitCommitPlan({ message: "x", staged: true }).mode, "staged");
+  const paths = resolveGitCommitPlan({ message: "x", paths: ["a.js", " b.js "] });
+  assert.strictEqual(paths.mode, "paths");
+  assert.deepStrictEqual(paths.paths, ["a.js", "b.js"]);
+  assert.strictEqual(resolveGitCommitPlan({ message: "x", path: "only.js", stagedOnly: true }).mode, "paths");
+});
+
+check("summarizeGitCommitResult + empty staged", () => {
+  const empty = emptyStagedCommitResult();
+  assert.strictEqual(empty.ok, false);
+  assert.strictEqual(empty.error, "NO_STAGED");
+  assert.match(empty.hint, /index/i);
+
+  const ok = summarizeGitCommitResult({ code: 0, stdout: "[main abc] msg\n", stderr: "" }, { mode: "staged", stagedOnly: true, addAll: false, message: "msg" });
+  assert.strictEqual(ok.ok, true);
+  assert.strictEqual(ok.error, null);
+  assert.match(ok.hint, /staged/i);
+
+  const nothing = summarizeGitCommitResult({
+    code: 1,
+    stdout: "",
+    stderr: "nothing to commit, working tree clean"
+  }, { mode: "all", addAll: true });
+  assert.strictEqual(nothing.error, "NOTHING_TO_COMMIT");
+
+  assert.strictEqual(classifyGitCommitFailure({
+    code: 128,
+    stderr: "Author identity unknown\n*** Please tell me who you are."
+  }, { mode: "all" }).error, "NO_IDENT");
 });
 
 if (failed) {
