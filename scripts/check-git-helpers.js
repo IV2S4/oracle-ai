@@ -13,7 +13,10 @@ const {
   classifyGitCommitFailure,
   emptyStagedCommitResult,
   emptyAmendNoopResult,
+  emptyAmendPublishedResult,
   summarizeGitCommitResult,
+  parseBranchStatusLine,
+  assessAmendSafety,
   sanitizeStashRef,
   resolveGitStashPlan,
   parseStashList,
@@ -132,12 +135,77 @@ check("resolveGitCommitPlan amend / noEdit", () => {
   assert.strictEqual(amendMsg.amend, true);
   assert.strictEqual(amendMsg.noEdit, false);
   assert.strictEqual(amendMsg.mode, "staged");
+  assert.strictEqual(amendMsg.forceAmend, false);
   const amendNoEdit = resolveGitCommitPlan({ amend: true, stagedOnly: true });
   assert.strictEqual(amendNoEdit.amend, true);
   assert.strictEqual(amendNoEdit.noEdit, true);
   assert.strictEqual(amendNoEdit.message, "");
   const forceNoEdit = resolveGitCommitPlan({ message: "ignored-if-noEdit", amend: true, noEdit: true });
   assert.strictEqual(forceNoEdit.noEdit, true);
+  const forced = resolveGitCommitPlan({ amend: true, forceAmend: true, message: "x" });
+  assert.strictEqual(forced.forceAmend, true);
+  assert.strictEqual(resolveGitCommitPlan({ forceAmend: true, message: "x" }).forceAmend, false);
+});
+
+check("parseBranchStatusLine ahead/behind/upstream", () => {
+  const synced = parseBranchStatusLine("## main...origin/main");
+  assert.strictEqual(synced.branch, "main");
+  assert.strictEqual(synced.upstream, "origin/main");
+  assert.strictEqual(synced.ahead, 0);
+  assert.strictEqual(synced.behind, 0);
+
+  const ahead = parseBranchStatusLine("main...origin/main [ahead 2]");
+  assert.strictEqual(ahead.ahead, 2);
+  assert.strictEqual(ahead.behind, 0);
+
+  const both = parseBranchStatusLine("## feature/x...origin/feature/x [ahead 1, behind 3]");
+  assert.strictEqual(both.branch, "feature/x");
+  assert.strictEqual(both.ahead, 1);
+  assert.strictEqual(both.behind, 3);
+
+  const gone = parseBranchStatusLine("## main...origin/main [gone]");
+  assert.strictEqual(gone.gone, true);
+  assert.strictEqual(gone.upstream, "origin/main");
+
+  const local = parseBranchStatusLine("## topic");
+  assert.strictEqual(local.branch, "topic");
+  assert.strictEqual(local.upstream, null);
+  assert.strictEqual(local.ahead, null);
+
+  const det = parseBranchStatusLine("## HEAD (no branch)");
+  assert.strictEqual(det.detached, true);
+});
+
+check("assessAmendSafety published vs local tip", () => {
+  const published = assessAmendSafety({ upstream: "origin/main", ahead: 0, behind: 0 });
+  assert.strictEqual(published.safe, false);
+  assert.strictEqual(published.published, true);
+  assert.strictEqual(published.error, "AMEND_PUBLISHED");
+  assert.match(published.hint, /forceAmend/i);
+
+  const behind = assessAmendSafety({ upstream: "origin/main", ahead: 0, behind: 2 });
+  assert.strictEqual(behind.safe, false);
+  assert.strictEqual(behind.error, "AMEND_PUBLISHED");
+
+  const localTip = assessAmendSafety({ upstream: "origin/main", ahead: 1, behind: 0 });
+  assert.strictEqual(localTip.safe, true);
+  assert.strictEqual(localTip.error, null);
+
+  const diverged = assessAmendSafety({ upstream: "origin/main", ahead: 2, behind: 1 });
+  assert.strictEqual(diverged.safe, true);
+
+  const forced = assessAmendSafety({ upstream: "origin/main", ahead: 0 }, { forceAmend: true });
+  assert.strictEqual(forced.safe, true);
+  assert.strictEqual(forced.force, true);
+
+  assert.strictEqual(assessAmendSafety({ upstream: null, ahead: null }).safe, true);
+  assert.strictEqual(assessAmendSafety({ detached: true }).safe, true);
+  assert.strictEqual(assessAmendSafety({ upstream: "origin/main", gone: true }).safe, true);
+
+  const refused = emptyAmendPublishedResult(published);
+  assert.strictEqual(refused.ok, false);
+  assert.strictEqual(refused.error, "AMEND_PUBLISHED");
+  assert.strictEqual(refused.published, true);
 });
 
 check("parsePorcelainLine + summarizePorcelainFiles counts", () => {

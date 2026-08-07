@@ -152,6 +152,19 @@ if (!/emptyAmendNoopResult/.test(main) || !/summarizePorcelainFiles/.test(main) 
   console.error("MISSING git amend / porcelain count wiring in main.js");
   failed += 1;
 }
+if (!/assessAmendSafety/.test(main) || !/emptyAmendPublishedResult/.test(main) || !/parseBranchStatusLine/.test(main) || !/forceAmend/.test(main)) {
+  console.error("MISSING amend safety (AMEND_PUBLISHED / forceAmend) wiring in main.js");
+  failed += 1;
+}
+const gitHelpers = fs.readFileSync(path.join(root, "lib", "git-helpers.js"), "utf8");
+if (!/assessAmendSafety/.test(gitHelpers) || !/parseBranchStatusLine/.test(gitHelpers) || !/emptyAmendPublishedResult/.test(gitHelpers)) {
+  console.error("MISSING amend safety helpers in lib/git-helpers.js");
+  failed += 1;
+}
+if (!/function\s+assessAmendSafetyUi\s*\(/.test(html) || !/data-act=\"toggle-commit-force-amend\"/.test(html) || !/AMEND_PUBLISHED/.test(html) || !/commitForceAmend/.test(html)) {
+  console.error("MISSING amend safety UI in ORACLE.html");
+  failed += 1;
+}
 if (!/resolveGitStashPlan/.test(main) || !/summarizeGitStashResult/.test(main) || !/function\s+runGitStash\s*\(/.test(main) || !/stash push/.test(main)) {
   console.error("MISSING git stash helpers wiring in main.js");
   failed += 1;
@@ -165,8 +178,8 @@ if (!/git_stash/.test(main)) {
   failed += 1;
 }
 const mcpServer = fs.readFileSync(path.join(root, "mcp", "oracle-mcp-server.mjs"), "utf8");
-if (!/oracle_git_commit/.test(mcpServer) || !/amend/.test(mcpServer)) {
-  console.error("MISSING oracle_git_commit amend support in mcp/oracle-mcp-server.mjs");
+if (!/oracle_git_commit/.test(mcpServer) || !/amend/.test(mcpServer) || !/forceAmend/.test(mcpServer)) {
+  console.error("MISSING oracle_git_commit amend/forceAmend support in mcp/oracle-mcp-server.mjs");
   failed += 1;
 }
 if (!/oracle_git_stash/.test(mcpServer)) {

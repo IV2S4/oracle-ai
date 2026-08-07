@@ -599,7 +599,7 @@ body{
     { id: 122, name: "Arquitecto IA local/offline", instruction: "Cuando el usuario quiera capacidades sin API keys ni pagos, prioriza opciones locales o browser-native: WebLLM para LLM con WebGPU, Transformers.js para vision/audio/NLP en navegador, Canvas/WebCodecs/MediaRecorder para video local, y modelos open-weight cuando el equipo lo soporte. Explica limites de GPU/RAM y propone integraciones incrementales y reversibles.", on: true, builtIn: true },
     { id: 123, name: "Director de video AI", instruction: "Para video, convierte prompts en direccion cinematografica: duracion, plano, camara, movimiento, lente, iluminacion, ritmo, escena, estilo, resolucion y formato. Si hay modo local, genera escenas procedural/canvas exportables; si hay modo AI, prepara prompts compatibles con Puter txt2vid/Veo/Sora.", on: true, builtIn: true },
     { id: 124, name: "Cursor Code Surgeon", instruction: "Edita codigo como Cursor/Claude Code: siempre lee readFile antes de cambiar; prefiere patchFile/editFile con oldText/newText exactos en lugar de reescribir archivos enteros; usa grep para localizar simbolos; despues de cada cambio ejecuta runBuild o runTest; si falla, analiza stderr, corrige y reintenta hasta exit 0.", on: true, builtIn: true },
-    { id: 125, name: "Git workflow local", instruction: "Antes de cambios grandes usa gitStatus/gitBranch/gitLog; tras editar revisa gitDiff; si el usuario pide actualizar: primero gitFetch para inspeccionar remotos, luego gitPull (ff-only, sin push). Si gitPull falla con DIRTY_WORKTREE: gitStash action:push (includeUntracked si hace falta), luego gitPull, luego pop/apply. Si NON_FF/CONFLICT, explica el hint y no fuerces merge/rebase/push. gitCommit solo si el usuario lo pide: add -A por defecto; stagedOnly/amend tipados. gitStash: list/show (lectura) o push/pop/apply/drop (Full Access). Nunca hagas commit sin mensaje claro ni push remoto.", on: true, builtIn: true },
+    { id: 125, name: "Git workflow local", instruction: "Antes de cambios grandes usa gitStatus/gitBranch/gitLog; tras editar revisa gitDiff; si el usuario pide actualizar: primero gitFetch para inspeccionar remotos, luego gitPull (ff-only, sin push). Si gitPull falla con DIRTY_WORKTREE: gitStash action:push (includeUntracked si hace falta), luego gitPull, luego pop/apply. Si NON_FF/CONFLICT, explica el hint y no fuerces merge/rebase/push. gitCommit solo si el usuario lo pide: add -A por defecto; stagedOnly/amend tipados. Si amend falla con AMEND_PUBLISHED (HEAD ya en upstream), NO uses forceAmend salvo que el usuario lo pida explicitamente. gitStash: list/show (lectura) o push/pop/apply/drop (Full Access). Nunca hagas commit sin mensaje claro ni push remoto.", on: true, builtIn: true },
     { id: 126, name: "Brand & Visual Designer", instruction: "Para webs/apps: define marca, tipografias expresivas (no Inter/Roboto/Arial), paleta cromatica con 2+ acentos saturados, atmosfera (gradientes/imagen), hero full-bleed y jerarquia clara. PROHIBIDO monocromo blanco/negro/gris salvo pedido explicito. Evita cards innecesarias, pills genericos y layouts plantilla.", on: true, builtIn: true },
     { id: 127, name: "Frontend Performance", instruction: "Optimiza Core Web Vitals: reduce JS/CSS, lazy-load imagenes, tipografia eficiente, evitar layout shift, estados de carga, y entrega HTML usable sin frameworks pesados salvo que el brief lo pida.", on: true, builtIn: true },
     { id: 128, name: "Security Reviewer", instruction: "Revisa XSS, inyeccion, secretos en cliente, auth/CORS debil, path traversal, comandos peligrosos y dependencias dudosas. Prioriza hallazgos criticos con remediacion concreta antes del resumen.", on: true, builtIn: true },
@@ -815,7 +815,7 @@ body{
 
   function detectLang() { try { var n = (navigator.language || "es").slice(0, 2).toLowerCase(); for (var i = 0; i < LANGS.length; i++) if (LANGS[i].code === n) return n; return "es"; } catch (e) { return "es"; } }
 
-  var ORACLE_FALLBACK_VERSION = "2.9.26";
+  var ORACLE_FALLBACK_VERSION = "2.9.27";
   var activeProviderAbort = null;
 
   function beginProviderRequest() {
@@ -867,7 +867,8 @@ body{
     var parts = [head + " (exit " + (r.code != null ? r.code : "?") + ")"];
     if (r.hint) parts.push("hint: " + r.hint);
     if (r.stdout) parts.push(String(r.stdout).slice(0, 2000));
-    if (r.stderr && r.stderr !== "NO_STAGED" && r.stderr !== "AMEND_NOOP") parts.push("[stderr]\n" + String(r.stderr).slice(0, 1000));
+    if (r.stderr && r.stderr !== "NO_STAGED" && r.stderr !== "AMEND_NOOP" && r.stderr !== "AMEND_PUBLISHED") parts.push("[stderr]\n" + String(r.stderr).slice(0, 1000));
+    if (r.error === "AMEND_PUBLISHED" && r.upstream) parts.push("upstream: " + r.upstream + (r.ahead != null ? (" ahead=" + r.ahead) : "") + (r.behind != null ? (" behind=" + r.behind) : ""));
     return parts.join("\n");
   }
   function formatGitStashResult(r) {
@@ -918,6 +919,32 @@ body{
       });
     }
     return { staged: staged, unstaged: unstaged, untracked: untracked, total: (gs.files || []).length, dirty: staged + unstaged + untracked > 0 };
+  }
+  /** Mirror of lib/git-helpers assessAmendSafety for workspace UI. */
+  function assessAmendSafetyUi(gs) {
+    gs = gs || S.gitStatus || {};
+    var t = gs.tracking || {};
+    var upstream = gs.upstream != null ? gs.upstream : t.upstream;
+    var ahead = gs.ahead != null ? gs.ahead : t.ahead;
+    var behind = gs.behind != null ? gs.behind : t.behind;
+    var gone = !!(t.gone);
+    var detached = !!(t.detached);
+    var force = S.workspace && S.workspace.commitForceAmend === true;
+    if (force) return { safe: true, published: false, force: true, hint: "Amend forzado (puede reescribir publicado)." };
+    if (detached || !upstream) return { safe: true, published: false, force: false, hint: "" };
+    if (gone) return { safe: true, published: false, force: false, hint: "" };
+    if (ahead == null) return { safe: true, published: false, force: false, hint: "" };
+    if (Number(ahead) > 0) return { safe: true, published: false, force: false, ahead: Number(ahead), upstream: upstream, hint: "" };
+    return {
+      safe: false,
+      published: true,
+      force: false,
+      ahead: Number(ahead) || 0,
+      behind: behind == null ? null : Number(behind),
+      upstream: upstream,
+      error: "AMEND_PUBLISHED",
+      hint: "HEAD ya en " + upstream + ". Activa Force amend solo si quieres reescribir un commit publicado (sin push)."
+    };
   }
   function formatGitSyncChip(sync) {
     if (!sync) return "";
@@ -1064,7 +1091,7 @@ body{
     local: { ollamaBase: "http://127.0.0.1:11434", ollamaReady: false, ollamaModels: [], ollamaError: "", ollamaHint: "", ollamaModel: "", ollamaPreferredMissing: false, lmBase: "http://127.0.0.1:1234/v1", lmReady: false, lmModels: [], lmError: "", lmHint: "", lmModel: "", lmPreferredMissing: false, probing: false, lastProbeAt: 0 },
     google: { connected: false, email: "" }, skills: mergeDefaultSkills([]), newSkill: { name: "", instruction: "" }, attachments: [],
     mcpInfo: null, mcpTools: [], mcpStatus: "",
-    workspace: { root: "", query: "", hits: [], filePath: "", fileText: "", status: "", fullAccess: false, command: "", commandOutput: "", newDir: "", commitMessage: "", commitStagedOnly: false, commitAmend: false },
+    workspace: { root: "", query: "", hits: [], filePath: "", fileText: "", status: "", fullAccess: false, command: "", commandOutput: "", newDir: "", commitMessage: "", commitStagedOnly: false, commitAmend: false, commitForceAmend: false },
     providerBlocked: {},
     dragOver: false,
     saved: false, ttsOn: false, listening: false, voices: [], voiceURI: "", lang: detectLang()
@@ -2923,7 +2950,7 @@ body{
     s += "\n\nMODELO LOCAL PREFERIDO: " + activeLocalModelSelection() + ". La preferencia del selector Ollama/LM Studio persiste al cambiar model-cards; usa esos nombres al hablar de modelos locales (no asumas solo el preset del card).";
     if (isAgentMode()) {
       s += "\n\nMODO AGENTE BUILDER (como Cursor/Claude Code): Eres un ingeniero autonomo que EJECUTA, no un planificador. Flujo: 1) si hay proyecto, listFiles/readFile; 2) escribe o parchea codigo REAL completo; 3) runBuild/runTest; 4) si falla, patch y reintenta. Maximo 24 pasos. Prioriza ACCIONES sobre texto.";
-      s += "\n\nACCIONES BUILDER: {\"type\":\"detectProject\"}, {\"type\":\"grep\",\"pattern\":\"funcName\"}, {\"type\":\"readFile\",\"path\":\"...\"}, {\"type\":\"readFiles\",\"paths\":[\"a.ts\",\"b.ts\"]}, {\"type\":\"patchFile\",\"path\":\"...\",\"oldText\":\"...\",\"newText\":\"...\"}, {\"type\":\"editFile\",...} (alias patch), {\"type\":\"writeFile\",\"path\":\"...\",\"text\":\"...\"} (solo archivos nuevos), {\"type\":\"runBuild\"}, {\"type\":\"runTest\"}, {\"type\":\"runBuild\",\"kind\":\"install\"}, {\"type\":\"runBuild\",\"kind\":\"lint\"}, {\"type\":\"parseErrors\",\"text\":\"stderr...\"}, {\"type\":\"gitStatus\"}, {\"type\":\"gitDiff\",\"path\":\"...\"}, {\"type\":\"gitLog\",\"limit\":20}, {\"type\":\"gitBranch\"}, {\"type\":\"gitFetch\"} (inspeccionar remotos sin merge), {\"type\":\"gitPull\"} (solo si el usuario pide actualizar; ff-only, sin push; errores tipados NON_FF/CONFLICT/DIRTY…), {\"type\":\"gitStash\",\"action\":\"push|list|pop|apply|drop|show\"} (ante DIRTY_WORKTREE: push → pull → pop; includeUntracked/ref opcionales; mutaciones Full Access), {\"type\":\"gitCommit\",\"message\":\"...\"} (solo si el usuario lo pide; add -A por defecto; {\"stagedOnly\":true} o {\"addAll\":false} = solo index; {\"paths\":[\"a.js\"]} stagea rutas; {\"amend\":true} = --amend, message vacio = --no-edit), {\"type\":\"runCommand\",\"command\":\"...\",\"cwd\":\"...\",\"timeout\":90000}.";
+      s += "\n\nACCIONES BUILDER: {\"type\":\"detectProject\"}, {\"type\":\"grep\",\"pattern\":\"funcName\"}, {\"type\":\"readFile\",\"path\":\"...\"}, {\"type\":\"readFiles\",\"paths\":[\"a.ts\",\"b.ts\"]}, {\"type\":\"patchFile\",\"path\":\"...\",\"oldText\":\"...\",\"newText\":\"...\"}, {\"type\":\"editFile\",...} (alias patch), {\"type\":\"writeFile\",\"path\":\"...\",\"text\":\"...\"} (solo archivos nuevos), {\"type\":\"runBuild\"}, {\"type\":\"runTest\"}, {\"type\":\"runBuild\",\"kind\":\"install\"}, {\"type\":\"runBuild\",\"kind\":\"lint\"}, {\"type\":\"parseErrors\",\"text\":\"stderr...\"}, {\"type\":\"gitStatus\"}, {\"type\":\"gitDiff\",\"path\":\"...\"}, {\"type\":\"gitLog\",\"limit\":20}, {\"type\":\"gitBranch\"}, {\"type\":\"gitFetch\"} (inspeccionar remotos sin merge), {\"type\":\"gitPull\"} (solo si el usuario pide actualizar; ff-only, sin push; errores tipados NON_FF/CONFLICT/DIRTY…), {\"type\":\"gitStash\",\"action\":\"push|list|pop|apply|drop|show\"} (ante DIRTY_WORKTREE: push → pull → pop; includeUntracked/ref opcionales; mutaciones Full Access), {\"type\":\"gitCommit\",\"message\":\"...\"} (solo si el usuario lo pide; add -A por defecto; {\"stagedOnly\":true} o {\"addAll\":false} = solo index; {\"paths\":[\"a.js\"]} stagea rutas; {\"amend\":true} = --amend, message vacio = --no-edit; AMEND_PUBLISHED si HEAD ya en upstream — {\"forceAmend\":true} solo con OK del usuario), {\"type\":\"runCommand\",\"command\":\"...\",\"cwd\":\"...\",\"timeout\":90000}.";
       s += "\n\nREGLA CURSOR: NUNCA escribas 'Paso 1/Paso 2' ni bloques ```json sueltos con una accion. Emite UN solo bloque ```oracle-actions con {\"actions\":[...]} y el contenido COMPLETO de cada archivo. EJECUTA: crea, edita, instala, compila, arregla errores en bucle. En updates: PRESERVA lo que funciona — usa patchFile, NO deletePath ni reescribas el proyecto entero salvo que el usuario lo pida.";
       s += "\n\nCALIDAD UI PRO + ORIGINALIDAD (CRITICO — builds feos = FALLO):\n"
         + "OBLIGATORIO en cada web: 1) <link> Google Fonts expresivas (NO Inter/Roboto/Arial/system), 2) CSS embebido >=400 lineas utiles O styles.css completo con :root variables, flex/grid, clamp(), gradientes, 3) hero full-bleed con imagen Unsplash https://images.unsplash.com/... (nunca rutas relativas img/, ./assets, fotos locales), 4) paleta cromatica (2+ acentos saturados; PROHIBIDO solo blanco/gris), 5) tipografia display + body distintas, 6) espaciado generoso (padding secciones 64–96px), 7) formularios estilizados (inputs con border-radius, focus ring, boton CTA con gradiente), 8) minimo 4 secciones + nav + footer, 9) JS de interaccion (menu/filtros/form).\n"
@@ -3521,7 +3548,8 @@ body{
               path: a.path,
               paths: a.paths,
               amend: a.amend === true,
-              noEdit: a.noEdit === true
+              noEdit: a.noEdit === true,
+              forceAmend: a.forceAmend === true || a.force === true
             };
             var gc = await api.gitCommit(gcOpts).catch(function (e) { return { error: String(e.message || e) }; });
             lines.push(formatGitCommitResult(gc));
@@ -4244,10 +4272,19 @@ body{
     }
     var message = String(S.workspace.commitMessage || "").trim();
     var amend = S.workspace.commitAmend === true;
+    var forceAmend = S.workspace.commitForceAmend === true;
     if (!message && !amend) {
       S.gitSync = { ok: false, op: "commit", error: "EMPTY_MESSAGE", hint: "Escribe un mensaje de commit (o activa Amend para --no-edit).", at: Date.now() };
       render();
       return;
+    }
+    if (amend && !forceAmend) {
+      var pub = assessAmendSafetyUi(S.gitStatus);
+      if (pub && pub.published && !pub.safe) {
+        S.gitSync = { ok: false, op: "amend", error: "AMEND_PUBLISHED", hint: pub.hint || "HEAD ya publicado. Activa Force amend para continuar.", at: Date.now(), upstream: pub.upstream, ahead: pub.ahead, behind: pub.behind };
+        render();
+        return;
+      }
     }
     var onlyStaged = stagedOnly === true || S.workspace.commitStagedOnly === true;
     var hintBusy = amend
@@ -4260,7 +4297,8 @@ body{
       stagedOnly: onlyStaged,
       addAll: onlyStaged ? false : true,
       amend: amend,
-      noEdit: amend && !message
+      noEdit: amend && !message,
+      forceAmend: amend && forceAmend
     }).catch(function (e) {
       return { ok: false, error: String(e.message || e), hint: String(e.message || e) };
     });
@@ -4268,6 +4306,7 @@ body{
     if (r && r.ok) {
       S.workspace.commitMessage = "";
       S.workspace.commitAmend = false;
+      S.workspace.commitForceAmend = false;
     }
     var line = formatGitCommitResult(r);
     S.agentTerminal = S.agentTerminal ? (String(S.agentTerminal).replace(/\s+$/, "") + "\n" + line) : line;
@@ -6097,7 +6136,16 @@ body{
       if (S.gitStatus && S.gitStatus.isRepo) {
         var curBr = (S.gitBranches && S.gitBranches.current) || S.gitStatus.branch || "?";
         var gsc = gitStatusCounts(S.gitStatus);
+        var track = S.gitStatus.tracking || {};
+        var aheadN = S.gitStatus.ahead != null ? S.gitStatus.ahead : track.ahead;
+        var behindN = S.gitStatus.behind != null ? S.gitStatus.behind : track.behind;
+        var upName = S.gitStatus.upstream || track.upstream || "";
+        var abBits = [];
+        if (aheadN != null) abBits.push("↑" + aheadN);
+        if (behindN != null) abBits.push("↓" + behindN);
         var gscLine = gsc.dirty ? (gsc.staged + " staged · " + gsc.unstaged + " unstaged · " + gsc.untracked + " untracked") : "clean";
+        if (abBits.length) gscLine += " · " + abBits.join(" ");
+        if (upName) gscLine += " · " + upName;
         h += '<div class="note" style="font-family:JetBrains Mono,monospace;font-size:11px">Git: ' + esc(curBr) + ' · ' + esc(gscLine) + '</div>';
         if (S.gitBranches && (S.gitBranches.branches || []).length) {
           h += '<div class="git-branch-list">';
@@ -6133,11 +6181,18 @@ body{
         h += '<div class="note" style="font-size:10.5px;margin-top:2px">Stash → Pull ff-only → Pop: recupera dirty worktree sin push</div>';
         h += '<div class="field" style="margin-top:8px"><label>Commit message' + (gsc.staged ? ' <span style="opacity:.7">(' + gsc.staged + ' staged)</span>' : '') + '</label><input data-field="workspace.commitMessage" type="text" placeholder="' + (S.workspace.commitAmend ? 'Amend message (vacio = --no-edit)' : 'Mensaje de commit') + '" value="' + esc(S.workspace.commitMessage || "") + '"/></div>';
         h += '<button class="mini-btn' + (S.workspace.commitAmend ? ' on' : '') + '" data-act="toggle-commit-amend" style="margin:6px 0 2px">' + (S.workspace.commitAmend ? '●' : '○') + ' Amend last commit (sin push)</button>';
+        if (S.workspace.commitAmend) {
+          var amendSafe = assessAmendSafetyUi(S.gitStatus);
+          h += '<button class="mini-btn' + (S.workspace.commitForceAmend ? ' on' : '') + '" data-act="toggle-commit-force-amend" style="margin:2px 0 2px">' + (S.workspace.commitForceAmend ? '●' : '○') + ' Force amend (published tip)</button>';
+          if (amendSafe && amendSafe.published && !S.workspace.commitForceAmend) {
+            h += '<div class="note" style="font-size:10.5px;color:#c9a227;margin:2px 0 4px">' + esc(amendSafe.hint || "HEAD ya publicado en upstream.") + '</div>';
+          }
+        }
         h += '<div class="workspace-actions">';
         h += '<button class="mini-btn" data-act="git-commit-all"' + (S.workspace.fullAccess ? "" : " disabled title=\"Full Access required\"") + '>' + icon("save", 14) + (S.workspace.commitAmend ? ' Amend all' : ' Commit all') + '</button>';
         h += '<button class="mini-btn" data-act="git-commit-staged"' + (S.workspace.fullAccess ? "" : " disabled title=\"Full Access required\"") + '>' + icon("save", 14) + (S.workspace.commitAmend ? ' Amend staged' : ' Commit staged') + (gsc.staged ? ' (' + gsc.staged + ')' : '') + '</button>';
         h += '</div>';
-        h += '<div class="note" style="font-size:10.5px;margin-top:2px">Commit all = add -A · Commit staged = solo index · Amend = --amend (sin push)</div>';
+        h += '<div class="note" style="font-size:10.5px;margin-top:2px">Commit all = add -A · Commit staged = solo index · Amend = --amend (bloquea si HEAD=upstream; Force amend lo permite; sin push)</div>';
       }
       if (S.gitSync) {
         h += '<div class="git-sync-chip' + (S.gitSync.ok ? " ok" : (S.gitSync.ok === false ? " err" : "")) + '">' + esc(formatGitSyncChip(S.gitSync)) + '</div>';
@@ -6258,7 +6313,16 @@ body{
     else if (act === "git-stash-push") { runWorkspaceGitStash("push"); }
     else if (act === "git-stash-pop") { runWorkspaceGitStash("pop"); }
     else if (act === "git-stash-list") { runWorkspaceGitStash("list"); }
-    else if (act === "toggle-commit-amend") { S.workspace.commitAmend = !S.workspace.commitAmend; render(); }
+    else if (act === "toggle-commit-amend") {
+      S.workspace.commitAmend = !S.workspace.commitAmend;
+      if (!S.workspace.commitAmend) S.workspace.commitForceAmend = false;
+      render();
+    }
+    else if (act === "toggle-commit-force-amend") {
+      S.workspace.commitForceAmend = !S.workspace.commitForceAmend;
+      if (S.workspace.commitForceAmend) S.workspace.commitAmend = true;
+      render();
+    }
     else if (act === "git-commit-all") { S.workspace.commitStagedOnly = false; runWorkspaceGitCommit(false); }
     else if (act === "git-commit-staged") { S.workspace.commitStagedOnly = true; runWorkspaceGitCommit(true); }
     else if (act === "toggle-full-access") { setFullAccess(el.classList.contains("full-access-chip")); }

@@ -11,6 +11,9 @@ try { McpClientManager = require("./mcp/client-manager.js").McpClientManager; } 
 const {
   sanitizeGitRef,
   summarizeGitSyncResult,
+  parseBranchStatusLine,
+  assessAmendSafety,
+  emptyAmendPublishedResult,
   parsePorcelainLine,
   summarizePorcelainFiles,
   resolveGitCommitPlan,
@@ -852,12 +855,17 @@ ipcMain.handle("git:status", async () => {
   if (r.timedOut) return { ok: false, isRepo: true, error: "TIMEOUT", stderr: r.stderr };
   if (r.canceled) return { ok: false, isRepo: true, error: "CANCELED", stderr: r.stderr };
   const branchLine = (r.stdout.split("\n").find((l) => l.startsWith("##")) || "").replace(/^##\s*/, "");
+  const tracking = parseBranchStatusLine(branchLine);
   const files = r.stdout.split("\n").map(parsePorcelainLine).filter(Boolean);
   const counts = summarizePorcelainFiles(files);
   return {
     ok: true,
     isRepo: true,
     branch: branchLine,
+    tracking,
+    ahead: tracking.ahead,
+    behind: tracking.behind,
+    upstream: tracking.upstream,
     files,
     counts,
     stagedCount: counts.staged,
@@ -886,6 +894,17 @@ async function runGitCommit(opts = {}) {
   if (!workspaceRoot) throw new Error("NO_WORKSPACE");
   const plan = resolveGitCommitPlan(opts);
   if (!plan.message && !plan.noEdit) throw new Error("NO_MESSAGE");
+  if (plan.amend) {
+    const st = await gitExec(workspaceRoot, "status --porcelain -b");
+    if (st.timedOut || st.canceled) return summarizeGitCommitResult(st, plan);
+    if (st.code !== 0 && /not a git repository/i.test(st.stderr || "")) {
+      return summarizeGitCommitResult(st, plan);
+    }
+    const branchLine = (String(st.stdout || "").split("\n").find((l) => l.startsWith("##")) || "");
+    const tracking = parseBranchStatusLine(branchLine);
+    const safety = assessAmendSafety(tracking, { forceAmend: plan.forceAmend });
+    if (!safety.safe) return emptyAmendPublishedResult(safety);
+  }
   if (plan.mode === "all") {
     const add = await gitExec(workspaceRoot, "add -A");
     if (add.timedOut || add.canceled || add.code !== 0) {
@@ -2104,7 +2123,7 @@ const ORACLE_BUILTIN_MCP_TOOLS = [
   { name: "git_branch", description: "Rama actual y lista de ramas", server: "oracle-builtin" },
   { name: "git_pull", description: "git pull --ff-only (Full Access; sin push; errores tipados NON_FF/CONFLICT/DIRTY…)", server: "oracle-builtin" },
   { name: "git_fetch", description: "git fetch --prune (Full Access; sin merge ni push)", server: "oracle-builtin" },
-  { name: "git_commit", description: "Commit git (Full Access; stagedOnly omite add -A; amend=true → --amend; noEdit con amend; errores tipados NO_STAGED/AMEND_NOOP/NOTHING_TO_COMMIT; sin push)", server: "oracle-builtin" },
+  { name: "git_commit", description: "Commit git (Full Access; stagedOnly omite add -A; amend=true → --amend; noEdit con amend; AMEND_PUBLISHED si HEAD ya esta en upstream (usa forceAmend solo con OK del usuario); errores tipados NO_STAGED/AMEND_NOOP/AMEND_PUBLISHED/NOTHING_TO_COMMIT; sin push)", server: "oracle-builtin" },
   { name: "git_stash", description: "git stash list/show/push/pop/apply/drop (push/pop/apply/drop: Full Access; sin push remoto; util ante DIRTY_WORKTREE)", server: "oracle-builtin" },
   { name: "cancel_exec", description: "Cancelar comandos locales en curso", server: "oracle-builtin" },
   { name: "desktop_action", description: "Control de escritorio (Full Access)", server: "oracle-builtin" },
@@ -2168,7 +2187,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.26",
+          version: "2.9.27",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -2399,7 +2418,8 @@ async function executeBuiltinMcpTool(tool, args) {
       path: args.path,
       paths: args.paths,
       amend: args.amend === true,
-      noEdit: args.noEdit === true
+      noEdit: args.noEdit === true,
+      forceAmend: args.forceAmend === true || args.force === true
     });
   }
   if (tool === "git_stash") {
@@ -2516,7 +2536,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.26",
+      version: "2.9.27",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,
