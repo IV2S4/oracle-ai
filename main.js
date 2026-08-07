@@ -8,6 +8,105 @@ const os = require("os");
 const { exec, execFile } = require("child_process");
 let McpClientManager = null;
 try { McpClientManager = require("./mcp/client-manager.js").McpClientManager; } catch (e) { console.error("MCP SDK load failed:", e); }
+const {
+  sanitizeGitRef,
+  summarizeGitSyncResult,
+  parseBranchStatusLine,
+  assessAmendSafety,
+  summarizeGitStatus,
+  emptyAmendPublishedResult,
+  parsePorcelainLine,
+  summarizePorcelainFiles,
+  resolveGitCommitPlan,
+  emptyStagedCommitResult,
+  emptyAmendNoopResult,
+  summarizeGitCommitResult,
+  resolveGitStashPlan,
+  parseStashList,
+  emptyStashNothingResult,
+  emptyStashPlanErrorResult,
+  truncateStashDiff,
+  summarizeGitStashResult,
+  buildGitStashArgs,
+  stashRefAfterStore
+} = require("./lib/git-helpers.js");
+const {
+  summarizeExecError,
+  detectDisplayServer,
+  macosScreenRecordingSettingsUrl,
+  macosAccessibilitySettingsUrl,
+  isSafeDesktopExternalUrl,
+  describeScreenshotPermissionGuidance,
+  describeAccessibilityPermissionGuidance,
+  describeDesktopUiUnsupported,
+  pickLinuxScreenshotCli,
+  buildLinuxScreenshotArgs,
+  buildMacosScreenshotArgs,
+  pngFileLooksCaptureWorthy,
+  enrichScreenshotError: enrichScreenshotErrorBase,
+  summarizeScreenshotFailure,
+  summarizeWaylandCaptureStack,
+  WAYLAND_PORTAL_BACKENDS,
+  thumbnailLooksBlank
+} = require("./lib/desktop-helpers.js");
+const {
+  isAbortError,
+  makeCanceledError,
+  createChatAbortRegistry,
+  createCancellableFetchJson,
+  createTimedFetchJson,
+  localProviderHint
+} = require("./lib/provider-helpers.js");
+const {
+  stripHtml,
+  requireHttpUrl,
+  requireGithubRepo,
+  normalizeGithubSearchKind,
+  parseDdgHtmlResults,
+  parseDdgLiteResults,
+  parseBingResults,
+  summarizeWebFetchSuccess,
+  summarizeWebFetchPlain,
+  summarizeWebFetchError,
+  classifyMediaContentType,
+  mediaBytesTooSmall,
+  summarizeMediaBinarySuccess,
+  extensionForMime,
+  sanitizeDownloadFilename,
+  resolveMediaSaveSource,
+  mapGithubSearchResults,
+  mapNpmSearchResults,
+  clampGithubListMax,
+  mapGithubIssues,
+  mapGithubPulls,
+  createCancellableTimedFetchText,
+  createCancellableTimedFetchJson,
+  createCancellableTimedFetchBinary,
+  createCancellableTimedFetchHttp,
+  summarizeApiSearchFailure,
+  summarizeMediaFetchFailure,
+  buildHttpRequestInit,
+  summarizeHttpRequestSuccess,
+  summarizeHttpRequestFailure,
+  runWebSearchCascade,
+  MEDIA_MIN_IMAGE_BYTES,
+  MEDIA_MIN_SAVE_BYTES,
+  WEB_SEARCH_ENGINE_TIMEOUT_MS,
+  WEB_FETCH_TIMEOUT_MS,
+  WEB_API_TIMEOUT_MS,
+  WEB_MEDIA_TIMEOUT_MS,
+  WEB_HTTP_TIMEOUT_MS,
+  ORACLE_UA,
+  SEARCH_UA,
+  BING_UA
+} = require("./lib/web-helpers.js");
+const {
+  MCP_TOOL_TIMEOUT_MS,
+  createCancellableTimedMcpCall,
+  summarizeMcpCallFailure,
+  isMcpCanceledError,
+  isMcpTimeoutError
+} = require("./lib/mcp-helpers.js");
 
 let workspaceRoot = "";
 let fullAccess = false;
@@ -25,6 +124,136 @@ let automationTimer = null;
 let storedAutomations = [];
 const ORACLE_PORT = 17830;
 const MCP_BRIDGE_PORT = 17831;
+const activeChildProcs = new Set();
+const chatAbortRegistry = createChatAbortRegistry();
+const webAbortRegistry = createChatAbortRegistry();
+const mcpAbortRegistry = createChatAbortRegistry();
+
+function trackChatAbort() {
+  return chatAbortRegistry.track();
+}
+
+function releaseChatAbort(ctrl) {
+  chatAbortRegistry.release(ctrl);
+}
+
+function cancelAllWebFetches() {
+  return webAbortRegistry.cancelAll();
+}
+
+function cancelAllMcpCalls() {
+  return mcpAbortRegistry.cancelAll();
+}
+
+function cancelAllProviderChats() {
+  const chats = chatAbortRegistry.cancelAll();
+  const web = cancelAllWebFetches();
+  const mcp = cancelAllMcpCalls();
+  return {
+    ok: true,
+    aborted: chats.aborted || 0,
+    abortedWeb: web.aborted || 0,
+    abortedMcp: mcp.aborted || 0
+  };
+}
+
+const runMcpCallCancellableTimed = createCancellableTimedMcpCall({
+  registry: mcpAbortRegistry,
+  isAbortError,
+  defaultTimeoutMs: MCP_TOOL_TIMEOUT_MS
+});
+
+let fetchJsonCancellable = async function fetchJsonCancellableUnavailable() {
+  throw new Error("fetchJsonCancellable not initialized");
+};
+let fetchJsonTimed = async function fetchJsonTimedUnavailable() {
+  throw new Error("fetchJsonTimed not initialized");
+};
+const fetchTextCancellableTimed = createCancellableTimedFetchText({
+  registry: webAbortRegistry,
+  fetchImpl: (...args) => fetch(...args),
+  isAbortError,
+  defaultTimeoutMs: WEB_FETCH_TIMEOUT_MS
+});
+const fetchJsonCancellableTimed = createCancellableTimedFetchJson({
+  registry: webAbortRegistry,
+  fetchImpl: (...args) => fetch(...args),
+  isAbortError,
+  defaultTimeoutMs: WEB_API_TIMEOUT_MS
+});
+const fetchBinaryCancellableTimed = createCancellableTimedFetchBinary({
+  registry: webAbortRegistry,
+  fetchImpl: (...args) => fetch(...args),
+  isAbortError,
+  defaultTimeoutMs: WEB_MEDIA_TIMEOUT_MS
+});
+const fetchHttpCancellableTimed = createCancellableTimedFetchHttp({
+  registry: webAbortRegistry,
+  fetchImpl: (...args) => fetch(...args),
+  isAbortError,
+  defaultTimeoutMs: WEB_HTTP_TIMEOUT_MS
+});
+
+function killChildTree(child) {
+  if (!child || !child.pid) return;
+  try {
+    if (process.platform === "win32") {
+      exec("taskkill /pid " + child.pid + " /T /F", { windowsHide: true }, () => {});
+    } else {
+      try { child.kill("SIGTERM"); } catch (_) {}
+      setTimeout(() => {
+        try { child.kill("SIGKILL"); } catch (_) {}
+      }, 1500);
+    }
+  } catch (_) {}
+}
+
+function trackedExec(command, options = {}) {
+  const opts = Object.assign({ windowsHide: true, maxBuffer: 1024 * 1024 }, options);
+  const outLim = opts.__stdoutLimit || 20000;
+  const errLim = opts.__stderrLimit || 20000;
+  delete opts.__stdoutLimit;
+  delete opts.__stderrLimit;
+  return new Promise((resolve) => {
+    const child = exec(command, opts, (error, stdout, stderr) => {
+      activeChildProcs.delete(child);
+      const result = summarizeExecError(error, stdout, stderr, { stdout: outLim, stderr: errLim });
+      if (child.__oracleCanceled) {
+        result.canceled = true;
+        result.timedOut = false;
+        if (!result.code) result.code = 130;
+        if (!/CANCELED:/i.test(result.stderr)) {
+          result.stderr = ("CANCELED: comando abortado por el usuario\n" + result.stderr).slice(0, errLim);
+        }
+      }
+      resolve(result);
+    });
+    activeChildProcs.add(child);
+    child.__oracleCancel = () => {
+      child.__oracleCanceled = true;
+      killChildTree(child);
+    };
+  });
+}
+
+function cancelAllTrackedExecs() {
+  let killed = 0;
+  for (const child of Array.from(activeChildProcs)) {
+    try {
+      if (typeof child.__oracleCancel === "function") child.__oracleCancel();
+      else killChildTree(child);
+      killed += 1;
+    } catch (_) {}
+  }
+  const chats = cancelAllProviderChats();
+  return {
+    ok: true,
+    killed,
+    abortedChats: chats.aborted || 0,
+    abortedWeb: chats.abortedWeb || 0,
+    abortedMcp: chats.abortedMcp || 0
+  };
+}
 
 function getOracleWindows() {
   return BrowserWindow.getAllWindows().filter((w) => w && !w.isDestroyed());
@@ -497,15 +726,18 @@ ipcMain.handle("workspace:exec", async (_evt, opts = {}) => {
       stdout: "",
       stderr: "SKIP_LONG_LIVED: no se ejecutan servidores (dev/start/vite) en el agente — cuelgan la UI. Usa runBuild kind=build o abre vista previa del index.html.",
       command,
-      skipped: true
+      skipped: true,
+      timedOut: false,
+      canceled: false
     };
   }
-  return await new Promise((resolve) => {
-    exec(command, { cwd, windowsHide: true, timeout: 90000, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
-      resolve({ code: error && typeof error.code === "number" ? error.code : 0, stdout: String(stdout || "").slice(0, 20000), stderr: String(stderr || "").slice(0, 20000) });
-    });
-  });
+  const timeout = Math.min(Math.max(Number(opts.timeout) || 90000, 1000), 300000);
+  const result = await trackedExec(command, { cwd, timeout, __stdoutLimit: 20000, __stderrLimit: 20000 });
+  return Object.assign({ command }, result);
 });
+
+ipcMain.handle("workspace:cancelExec", async () => cancelAllTrackedExecs());
+ipcMain.handle("provider:cancelChat", async () => cancelAllProviderChats());
 
 async function profileAtDir(dir) {
   const out = { type: "unknown", install: null, build: null, test: null, start: null, lint: null, pm: "npm" };
@@ -701,62 +933,280 @@ ipcMain.handle("workspace:build", async (_evt, opts = {}) => {
       skipped: true
     };
   }
-  const result = await new Promise((resolve) => {
-    exec(cmd, { cwd, windowsHide: true, timeout: 120000, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
-      resolve({
-        code: error && typeof error.code === "number" ? error.code : 0,
-        stdout: String(stdout || "").slice(0, 25000),
-        stderr: String(stderr || "").slice(0, 25000),
-        command: cmd,
-        profile: local,
-        cwd: relPath(workspaceRoot, cwd)
-      });
-    });
-  });
-  return result;
+  const result = await trackedExec(cmd, { cwd, timeout: 120000, __stdoutLimit: 25000, __stderrLimit: 25000 });
+  return Object.assign({
+    command: cmd,
+    profile: local,
+    cwd: relPath(workspaceRoot, cwd)
+  }, result);
 });
 
-function gitExec(cwd, args) {
-  return new Promise((resolve) => {
-    exec("git " + args, { cwd, windowsHide: true, timeout: 60000, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
-      resolve({
-        code: error && typeof error.code === "number" ? error.code : 0,
-        stdout: String(stdout || "").slice(0, 30000),
-        stderr: String(stderr || "").slice(0, 15000)
-      });
-    });
+function gitExec(cwd, args, timeout = 60000) {
+  return trackedExec("git " + args, {
+    cwd,
+    timeout,
+    __stdoutLimit: 30000,
+    __stderrLimit: 15000
   });
 }
 
-ipcMain.handle("git:status", async () => {
+async function runGitStatus() {
   if (!workspaceRoot) throw new Error("NO_WORKSPACE");
   const r = await gitExec(workspaceRoot, "status --porcelain -b");
-  if (r.code !== 0 && /not a git repository/i.test(r.stderr)) return { ok: false, isRepo: false, error: "NOT_GIT_REPO" };
+  if (r.code !== 0 && /not a git repository/i.test(r.stderr)) {
+    return summarizeGitStatus({ ok: false, isRepo: false, error: "NOT_GIT_REPO" });
+  }
+  if (r.timedOut) return summarizeGitStatus({ ok: false, isRepo: true, error: "TIMEOUT", stderr: r.stderr });
+  if (r.canceled) return summarizeGitStatus({ ok: false, isRepo: true, error: "CANCELED", stderr: r.stderr });
   const branchLine = (r.stdout.split("\n").find((l) => l.startsWith("##")) || "").replace(/^##\s*/, "");
-  const files = r.stdout.split("\n").filter((l) => l && !l.startsWith("##")).map((l) => ({
-    status: l.slice(0, 2).trim(),
-    path: l.slice(3).trim()
-  }));
-  return { ok: true, isRepo: true, branch: branchLine, files, raw: r.stdout };
-});
+  const tracking = parseBranchStatusLine(branchLine);
+  const files = r.stdout.split("\n").map(parsePorcelainLine).filter(Boolean);
+  const counts = summarizePorcelainFiles(files);
+  return summarizeGitStatus({
+    ok: true,
+    isRepo: true,
+    branch: branchLine,
+    branchRaw: branchLine,
+    branchName: tracking.branch || null,
+    tracking,
+    ahead: tracking.ahead,
+    behind: tracking.behind,
+    upstream: tracking.upstream,
+    files,
+    counts,
+    stagedCount: counts.staged,
+    unstagedCount: counts.unstaged,
+    untrackedCount: counts.untracked,
+    raw: r.stdout
+  });
+}
+
+ipcMain.handle("git:status", async () => runGitStatus());
 
 ipcMain.handle("git:diff", async (_evt, opts = {}) => {
   if (!workspaceRoot) throw new Error("NO_WORKSPACE");
   const staged = opts.staged ? " --staged" : "";
   const file = opts.path ? " -- " + JSON.stringify(String(opts.path)) : "";
   const r = await gitExec(workspaceRoot, "diff" + staged + file);
-  return { code: r.code, diff: (r.stdout || r.stderr || "").slice(0, 40000) };
+  return {
+    code: r.code,
+    diff: (r.stdout || r.stderr || "").slice(0, 40000),
+    timedOut: !!r.timedOut,
+    canceled: !!r.canceled,
+    stderr: r.stderr || ""
+  };
 });
 
-ipcMain.handle("git:commit", async (_evt, opts = {}) => {
+async function runGitCommit(opts = {}) {
   if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
   if (!workspaceRoot) throw new Error("NO_WORKSPACE");
-  const message = String(opts.message || opts.msg || "").trim();
-  if (!message) throw new Error("NO_MESSAGE");
-  if (opts.addAll !== false) await gitExec(workspaceRoot, "add -A");
-  const r = await gitExec(workspaceRoot, "commit -m " + JSON.stringify(message));
-  return { code: r.code, stdout: r.stdout, stderr: r.stderr };
+  const plan = resolveGitCommitPlan(opts);
+  if (!plan.message && !plan.noEdit) throw new Error("NO_MESSAGE");
+  if (plan.amend) {
+    const st = await gitExec(workspaceRoot, "status --porcelain -b");
+    if (st.timedOut || st.canceled) return summarizeGitCommitResult(st, plan);
+    if (st.code !== 0 && /not a git repository/i.test(st.stderr || "")) {
+      return summarizeGitCommitResult(st, plan);
+    }
+    const branchLine = (String(st.stdout || "").split("\n").find((l) => l.startsWith("##")) || "");
+    const tracking = parseBranchStatusLine(branchLine);
+    const safety = assessAmendSafety(tracking, { forceAmend: plan.forceAmend });
+    if (!safety.safe) return emptyAmendPublishedResult(safety);
+  }
+  if (plan.mode === "all") {
+    const add = await gitExec(workspaceRoot, "add -A");
+    if (add.timedOut || add.canceled || add.code !== 0) {
+      return summarizeGitCommitResult(add, plan);
+    }
+  } else if (plan.mode === "paths") {
+    for (const p of plan.paths) {
+      const add = await gitExec(workspaceRoot, "add -- " + JSON.stringify(p));
+      if (add.timedOut || add.canceled || add.code !== 0) {
+        return summarizeGitCommitResult(add, plan);
+      }
+    }
+  } else {
+    // stagedOnly: require a non-empty index unless amend can reword HEAD
+    const staged = await gitExec(workspaceRoot, "diff --cached --quiet");
+    if (staged.timedOut || staged.canceled) return summarizeGitCommitResult(staged, plan);
+    if (staged.code === 0) {
+      if (plan.amend && plan.noEdit) return emptyAmendNoopResult();
+      if (!plan.amend) return emptyStagedCommitResult();
+      // amend + new message with empty index → message-only reword
+    }
+  }
+  if (plan.amend && plan.noEdit && plan.mode !== "staged") {
+    const staged = await gitExec(workspaceRoot, "diff --cached --quiet");
+    if (staged.timedOut || staged.canceled) return summarizeGitCommitResult(staged, plan);
+    if (staged.code === 0) return emptyAmendNoopResult();
+  }
+  const commitArgs = plan.amend
+    ? (plan.noEdit ? "commit --amend --no-edit" : "commit --amend -m " + JSON.stringify(plan.message))
+    : "commit -m " + JSON.stringify(plan.message);
+  const r = await gitExec(workspaceRoot, commitArgs);
+  return summarizeGitCommitResult(r, plan);
+}
+
+ipcMain.handle("git:commit", async (_evt, opts = {}) => runGitCommit(opts || {}));
+
+ipcMain.handle("git:log", async (_evt, opts = {}) => {
+  if (!workspaceRoot) throw new Error("NO_WORKSPACE");
+  const n = Math.min(Math.max(Number(opts.limit) || 20, 1), 100);
+  const pathArg = opts.path ? " -- " + JSON.stringify(String(opts.path)) : "";
+  const r = await gitExec(workspaceRoot, "log -n " + n + " --pretty=format:%H%x09%h%x09%an%x09%ae%x09%cI%x09%s" + pathArg);
+  if (r.code !== 0 && /not a git repository/i.test(r.stderr)) {
+    return { ok: false, isRepo: false, error: "NOT_GIT_REPO", commits: [] };
+  }
+  if (r.timedOut) return { ok: false, isRepo: true, error: "TIMEOUT", commits: [], stderr: r.stderr };
+  if (r.canceled) return { ok: false, isRepo: true, error: "CANCELED", commits: [], stderr: r.stderr };
+  if (r.code !== 0) return { ok: false, isRepo: true, error: r.stderr || "GIT_LOG_FAILED", commits: [], code: r.code };
+  const commits = String(r.stdout || "").split("\n").filter(Boolean).map((line) => {
+    const p = line.split("\t");
+    return {
+      hash: p[0] || "",
+      short: p[1] || "",
+      author: p[2] || "",
+      email: p[3] || "",
+      date: p[4] || "",
+      subject: p.slice(5).join("\t") || ""
+    };
+  });
+  return { ok: true, isRepo: true, commits, count: commits.length };
 });
+
+ipcMain.handle("git:branch", async () => {
+  if (!workspaceRoot) throw new Error("NO_WORKSPACE");
+  const cur = await gitExec(workspaceRoot, "branch --show-current");
+  if (cur.code !== 0 && /not a git repository/i.test(cur.stderr)) {
+    return { ok: false, isRepo: false, error: "NOT_GIT_REPO", branches: [] };
+  }
+  if (cur.timedOut || cur.canceled) {
+    return { ok: false, isRepo: true, error: cur.timedOut ? "TIMEOUT" : "CANCELED", branches: [], stderr: cur.stderr };
+  }
+  const list = await gitExec(workspaceRoot, "branch -a --no-color");
+  const branches = String(list.stdout || "").split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
+    const current = l.startsWith("*");
+    const raw = l.replace(/^\*\s+/, "");
+    return {
+      name: raw.replace(/^remotes\//, ""),
+      current,
+      remote: /remotes\//.test(raw)
+    };
+  });
+  return {
+    ok: true,
+    isRepo: true,
+    current: String(cur.stdout || "").trim(),
+    branches
+  };
+});
+
+ipcMain.handle("git:pull", async (_evt, opts = {}) => {
+  if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
+  if (!workspaceRoot) throw new Error("NO_WORKSPACE");
+  let args = "pull --ff-only --no-edit";
+  if (opts.remote || opts.branch) {
+    const remote = sanitizeGitRef(opts.remote || "origin");
+    args = "pull --ff-only --no-edit " + remote;
+    if (opts.branch) args += " " + sanitizeGitRef(opts.branch);
+  }
+  const r = await gitExec(workspaceRoot, args, 120000);
+  return summarizeGitSyncResult(r, "pull");
+});
+
+ipcMain.handle("git:fetch", async (_evt, opts = {}) => {
+  if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
+  if (!workspaceRoot) throw new Error("NO_WORKSPACE");
+  let args = "fetch --prune";
+  if (opts.all) {
+    args = "fetch --all --prune";
+  } else if (opts.remote || opts.branch) {
+    const remote = sanitizeGitRef(opts.remote || "origin");
+    args = "fetch --prune " + remote;
+    if (opts.branch) args += " " + sanitizeGitRef(opts.branch);
+  }
+  const r = await gitExec(workspaceRoot, args, 120000);
+  return summarizeGitSyncResult(r, "fetch");
+});
+
+async function runGitStash(opts = {}) {
+  if (!workspaceRoot) throw new Error("NO_WORKSPACE");
+  let plan;
+  try {
+    plan = resolveGitStashPlan(opts);
+  } catch (e) {
+    return emptyStashPlanErrorResult(opts, e && e.code ? e : "BAD_STASH_ACTION");
+  }
+  if (plan.mutates && !fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
+
+  if (plan.action === "list") {
+    const r = await gitExec(workspaceRoot, buildGitStashArgs(plan));
+    if (r.code !== 0 && /not a git repository/i.test(r.stderr)) {
+      return summarizeGitStashResult(r, plan, []);
+    }
+    const entries = parseStashList(r.stdout);
+    return summarizeGitStashResult(r, plan, entries);
+  }
+
+  if (plan.action === "show") {
+    const r = await gitExec(workspaceRoot, buildGitStashArgs(plan));
+    const out = summarizeGitStashResult(r, plan, []);
+    if (out.ok) {
+      const clipped = truncateStashDiff(r.stdout, 40000);
+      out.diff = clipped.text;
+      out.truncated = clipped.truncated;
+      out.diffBytes = clipped.length;
+    }
+    return out;
+  }
+
+  if (plan.action === "rename") {
+    const rp = await gitExec(workspaceRoot, "rev-parse " + plan.ref);
+    if (Number(rp.code) !== 0 || rp.timedOut || rp.canceled) {
+      return summarizeGitStashResult(rp, plan, []);
+    }
+    const sha = String(rp.stdout || "").trim().split(/\s+/)[0];
+    if (!/^[0-9a-f]{7,40}$/i.test(sha)) {
+      return summarizeGitStashResult({
+        code: 1,
+        stdout: rp.stdout || "",
+        stderr: "BAD_STASH_REF",
+        timedOut: false,
+        canceled: false
+      }, plan, []);
+    }
+    const store = await gitExec(workspaceRoot, "stash store -m " + JSON.stringify(plan.message) + " " + sha);
+    if (Number(store.code) !== 0 || store.timedOut || store.canceled) {
+      return summarizeGitStashResult(store, plan, []);
+    }
+    const dropRef = stashRefAfterStore(plan.ref);
+    const drop = await gitExec(workspaceRoot, "stash drop " + dropRef);
+    const out = summarizeGitStashResult(drop, plan, []);
+    out.storeStdout = String(store.stdout || "");
+    out.droppedRef = dropRef;
+    if (out.ok) {
+      const listed = await gitExec(workspaceRoot, buildGitStashArgs({ action: "list" }));
+      if (Number(listed.code) === 0) {
+        out.entries = parseStashList(listed.stdout);
+        out.count = out.entries.length;
+      }
+    }
+    return out;
+  }
+
+  if (plan.action === "push" || plan.action === "pop" || plan.action === "apply" || plan.action === "drop" || plan.action === "branch") {
+    const args = buildGitStashArgs(plan);
+    const r = await gitExec(workspaceRoot, args);
+    if (plan.action === "push" && !r.timedOut && !r.canceled && Number(r.code) !== 0 && /no local changes to save|nothing to stash|no changes added/i.test(String(r.stderr || "") + String(r.stdout || ""))) {
+      return emptyStashNothingResult(plan);
+    }
+    return summarizeGitStashResult(r, plan, []);
+  }
+
+  return summarizeGitStashResult({ code: 1, stdout: "", stderr: "BAD_STASH_ACTION" }, plan, []);
+}
+
+ipcMain.handle("git:stash", async (_evt, opts = {}) => runGitStash(opts || {}));
 
 ipcMain.handle("workspace:parseErrors", async (_evt, opts = {}) => {
   const text = String(opts.text || opts.stderr || opts.stdout || "");
@@ -801,18 +1251,45 @@ async function captureScreenshotElectron() {
   const scale = primary.scaleFactor || 1;
   const width = Math.max(1, Math.round((primary.size && primary.size.width ? primary.size.width : 1280) * scale));
   const height = Math.max(1, Math.round((primary.size && primary.size.height ? primary.size.height : 720) * scale));
-  const sources = await desktopCapturer.getSources({
-    types: ["screen"],
-    thumbnailSize: { width, height }
-  });
-  if (!sources || !sources.length) throw new Error("NO_SCREEN_SOURCE");
+  let sources = [];
+  try {
+    sources = await desktopCapturer.getSources({
+      types: ["screen"],
+      thumbnailSize: { width, height },
+      fetchWindowIcons: false
+    });
+  } catch (e) {
+    throw enrichScreenshotError("DESKTOP_CAPTURER_FAILED", e && e.message ? e.message : e);
+  }
+  if (!sources || !sources.length) {
+    throw enrichScreenshotError("NO_SCREEN_SOURCE", "desktopCapturer returned no screen sources");
+  }
   const primaryId = String(primary.id);
   const source = sources.find((s) => String(s.display_id || "") === primaryId)
     || sources.find((s) => /screen|display|monitor|entire/i.test(String(s.name || "")))
     || sources[0];
-  const png = source.thumbnail && source.thumbnail.toPNG ? source.thumbnail.toPNG() : null;
-  if (!png || !png.length) throw new Error("EMPTY_SCREEN_THUMBNAIL");
-  return { ok: true, base64: png.toString("base64"), mime: "image/png", via: "electron" };
+  if (!source || !source.thumbnail) {
+    throw enrichScreenshotError("EMPTY_SCREEN_THUMBNAIL", "selected source has no thumbnail");
+  }
+  if (thumbnailLooksBlank(source.thumbnail)) {
+    throw enrichScreenshotError(
+      "BLANK_SCREEN_THUMBNAIL",
+      "capture looked empty/black (common when screen-share / Screen Recording permission was denied)"
+    );
+  }
+  const png = source.thumbnail.toPNG ? source.thumbnail.toPNG() : null;
+  if (!png || !png.length) {
+    throw enrichScreenshotError("EMPTY_SCREEN_THUMBNAIL", "toPNG produced no bytes");
+  }
+  const display = detectDisplayServer();
+  return {
+    ok: true,
+    base64: png.toString("base64"),
+    mime: "image/png",
+    via: "electron",
+    displayServer: display.sessionType,
+    wayland: !!display.wayland
+  };
 }
 
 async function captureScreenshotWindows() {
@@ -833,7 +1310,300 @@ async function captureScreenshotWindows() {
   const data = await fsp.readFile(tmp);
   const b64 = data.toString("base64");
   await fsp.unlink(tmp).catch(() => {});
-  return { ok: true, base64: b64, mime: "image/png", via: "powershell" };
+  return { ok: true, base64: b64, mime: "image/png", via: "powershell", displayServer: "windows", wayland: false };
+}
+
+function whichBinary(bin) {
+  return new Promise((resolve) => {
+    execFile("which", [String(bin)], { timeout: 4000, windowsHide: true }, (err, stdout) => {
+      resolve(!err && String(stdout || "").trim() ? String(stdout).trim() : "");
+    });
+  });
+}
+
+/** Cached Wayland portal / PipeWire probe (warmed by envInfo + screenshot path). */
+let cachedWaylandCaptureStack = null;
+let cachedWaylandCaptureStackAt = 0;
+const WAYLAND_STACK_CACHE_MS = 60000;
+
+function enrichScreenshotError(code, detail) {
+  return enrichScreenshotErrorBase(code, detail, process.env, process.platform, {
+    waylandStack: cachedWaylandCaptureStack
+  });
+}
+
+/**
+ * Detect xdg-desktop-portal backends + PipeWire for Wayland screen-share UX.
+ * Pure status shaping lives in summarizeWaylandCaptureStack.
+ */
+async function probeWaylandCaptureStack(force = false) {
+  const display = detectDisplayServer();
+  if (!display.wayland) {
+    cachedWaylandCaptureStack = summarizeWaylandCaptureStack({
+      wayland: false,
+      sessionType: display.sessionType
+    });
+    cachedWaylandCaptureStackAt = Date.now();
+    return cachedWaylandCaptureStack;
+  }
+  if (
+    !force &&
+    cachedWaylandCaptureStack &&
+    cachedWaylandCaptureStack.applicable &&
+    Date.now() - cachedWaylandCaptureStackAt < WAYLAND_STACK_CACHE_MS
+  ) {
+    return cachedWaylandCaptureStack;
+  }
+
+  const runtimeDir = String(process.env.XDG_RUNTIME_DIR || "").trim()
+    || (typeof process.getuid === "function" ? ("/run/user/" + process.getuid()) : "");
+  let pipewireSocket = false;
+  if (runtimeDir) {
+    try {
+      pipewireSocket = fs.existsSync(path.join(runtimeDir, "pipewire-0"))
+        || fs.existsSync(path.join(runtimeDir, "pipewire-0-manager"));
+    } catch (_) {
+      pipewireSocket = false;
+    }
+  }
+
+  const backendBins = WAYLAND_PORTAL_BACKENDS.map((b) => b.binary);
+  const found = await Promise.all([
+    whichBinary("xdg-desktop-portal"),
+    whichBinary("pipewire"),
+    whichBinary("pw-cli"),
+    ...backendBins.map((bin) => whichBinary(bin))
+  ]);
+  const portal = !!found[0];
+  const pipewireCli = !!(found[1] || found[2]);
+  const backends = {};
+  for (let i = 0; i < WAYLAND_PORTAL_BACKENDS.length; i++) {
+    if (found[3 + i]) backends[WAYLAND_PORTAL_BACKENDS[i].id] = true;
+  }
+
+  cachedWaylandCaptureStack = summarizeWaylandCaptureStack({
+    wayland: true,
+    sessionType: display.sessionType,
+    portal,
+    backends,
+    pipewireSocket,
+    pipewireCli,
+    pipewire: pipewireSocket || pipewireCli
+  });
+  cachedWaylandCaptureStackAt = Date.now();
+  return cachedWaylandCaptureStack;
+}
+
+async function resolveLinuxScreenshotTool() {
+  const display = detectDisplayServer();
+  const [grim, gnome, spectacle, flameshot, magickImport, scrot, maim] = await Promise.all([
+    whichBinary("grim"),
+    whichBinary("gnome-screenshot"),
+    whichBinary("spectacle"),
+    whichBinary("flameshot"),
+    whichBinary("import"),
+    whichBinary("scrot"),
+    whichBinary("maim")
+  ]);
+  return pickLinuxScreenshotCli({
+    grim: !!grim,
+    "gnome-screenshot": !!gnome,
+    spectacle: !!spectacle,
+    flameshot: !!flameshot,
+    import: !!magickImport,
+    scrot: !!scrot,
+    maim: !!maim
+  }, display);
+}
+
+async function captureScreenshotLinuxCli() {
+  if (process.platform === "win32" || process.platform === "darwin") {
+    throw enrichScreenshotError("LINUX_CLI_SCREENSHOT_UNSUPPORTED", "CLI screenshot fallback is Linux-only");
+  }
+  const display = detectDisplayServer();
+  const tool = await resolveLinuxScreenshotTool();
+  if (!tool) {
+    throw enrichScreenshotError(
+      "LINUX_CLI_SCREENSHOT_UNAVAILABLE",
+      "install grim (Wayland), gnome-screenshot, KDE spectacle, flameshot, ImageMagick import, scrot, or maim for CLI capture fallback"
+    );
+  }
+  const tmp = path.join(os.tmpdir(), "oracle-shot-" + Date.now() + ".png");
+  const built = buildLinuxScreenshotArgs(tool, tmp);
+  if (!built) {
+    throw enrichScreenshotError("LINUX_CLI_SCREENSHOT_UNSUPPORTED", "unknown tool " + tool);
+  }
+  await new Promise((resolve, reject) => {
+    execFile(built.bin, built.args, {
+      timeout: 25000,
+      windowsHide: true,
+      env: process.env,
+      maxBuffer: 1024 * 1024
+    }, (error, _stdout, stderr) => {
+      if (error) {
+        reject(enrichScreenshotError(
+          "LINUX_CLI_SCREENSHOT_FAILED",
+          built.tool + ": " + String(stderr || error.message || error)
+        ));
+        return;
+      }
+      resolve();
+    });
+  });
+  let st = null;
+  try {
+    st = await fsp.stat(tmp);
+  } catch (e) {
+    throw enrichScreenshotError(
+      "LINUX_CLI_SCREENSHOT_FAILED",
+      built.tool + " produced no output file: " + String(e && e.message ? e.message : e)
+    );
+  }
+  if (!pngFileLooksCaptureWorthy(st.size)) {
+    await fsp.unlink(tmp).catch(() => {});
+    throw enrichScreenshotError(
+      "BLANK_SCREEN_THUMBNAIL",
+      built.tool + " wrote tiny/empty PNG (" + st.size + " bytes)"
+    );
+  }
+  const data = await fsp.readFile(tmp);
+  await fsp.unlink(tmp).catch(() => {});
+  return {
+    ok: true,
+    base64: data.toString("base64"),
+    mime: "image/png",
+    via: built.tool,
+    displayServer: display.sessionType,
+    wayland: !!display.wayland
+  };
+}
+
+async function resolveMacosScreenshotBin() {
+  const found = await whichBinary("screencapture");
+  if (found) return found;
+  const fallback = "/usr/sbin/screencapture";
+  try {
+    await fsp.access(fallback);
+    return fallback;
+  } catch (_) {
+    return "";
+  }
+}
+
+async function captureScreenshotMacosCli() {
+  if (process.platform !== "darwin") {
+    throw enrichScreenshotError("MACOS_CLI_SCREENSHOT_UNSUPPORTED", "screencapture CLI fallback is macOS-only");
+  }
+  const display = detectDisplayServer();
+  const bin = await resolveMacosScreenshotBin();
+  if (!bin) {
+    throw enrichScreenshotError(
+      "MACOS_CLI_SCREENSHOT_UNAVAILABLE",
+      "screencapture binary not found (expected /usr/sbin/screencapture)"
+    );
+  }
+  const tmp = path.join(os.tmpdir(), "oracle-shot-" + Date.now() + ".png");
+  const built = buildMacosScreenshotArgs(tmp, bin);
+  if (!built) {
+    throw enrichScreenshotError("MACOS_CLI_SCREENSHOT_UNSUPPORTED", "invalid screencapture args");
+  }
+  await new Promise((resolve, reject) => {
+    execFile(built.bin, built.args, {
+      timeout: 25000,
+      windowsHide: true,
+      env: process.env,
+      maxBuffer: 1024 * 1024
+    }, (error, _stdout, stderr) => {
+      if (error) {
+        reject(enrichScreenshotError(
+          "MACOS_CLI_SCREENSHOT_FAILED",
+          built.tool + ": " + String(stderr || error.message || error)
+        ));
+        return;
+      }
+      resolve();
+    });
+  });
+  let st = null;
+  try {
+    st = await fsp.stat(tmp);
+  } catch (e) {
+    throw enrichScreenshotError(
+      "MACOS_CLI_SCREENSHOT_FAILED",
+      built.tool + " produced no output file: " + String(e && e.message ? e.message : e)
+    );
+  }
+  if (!pngFileLooksCaptureWorthy(st.size)) {
+    await fsp.unlink(tmp).catch(() => {});
+    throw enrichScreenshotError(
+      "BLANK_SCREEN_THUMBNAIL",
+      built.tool + " wrote tiny/empty PNG (" + st.size + " bytes)"
+    );
+  }
+  const data = await fsp.readFile(tmp);
+  await fsp.unlink(tmp).catch(() => {});
+  return {
+    ok: true,
+    base64: data.toString("base64"),
+    mime: "image/png",
+    via: built.tool,
+    displayServer: display.sessionType,
+    wayland: false
+  };
+}
+
+function shouldTryLinuxScreenshotFallback(err) {
+  const code = String((err && err.code) || "");
+  const msg = String((err && err.message) || err || "");
+  return /WAYLAND_SCREEN_CAPTURE|BLANK_|NO_SCREEN_|DESKTOP_CAPTURER_|EMPTY_SCREEN_|SCREENSHOT_FAILED|LINUX_CLI_/i.test(code + " " + msg);
+}
+
+function shouldTryMacosScreenshotFallback(err) {
+  const code = String((err && err.code) || "");
+  const msg = String((err && err.message) || err || "");
+  return /MACOS_SCREEN_CAPTURE|BLANK_|NO_SCREEN_|DESKTOP_CAPTURER_|EMPTY_SCREEN_|SCREENSHOT_FAILED|MACOS_CLI_/i.test(code + " " + msg);
+}
+
+async function captureScreenshotWithFallback() {
+  if (process.platform === "linux") {
+    try { await probeWaylandCaptureStack(false); } catch (_) {}
+  }
+  try {
+    return await captureScreenshotElectron();
+  } catch (electronErr) {
+    if (process.platform === "win32") {
+      try {
+        return await captureScreenshotWindows();
+      } catch (winErr) {
+        throw enrichScreenshotError(
+          "SCREENSHOT_FAILED",
+          String(winErr.message || winErr) + " | electron: " + String(electronErr.message || electronErr)
+        );
+      }
+    }
+    if (process.platform === "linux" && shouldTryLinuxScreenshotFallback(electronErr)) {
+      try {
+        return await captureScreenshotLinuxCli();
+      } catch (cliErr) {
+        const cliMsg = String(cliErr && cliErr.message ? cliErr.message : cliErr);
+        const electronMsg = String(electronErr && electronErr.message ? electronErr.message : electronErr);
+        throw enrichScreenshotError("SCREENSHOT_FAILED", cliMsg + " | electron: " + electronMsg);
+      }
+    }
+    if (process.platform === "darwin" && shouldTryMacosScreenshotFallback(electronErr)) {
+      try {
+        return await captureScreenshotMacosCli();
+      } catch (cliErr) {
+        const cliMsg = String(cliErr && cliErr.message ? cliErr.message : cliErr);
+        const electronMsg = String(electronErr && electronErr.message ? electronErr.message : electronErr);
+        throw enrichScreenshotError("SCREENSHOT_FAILED", cliMsg + " | electron: " + electronMsg);
+      }
+    }
+    if (electronErr && electronErr.code && /WAYLAND_SCREEN_CAPTURE|MACOS_SCREEN_CAPTURE|BLANK_|NO_SCREEN_|DESKTOP_CAPTURER_|EMPTY_SCREEN_/i.test(String(electronErr.message || ""))) {
+      throw electronErr;
+    }
+    throw enrichScreenshotError("SCREENSHOT_FAILED", electronErr && electronErr.message ? electronErr.message : electronErr);
+  }
 }
 
 ipcMain.handle("desktop:action", async (_evt, opts = {}) => {
@@ -844,11 +1614,42 @@ ipcMain.handle("desktop:action", async (_evt, opts = {}) => {
     const err = await shell.openPath(target);
     return { ok: !err, path: target, error: err || "" };
   }
-  if (type === "openUrl") {
-    const url = String(opts.url || "");
-    if (!/^https?:\/\//i.test(url)) throw new Error("BAD_URL");
+  if (type === "openUrl" || type === "openScreenshotSettings" || type === "openAccessibilitySettings") {
+    let url = String(opts.url || "");
+    if (type === "openScreenshotSettings" || opts.screenshotSettings || opts.privacyScreenRecording) {
+      const guide = describeScreenshotPermissionGuidance();
+      if (!guide.canOpenSettings || !guide.settingsUrl) {
+        return {
+          ok: false,
+          type: "openScreenshotSettings",
+          error: "SCREENSHOT_SETTINGS_UNSUPPORTED",
+          hint: guide.hint || "No OS deep-link for screenshot permissions on this platform.",
+          kind: guide.kind
+        };
+      }
+      url = guide.settingsUrl;
+    } else if (type === "openAccessibilitySettings" || opts.accessibilitySettings || opts.privacyAccessibility) {
+      const guide = describeAccessibilityPermissionGuidance();
+      if (!guide.canOpenSettings || !guide.settingsUrl) {
+        return {
+          ok: false,
+          type: "openAccessibilitySettings",
+          error: "ACCESSIBILITY_SETTINGS_UNSUPPORTED",
+          hint: guide.hint || "No OS deep-link for Accessibility permissions on this platform.",
+          kind: guide.kind
+        };
+      }
+      url = guide.settingsUrl;
+    }
+    if (!isSafeDesktopExternalUrl(url)) throw new Error("BAD_URL");
     await shell.openExternal(url);
-    return { ok: true, url };
+    const openedType =
+      type === "openScreenshotSettings"
+        ? "openScreenshotSettings"
+        : type === "openAccessibilitySettings"
+          ? "openAccessibilitySettings"
+          : "openUrl";
+    return { ok: true, type: openedType, url };
   }
   if (type === "wait") {
     const ms = Math.min(Math.max(Number(opts.ms) || 500, 0), 30000);
@@ -857,11 +1658,7 @@ ipcMain.handle("desktop:action", async (_evt, opts = {}) => {
   }
   const uiActions = type === "moveMouse" || type === "click" || type === "typeText" || type === "hotkey";
   if (uiActions && process.platform !== "win32") {
-    return {
-      ok: false,
-      type,
-      error: "DESKTOP_UI_UNSUPPORTED: mouse/keyboard automation is Windows-only. Use openPath, openUrl, wait, or screenshot on " + process.platform + "."
-    };
+    return Object.assign({ type }, describeDesktopUiUnsupported(process.platform));
   }
   if (type === "moveMouse" || type === "click") {
     const x = Math.max(0, Math.round(Number(opts.x) || 0));
@@ -887,16 +1684,13 @@ ipcMain.handle("desktop:action", async (_evt, opts = {}) => {
 ipcMain.handle("desktop:screenshot", async () => {
   if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
   try {
-    return await captureScreenshotElectron();
-  } catch (electronErr) {
-    if (process.platform === "win32") {
-      try {
-        return await captureScreenshotWindows();
-      } catch (winErr) {
-        throw new Error(String(winErr.message || winErr) + " | electron: " + String(electronErr.message || electronErr));
-      }
-    }
-    throw new Error("SCREENSHOT_FAILED: " + String(electronErr.message || electronErr));
+    return await captureScreenshotWithFallback();
+  } catch (e) {
+    // Structured failure so the renderer can toast portal/PipeWire stack status
+    // without relying only on Error.message serialization.
+    return summarizeScreenshotFailure(e, {
+      waylandStack: (e && e.waylandStack) || cachedWaylandCaptureStack || null
+    });
   }
 });
 
@@ -909,162 +1703,142 @@ ipcMain.handle("workspace:importPaths", async (_evt, paths = []) => {
    ORACLE v1.6 — Web tools + Google (Gmail / Calendar)
    Additive IPC handlers. Uses Node global fetch (Electron 31).
    ============================================================ */
-function stripHtml(html) {
-  return String(html || "")
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;/gi, "'")
-    .replace(/\s+/g, " ").trim();
-}
-
 ipcMain.handle("web:fetch", async (_evt, url) => {
   try {
-    const target = String(url || "");
-    if (!/^https?:\/\//i.test(target)) throw new Error("BAD_URL");
-    const res = await fetch(target, { headers: { "user-agent": "Mozilla/5.0 (ORACLE)" }, redirect: "follow" });
-    const html = await res.text();
-    return { url: target, status: res.status, text: stripHtml(html).slice(0, 9000) };
-  } catch (e) { return { url: String(url || ""), error: String((e && e.message) || e) }; }
+    const target = requireHttpUrl(url);
+    const res = await fetchTextCancellableTimed(
+      target,
+      { headers: { "user-agent": ORACLE_UA }, redirect: "follow" },
+      WEB_FETCH_TIMEOUT_MS
+    );
+    return summarizeWebFetchSuccess({ url: target, status: res.status, html: res.text });
+  } catch (e) { return summarizeWebFetchError(e, url); }
 });
 
 ipcMain.handle("web:fetchPlain", async (_evt, url) => {
   try {
-    const target = String(url || "");
-    if (!/^https?:\/\//i.test(target)) throw new Error("BAD_URL");
-    const res = await fetch(target, { headers: { "user-agent": "Mozilla/5.0 (ORACLE)", accept: "text/plain,*/*" }, redirect: "follow" });
-    const text = await res.text();
-    if (!res.ok) return { ok: false, status: res.status, text: text.slice(0, 12000), error: "HTTP_" + res.status };
-    return { ok: true, status: res.status, text: text.slice(0, 12000) };
-  } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+    const target = requireHttpUrl(url);
+    const res = await fetchTextCancellableTimed(
+      target,
+      { headers: { "user-agent": ORACLE_UA, accept: "text/plain,*/*" }, redirect: "follow" },
+      WEB_FETCH_TIMEOUT_MS
+    );
+    return summarizeWebFetchPlain({ status: res.status, text: res.text });
+  } catch (e) {
+    const classified = summarizeWebFetchError(e, url);
+    return Object.assign({ ok: false }, classified);
+  }
 });
 
 ipcMain.handle("media:fetchBinary", async (_evt, url) => {
   try {
-    const target = String(url || "");
-    if (!/^https?:\/\//i.test(target)) throw new Error("BAD_URL");
-    const res = await fetch(target, { headers: { "user-agent": "Mozilla/5.0 (ORACLE)" }, redirect: "follow" });
-    const ct = String(res.headers.get("content-type") || "application/octet-stream");
+    const target = requireHttpUrl(url);
+    const res = await fetchBinaryCancellableTimed(
+      target,
+      { headers: { "user-agent": ORACLE_UA }, redirect: "follow" },
+      WEB_MEDIA_TIMEOUT_MS
+    );
+    const ct = String(res.contentType || "application/octet-stream");
+    const buf = res.buffer;
     if (!/image\//i.test(ct) && !ct.includes("octet-stream")) {
-      const text = await res.text().catch(() => "");
-      if (/low balance|upgrade|not enough funding/i.test(text)) throw new Error("LOW_BALANCE");
-      throw new Error("NOT_IMAGE:" + ct.slice(0, 60));
+      const bodyText = buf.toString("utf8").slice(0, 800);
+      const classified = classifyMediaContentType(ct, bodyText);
+      throw new Error(classified.error || "NOT_IMAGE");
     }
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.length < 512) throw new Error("IMAGE_TOO_SMALL");
-    const mime = ct.split(";")[0].trim() || "image/jpeg";
-    return { ok: true, dataUrl: "data:" + mime + ";base64," + buf.toString("base64"), bytes: buf.length };
+    const classified = classifyMediaContentType(ct);
+    if (mediaBytesTooSmall(buf.length, MEDIA_MIN_IMAGE_BYTES)) throw new Error("IMAGE_TOO_SMALL");
+    return summarizeMediaBinarySuccess({
+      mime: classified.mime,
+      base64: buf.toString("base64"),
+      bytes: buf.length
+    });
   } catch (e) {
-    return { ok: false, error: String((e && e.message) || e) };
+    return summarizeMediaFetchFailure(e);
   }
 });
 
 ipcMain.handle("media:saveToDownloads", async (_evt, opts) => {
   try {
     opts = opts || {};
-    const dataUrl = String(opts.dataUrl || opts.url || "");
-    if (!dataUrl) throw new Error("EMPTY_MEDIA");
-    let mime = "image/png";
-    let b64 = dataUrl;
-    if (dataUrl.startsWith("data:")) {
-      const comma = dataUrl.indexOf(",");
-      if (comma < 0) throw new Error("BAD_DATA_URL");
-      const header = dataUrl.slice(5, comma);
-      mime = (header.split(";")[0] || "image/png").trim();
-      b64 = dataUrl.slice(comma + 1);
-    } else if (/^https?:\/\//i.test(dataUrl)) {
-      const res = await fetch(dataUrl, { headers: { "user-agent": "Mozilla/5.0 (ORACLE)" }, redirect: "follow" });
-      const ct = String(res.headers.get("content-type") || "application/octet-stream");
-      const buf = Buffer.from(await res.arrayBuffer());
-      mime = ct.split(";")[0].trim() || mime;
+    const source = resolveMediaSaveSource(opts);
+    if (source.kind === "empty") throw new Error("EMPTY_MEDIA");
+    if (source.kind === "bad_data") throw new Error("BAD_DATA_URL");
+
+    if (source.kind === "http") {
+      const res = await fetchBinaryCancellableTimed(
+        source.url,
+        { headers: { "user-agent": ORACLE_UA }, redirect: "follow" },
+        WEB_MEDIA_TIMEOUT_MS
+      );
+      if (!res.ok) throw new Error("DOWNLOAD_HTTP_" + res.status);
+      const ct = String(res.contentType || "application/octet-stream");
+      const buf = res.buffer;
+      const mime = ct.split(";")[0].trim() || "image/png";
       const downloads = app.getPath("downloads");
       const dir = path.join(downloads, "ORACLE");
       await fsp.mkdir(dir, { recursive: true });
-      let ext = "png";
-      if (/jpeg|jpg/i.test(mime)) ext = "jpg";
-      else if (/webp/i.test(mime)) ext = "webp";
-      else if (/gif/i.test(mime)) ext = "gif";
-      else if (/mp4/i.test(mime)) ext = "mp4";
-      else if (/webm/i.test(mime)) ext = "webm";
-      const name = String(opts.filename || ("oracle-" + Date.now() + "." + ext)).replace(/[<>:"/\\|?*]/g, "_");
-      const full = path.join(dir, name.includes(".") ? name : name + "." + ext);
+      const ext = extensionForMime(mime);
+      const name = sanitizeDownloadFilename(source.filename || ("oracle-" + Date.now() + "." + ext), ext);
+      const full = path.join(dir, name);
       await fsp.writeFile(full, buf);
-      return { ok: true, path: full, mime };
+      return { ok: true, path: full, mime, bytes: buf.length };
     }
-    const buf = Buffer.from(b64, "base64");
-    if (buf.length < 32) throw new Error("MEDIA_TOO_SMALL");
-    let ext = "png";
-    if (/jpeg|jpg/i.test(mime)) ext = "jpg";
-    else if (/webp/i.test(mime)) ext = "webp";
-    else if (/gif/i.test(mime)) ext = "gif";
-    else if (/mp4/i.test(mime)) ext = "mp4";
-    else if (/webm/i.test(mime)) ext = "webm";
-    else if (/^video\//i.test(mime)) ext = "mp4";
+
+    const mime = source.mime || "image/png";
+    const buf = Buffer.from(source.base64, "base64");
+    if (mediaBytesTooSmall(buf.length, MEDIA_MIN_SAVE_BYTES)) throw new Error("MEDIA_TOO_SMALL");
+    const ext = extensionForMime(mime);
     const downloads = app.getPath("downloads");
     const dir = path.join(downloads, "ORACLE");
     await fsp.mkdir(dir, { recursive: true });
-    const name = String(opts.filename || ("oracle-" + Date.now() + "." + ext)).replace(/[<>:"/\\|?*]/g, "_");
-    const full = path.join(dir, name.includes(".") ? name : name + "." + ext);
+    const name = sanitizeDownloadFilename(source.filename || ("oracle-" + Date.now() + "." + ext), ext);
+    const full = path.join(dir, name);
     await fsp.writeFile(full, buf);
-    return { ok: true, path: full, mime };
+    return { ok: true, path: full, mime, bytes: buf.length };
   } catch (e) {
-    return { ok: false, error: String((e && e.message) || e) };
+    return summarizeMediaFetchFailure(e);
   }
 });
 
 async function ddgHtmlSearch(q) {
-  const res = await fetch("https://html.duckduckgo.com/html/?q=" + encodeURIComponent(q), { headers: { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ORACLE" } });
-  const html = await res.text();
-  const results = [];
-  const re = /<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
-  let m;
-  while ((m = re.exec(html)) && results.length < 8) {
-    let link = m[1]; const um = link.match(/[?&]uddg=([^&]+)/); if (um) { try { link = decodeURIComponent(um[1]); } catch (_) {} }
-    const title = stripHtml(m[2]); if (title) results.push({ title, url: link, snippet: "" });
-  }
-  return results;
+  const res = await fetchTextCancellableTimed(
+    "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(q),
+    { headers: { "user-agent": SEARCH_UA } },
+    WEB_SEARCH_ENGINE_TIMEOUT_MS
+  );
+  return parseDdgHtmlResults(res.text);
 }
 async function ddgLiteSearch(q) {
-  const res = await fetch("https://lite.duckduckgo.com/lite/?q=" + encodeURIComponent(q), { headers: { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ORACLE" } });
-  const html = await res.text();
-  const results = [];
-  const re = /<a[^>]*href="([^"]+)"[^>]*class="result-link"[^>]*>([\s\S]*?)<\/a>/gi;
-  let m;
-  while ((m = re.exec(html)) && results.length < 8) {
-    let link = m[1]; const um = link.match(/[?&]uddg=([^&]+)/); if (um) { try { link = decodeURIComponent(um[1]); } catch (_) {} }
-    const title = stripHtml(m[2]); if (title && /^https?:/i.test(link)) results.push({ title, url: link, snippet: "" });
-  }
-  return results;
+  const res = await fetchTextCancellableTimed(
+    "https://lite.duckduckgo.com/lite/?q=" + encodeURIComponent(q),
+    { headers: { "user-agent": SEARCH_UA } },
+    WEB_SEARCH_ENGINE_TIMEOUT_MS
+  );
+  return parseDdgLiteResults(res.text);
 }
 async function bingSearch(q) {
-  const res = await fetch("https://www.bing.com/search?q=" + encodeURIComponent(q) + "&setlang=es", { headers: { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36" } });
-  const html = await res.text();
-  const results = [];
-  const re = /<li class="b_algo"[\s\S]*?<h2>[\s\S]*?<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?<\/h2>([\s\S]*?)<\/li>/gi;
-  let m;
-  while ((m = re.exec(html)) && results.length < 8) {
-    const link = m[1]; const title = stripHtml(m[2]);
-    const sn = stripHtml(m[3]).slice(0, 220);
-    if (title && /^https?:/i.test(link)) results.push({ title, url: link, snippet: sn });
-  }
-  return results;
+  const res = await fetchTextCancellableTimed(
+    "https://www.bing.com/search?q=" + encodeURIComponent(q) + "&setlang=es",
+    { headers: { "user-agent": BING_UA } },
+    WEB_SEARCH_ENGINE_TIMEOUT_MS
+  );
+  return parseBingResults(res.text);
+}
+function webSearchEngines() {
+  return [
+    { name: "ddgHtmlSearch", run: ddgHtmlSearch },
+    { name: "ddgLiteSearch", run: ddgLiteSearch },
+    { name: "bingSearch", run: bingSearch }
+  ];
 }
 ipcMain.handle("web:search", async (_evt, query) => {
-  const q = String(query || "").trim();
-  if (!q) return { query: q, results: [] };
-  const engines = [ddgHtmlSearch, ddgLiteSearch, bingSearch];
-  let lastErr = "";
-  for (const eng of engines) {
-    try { const r = await eng(q); if (r && r.length) return { query: q, engine: eng.name, results: r }; }
-    catch (e) { lastErr = String((e && e.message) || e); }
-  }
-  return { query: q, results: [], error: lastErr || "sin resultados en ningun motor" };
+  return runWebSearchCascade(webSearchEngines(), query);
 });
 
 async function githubApiSearch(q, kind, token) {
   const query = String(q || "").trim();
-  if (!query) return { query, kind, results: [] };
-  const isCode = kind === "code";
+  if (!query) return { query, kind: normalizeGithubSearchKind(kind), results: [] };
+  const isCode = normalizeGithubSearchKind(kind) === "code";
   const url = isCode
     ? "https://api.github.com/search/code?q=" + encodeURIComponent(query) + "&per_page=8"
     : "https://api.github.com/search/repositories?q=" + encodeURIComponent(query) + "&sort=stars&order=desc&per_page=8";
@@ -1074,48 +1848,21 @@ async function githubApiSearch(q, kind, token) {
     "X-GitHub-Api-Version": "2022-11-28"
   };
   if (token) headers.Authorization = "Bearer " + token;
-  const res = await fetch(url, { headers });
-  const data = await res.json();
+  const res = await fetchJsonCancellableTimed(url, { headers }, WEB_API_TIMEOUT_MS);
+  const data = res.data;
   if (!res.ok) throw new Error((data && data.message) || ("HTTP " + res.status));
-  if (isCode) {
-    return {
-      query, kind,
-      results: (data.items || []).map(function (item) {
-        return {
-          name: item.name,
-          path: item.path,
-          repo: item.repository && item.repository.full_name,
-          url: item.html_url,
-          snippet: ((item.text_matches || []).map(function (t) { return t.fragment; }).join(" ") || "").slice(0, 260)
-        };
-      })
-    };
-  }
-  return {
-    query, kind,
-    results: (data.items || []).map(function (item) {
-      return {
-        name: item.full_name,
-        url: item.html_url,
-        stars: item.stargazers_count,
-        description: item.description || "",
-        language: item.language || "",
-        updated: item.updated_at,
-        license: (item.license && item.license.spdx_id) || ""
-      };
-    })
-  };
+  return mapGithubSearchResults(data, kind, query);
 }
 
 ipcMain.handle("github:search", async (_evt, opts = {}) => {
   const q = String(opts.query || opts.q || "").trim();
-  const kind = String(opts.kind || "repositories").toLowerCase() === "code" ? "code" : "repositories";
+  const kind = normalizeGithubSearchKind(opts.kind);
   const token = String(opts.token || "").trim();
   if (!q) return { query: q, kind, results: [] };
   try {
     return await githubApiSearch(q, kind, token);
   } catch (e) {
-    return { query: q, kind, results: [], error: String((e && e.message) || e) };
+    return summarizeApiSearchFailure(e, { query: q, kind: kind });
   }
 });
 
@@ -1126,38 +1873,32 @@ async function githubFetchJson(url, token, opts) {
     "X-GitHub-Api-Version": "2022-11-28"
   };
   if (token) headers.Authorization = "Bearer " + token;
-  const res = await fetch(url, Object.assign({}, opts || {}, { headers: Object.assign(headers, (opts && opts.headers) || {}) }));
-  const data = await res.json();
+  const res = await fetchJsonCancellableTimed(
+    url,
+    Object.assign({}, opts || {}, { headers: Object.assign(headers, (opts && opts.headers) || {}) }),
+    WEB_API_TIMEOUT_MS
+  );
+  const data = res.data;
   if (!res.ok) throw new Error((data && data.message) || ("HTTP " + res.status));
   return data;
 }
 
 ipcMain.handle("github:listIssues", async (_evt, opts = {}) => {
-  const repo = String(opts.repo || "").trim();
-  if (!repo || !/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error("BAD_REPO");
+  const repo = requireGithubRepo(opts.repo);
   const token = String(opts.token || "").trim();
   const state = String(opts.state || "open");
-  const max = Math.min(Number(opts.max) || 10, 30);
+  const max = clampGithubListMax(opts.max, 10, 30);
   const data = await githubFetchJson("https://api.github.com/repos/" + repo + "/issues?state=" + encodeURIComponent(state) + "&per_page=" + max, token);
-  return {
-    issues: (Array.isArray(data) ? data : []).filter(function (i) { return !i.pull_request; }).map(function (i) {
-      return { number: i.number, title: i.title, state: i.state, url: i.html_url, user: i.user && i.user.login, labels: (i.labels || []).map(function (l) { return l.name; }).join(", "), body: String(i.body || "").slice(0, 600) };
-    })
-  };
+  return mapGithubIssues(data);
 });
 
 ipcMain.handle("github:listPRs", async (_evt, opts = {}) => {
-  const repo = String(opts.repo || "").trim();
-  if (!repo || !/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error("BAD_REPO");
+  const repo = requireGithubRepo(opts.repo);
   const token = String(opts.token || "").trim();
   const state = String(opts.state || "open");
-  const max = Math.min(Number(opts.max) || 10, 30);
+  const max = clampGithubListMax(opts.max, 10, 30);
   const data = await githubFetchJson("https://api.github.com/repos/" + repo + "/pulls?state=" + encodeURIComponent(state) + "&per_page=" + max, token);
-  return {
-    pulls: (Array.isArray(data) ? data : []).map(function (p) {
-      return { number: p.number, title: p.title, state: p.state, url: p.html_url, user: p.user && p.user.login, head: p.head && p.head.ref, base: p.base && p.base.ref, body: String(p.body || "").slice(0, 600) };
-    })
-  };
+  return mapGithubPulls(data);
 });
 
 ipcMain.handle("github:createIssue", async (_evt, opts = {}) => {
@@ -1166,6 +1907,7 @@ ipcMain.handle("github:createIssue", async (_evt, opts = {}) => {
   const token = String(opts.token || "").trim();
   if (!repo || !title) throw new Error("BAD_ISSUE");
   if (!token) throw new Error("GITHUB_TOKEN_REQUIRED");
+  requireGithubRepo(repo);
   const data = await githubFetchJson("https://api.github.com/repos/" + repo + "/issues", token, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -1175,8 +1917,7 @@ ipcMain.handle("github:createIssue", async (_evt, opts = {}) => {
 });
 
 ipcMain.handle("github:getRepo", async (_evt, opts = {}) => {
-  const repo = String(opts.repo || "").trim();
-  if (!repo || !/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error("BAD_REPO");
+  const repo = requireGithubRepo(opts.repo);
   const token = String(opts.token || "").trim();
   const data = await githubFetchJson("https://api.github.com/repos/" + repo, token);
   return {
@@ -1189,7 +1930,7 @@ ipcMain.handle("github:getRepo", async (_evt, opts = {}) => {
 ipcMain.handle("github:listRepos", async (_evt, opts = {}) => {
   const token = String(opts.token || "").trim();
   if (!token) throw new Error("GITHUB_TOKEN_REQUIRED");
-  const max = Math.min(Number(opts.max) || 15, 50);
+  const max = clampGithubListMax(opts.max, 15, 50);
   const type = String(opts.type || "owner");
   const data = await githubFetchJson("https://api.github.com/user/repos?per_page=" + max + "&sort=updated&type=" + encodeURIComponent(type), token);
   return {
@@ -1203,26 +1944,15 @@ ipcMain.handle("npm:search", async (_evt, query) => {
   const q = String(query || "").trim();
   if (!q) return { query: q, results: [] };
   try {
-    const res = await fetch("https://registry.npmjs.org/-/v1/search?text=" + encodeURIComponent(q) + "&size=8", {
-      headers: { "user-agent": "ORACLE-Desktop/1.8" }
-    });
-    const data = await res.json();
+    const res = await fetchJsonCancellableTimed(
+      "https://registry.npmjs.org/-/v1/search?text=" + encodeURIComponent(q) + "&size=8",
+      { headers: { "user-agent": "ORACLE-Desktop/1.8" } },
+      WEB_API_TIMEOUT_MS
+    );
     if (!res.ok) throw new Error("HTTP " + res.status);
-    return {
-      query: q,
-      results: (data.objects || []).map(function (obj) {
-        var pkg = obj.package || {};
-        return {
-          name: pkg.name || "",
-          version: pkg.version || "",
-          description: (pkg.description || "").slice(0, 220),
-          url: (pkg.links && pkg.links.npm) || ("https://www.npmjs.com/package/" + encodeURIComponent(pkg.name || "")),
-          score: obj.score && obj.score.final
-        };
-      })
-    };
+    return mapNpmSearchResults(res.data, q);
   } catch (e) {
-    return { query: q, results: [], error: String((e && e.message) || e) };
+    return summarizeApiSearchFailure(e, { query: q });
   }
 });
 
@@ -1392,14 +2122,21 @@ async function fetchJson(url, opts) {
   return data;
 }
 
+fetchJsonCancellable = createCancellableFetchJson({
+  registry: chatAbortRegistry,
+  fetchJson
+});
+fetchJsonTimed = createTimedFetchJson({ fetchJson });
+
 ipcMain.handle("local:ollamaStatus", async (_evt, opts = {}) => {
   const base = String(opts.base || "http://127.0.0.1:11434").replace(/\/+$/, "");
   try {
-    const data = await fetchJson(base + "/api/tags");
+    const data = await fetchJsonTimed(base + "/api/tags", {}, 4000);
     const models = (data.models || []).map((m) => m.name).slice(0, 40);
-    return { ok: true, base, models };
+    return { ok: true, base, models, count: models.length };
   } catch (e) {
-    return { ok: false, base, error: String(e.message || e) };
+    const error = String(e.message || e);
+    return { ok: false, base, error, hint: localProviderHint(error, "ollama") };
   }
 });
 
@@ -1407,7 +2144,7 @@ ipcMain.handle("local:ollamaChat", async (_evt, opts = {}) => {
   const base = String(opts.base || "http://127.0.0.1:11434").replace(/\/+$/, "");
   const model = String(opts.model || "llama3.2");
   const prompt = chatMessagesToPrompt(opts.system, opts.messages);
-  const data = await fetchJson(base + "/api/generate", {
+  const data = await fetchJsonCancellable(base + "/api/generate", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ model, prompt, stream: false, options: { temperature: opts.temperature ?? 0.7 } })
@@ -1418,11 +2155,12 @@ ipcMain.handle("local:ollamaChat", async (_evt, opts = {}) => {
 ipcMain.handle("local:lmStudioStatus", async (_evt, opts = {}) => {
   const base = String(opts.base || "http://127.0.0.1:1234/v1").replace(/\/+$/, "");
   try {
-    const data = await fetchJson(base + "/models");
+    const data = await fetchJsonTimed(base + "/models", {}, 4000);
     const models = (data.data || []).map((m) => m.id).slice(0, 40);
-    return { ok: true, base, models };
+    return { ok: true, base, models, count: models.length };
   } catch (e) {
-    return { ok: false, base, error: String(e.message || e) };
+    const error = String(e.message || e);
+    return { ok: false, base, error, hint: localProviderHint(error, "lmstudio") };
   }
 });
 
@@ -1433,7 +2171,7 @@ ipcMain.handle("local:lmStudioChat", async (_evt, opts = {}) => {
   for (const m of opts.messages || []) {
     msgs.push({ role: m.role === "assistant" ? "assistant" : "user", content: typeof m.content === "string" ? m.content : JSON.stringify(m.content || "") });
   }
-  const data = await fetchJson(base + "/chat/completions", {
+  const data = await fetchJsonCancellable(base + "/chat/completions", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ model, messages: msgs, temperature: opts.temperature ?? 0.7, max_tokens: opts.max_tokens || 4096 })
@@ -1450,7 +2188,7 @@ ipcMain.handle("local:groqChat", async (_evt, opts = {}) => {
   for (const m of opts.messages || []) {
     msgs.push({ role: m.role === "assistant" ? "assistant" : "user", content: typeof m.content === "string" ? m.content : JSON.stringify(m.content || "") });
   }
-  const data = await fetchJson("https://api.groq.com/openai/v1/chat/completions", {
+  const data = await fetchJsonCancellable("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST",
     headers: { "content-type": "application/json", Authorization: "Bearer " + key },
     body: JSON.stringify({ model, messages: msgs, temperature: opts.temperature ?? 0.7, max_tokens: opts.max_tokens || 4096 })
@@ -1481,23 +2219,38 @@ ipcMain.handle("local:pollinationsChat", async (_evt, opts = {}) => {
     max_tokens: opts.max_tokens || 4096
   });
   let lastErr = null;
-  for (const base of ["https://gen.pollinations.ai/v1/chat/completions", "https://text.pollinations.ai/v1/chat/completions"]) {
-    try {
-      const data = await fetchJson(base, { method: "POST", headers, body });
-      const text = (((data.choices || [])[0] || {}).message || {}).content || data.text || data.output || "";
-      if (String(text).trim()) return { text: String(text).trim(), model, provider: "pollinations" };
-    } catch (e) { lastErr = e; }
-  }
-  const lastUser = [...msgs].reverse().find((m) => m.role === "user")?.content || "";
-  const prompt = lastUser.slice(-1200);
-  if (prompt.length < 900) {
-    const url = "https://text.pollinations.ai/" + encodeURIComponent(prompt) + "?model=" + encodeURIComponent(model) + "&temperature=" + encodeURIComponent(String(opts.temperature ?? 0.7));
-    try {
-      const res = await fetch(url, { headers: { accept: "text/plain", "user-agent": "ORACLE/2.6.6" } });
-      const text = await res.text();
-      if (res.ok && text.trim()) return { text: text.trim(), model, provider: "pollinations" };
-      if (!res.ok) throw new Error("Pollinations " + res.status);
-    } catch (e) { lastErr = e; }
+  const ctrl = trackChatAbort();
+  try {
+    for (const base of ["https://gen.pollinations.ai/v1/chat/completions", "https://text.pollinations.ai/v1/chat/completions"]) {
+      try {
+        const data = await fetchJson(base, { method: "POST", headers, body, signal: ctrl.signal });
+        const text = (((data.choices || [])[0] || {}).message || {}).content || data.text || data.output || "";
+        if (String(text).trim()) return { text: String(text).trim(), model, provider: "pollinations" };
+      } catch (e) {
+        if (ctrl.signal.aborted || isAbortError(e)) {
+          throw makeCanceledError("CANCELED: provider chat aborted");
+        }
+        lastErr = e;
+      }
+    }
+    const lastUser = [...msgs].reverse().find((m) => m.role === "user")?.content || "";
+    const prompt = lastUser.slice(-1200);
+    if (prompt.length < 900) {
+      const url = "https://text.pollinations.ai/" + encodeURIComponent(prompt) + "?model=" + encodeURIComponent(model) + "&temperature=" + encodeURIComponent(String(opts.temperature ?? 0.7));
+      try {
+        const res = await fetch(url, { headers: { accept: "text/plain", "user-agent": "ORACLE/2.6.6" }, signal: ctrl.signal });
+        const text = await res.text();
+        if (res.ok && text.trim()) return { text: text.trim(), model, provider: "pollinations" };
+        if (!res.ok) throw new Error("Pollinations " + res.status);
+      } catch (e) {
+        if (ctrl.signal.aborted || isAbortError(e)) {
+          throw makeCanceledError("CANCELED: provider chat aborted");
+        }
+        lastErr = e;
+      }
+    }
+  } finally {
+    releaseChatAbort(ctrl);
   }
   throw lastErr || new Error("Pollinations failed");
 });
@@ -1510,7 +2263,7 @@ ipcMain.handle("local:openRouterChat", async (_evt, opts = {}) => {
   for (const m of opts.messages || []) {
     msgs.push({ role: m.role === "assistant" ? "assistant" : "user", content: typeof m.content === "string" ? m.content : JSON.stringify(m.content || "") });
   }
-  const data = await fetchJson("https://openrouter.ai/api/v1/chat/completions", {
+  const data = await fetchJsonCancellable("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -1588,12 +2341,18 @@ const ORACLE_BUILTIN_MCP_TOOLS = [
   { name: "grep", description: "Buscar regex en codigo del workspace", server: "oracle-builtin" },
   { name: "detect_project", description: "Detectar tipo de proyecto y comandos build/test", server: "oracle-builtin" },
   { name: "build", description: "Ejecutar build/install/test del proyecto", server: "oracle-builtin" },
-  { name: "git_status", description: "Estado git del workspace", server: "oracle-builtin" },
+  { name: "git_status", description: "Estado git del workspace (counts, ahead/behind, amendSafety)", server: "oracle-builtin" },
   { name: "git_diff", description: "Diff git del workspace", server: "oracle-builtin" },
-  { name: "git_commit", description: "Commit git (Full Access)", server: "oracle-builtin" },
+  { name: "git_log", description: "Historial git (log) del workspace", server: "oracle-builtin" },
+  { name: "git_branch", description: "Rama actual y lista de ramas", server: "oracle-builtin" },
+  { name: "git_pull", description: "git pull --ff-only (Full Access; sin push; errores tipados NON_FF/CONFLICT/DIRTY…)", server: "oracle-builtin" },
+  { name: "git_fetch", description: "git fetch --prune (Full Access; sin merge ni push)", server: "oracle-builtin" },
+  { name: "git_commit", description: "Commit git (Full Access; stagedOnly omite add -A; amend=true → --amend; noEdit con amend; AMEND_PUBLISHED si HEAD ya esta en upstream (usa forceAmend solo con OK del usuario); errores tipados NO_STAGED/AMEND_NOOP/AMEND_PUBLISHED/NOTHING_TO_COMMIT; sin push)", server: "oracle-builtin" },
+  { name: "git_stash", description: "git stash list/show/push/pop/apply/drop/branch/rename (mutaciones: Full Access; apply/pop restoreIndex=--index; branch=stash branch; rename=store+drop; sin push remoto)", server: "oracle-builtin" },
+  { name: "cancel_exec", description: "Cancelar comandos locales en curso", server: "oracle-builtin" },
   { name: "desktop_action", description: "Control de escritorio (Full Access)", server: "oracle-builtin" },
   { name: "open_preview", description: "Servir carpeta estatica y abrir navegador", server: "oracle-builtin" },
-  { name: "http_request", description: "HTTP GET/POST generico con timeout", server: "oracle-builtin" },
+  { name: "http_request", description: "HTTP GET/POST generico con timeout + cancel (Stop)", server: "oracle-builtin" },
   { name: "download_file", description: "Descargar URL al workspace (Full Access)", server: "oracle-builtin" },
   { name: "unzip", description: "Extraer zip en workspace (Full Access)", server: "oracle-builtin" },
   { name: "clipboard_read", description: "Leer portapapeles", server: "oracle-builtin" },
@@ -1652,7 +2411,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.13",
+          version: "2.9.52",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -1720,21 +2479,16 @@ async function ensureMcpBridge(forceRestart) {
 async function executeBuiltinMcpTool(tool, args) {
   args = args || {};
   if (tool === "web_search") {
-    const q = String(args.query || args.q || "");
-    const engines = [ddgHtmlSearch, ddgLiteSearch, bingSearch];
-    for (const eng of engines) {
-      try {
-        const r = await eng(q);
-        if (r && r.length) return { query: q, results: r };
-      } catch (_) {}
-    }
-    return { query: q, results: [] };
+    return await runWebSearchCascade(webSearchEngines(), String(args.query || args.q || ""));
   }
   if (tool === "web_fetch") {
     const url = String(args.url || "");
-    const res = await fetch(url, { headers: { "user-agent": "ORACLE-MCP" }, redirect: "follow" });
-    const html = await res.text();
-    return { url, status: res.status, text: stripHtml(html).slice(0, 9000) };
+    const res = await fetchTextCancellableTimed(
+      url,
+      { headers: { "user-agent": "ORACLE-MCP" }, redirect: "follow" },
+      WEB_FETCH_TIMEOUT_MS
+    );
+    return { url, status: res.status, text: stripHtml(res.text).slice(0, 9000) };
   }
   if (tool === "github_search") {
     return await githubApiSearch(String(args.query || ""), String(args.kind || "repositories"), String(args.token || ""));
@@ -1758,11 +2512,12 @@ async function executeBuiltinMcpTool(tool, args) {
     if (isLongLivedCmd(command)) {
       return { code: 0, stdout: "", stderr: "SKIP_LONG_LIVED: usa open_preview o build", command, skipped: true };
     }
-    return await new Promise((resolve) => {
-      exec(command, { cwd, windowsHide: true, timeout: 90000, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
-        resolve({ code: error && typeof error.code === "number" ? error.code : 0, stdout: String(stdout || "").slice(0, 20000), stderr: String(stderr || "").slice(0, 20000) });
-      });
-    });
+    const timeout = Math.min(Math.max(Number(args.timeout) || 90000, 1000), 300000);
+    const result = await trackedExec(command, { cwd, timeout, __stdoutLimit: 20000, __stderrLimit: 20000 });
+    return Object.assign({ command }, result);
+  }
+  if (tool === "cancel_exec") {
+    return cancelAllTrackedExecs();
   }
   if (tool === "grep") {
     if (!workspaceRoot) throw new Error("NO_WORKSPACE");
@@ -1808,33 +2563,91 @@ async function executeBuiltinMcpTool(tool, args) {
     if (kind === "start" || kind === "dev" || isLongLivedCmd(cmd)) {
       return { code: 0, stdout: "", stderr: "SKIP_LONG_LIVED: usa open_preview", command: cmd, skipped: true };
     }
-    return await new Promise((resolve) => {
-      exec(cmd, { cwd, windowsHide: true, timeout: 120000, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
-        resolve({ code: error && typeof error.code === "number" ? error.code : 0, stdout: String(stdout || "").slice(0, 25000), stderr: String(stderr || "").slice(0, 25000), command: cmd, cwd: relPath(workspaceRoot, cwd) });
-      });
-    });
+    const result = await trackedExec(cmd, { cwd, timeout: 120000, __stdoutLimit: 25000, __stderrLimit: 25000 });
+    return Object.assign({ command: cmd, cwd: relPath(workspaceRoot, cwd) }, result);
   }
   if (tool === "git_status") {
-    if (!workspaceRoot) throw new Error("NO_WORKSPACE");
-    const r = await gitExec(workspaceRoot, "status --porcelain -b");
-    if (r.code !== 0 && /not a git repository/i.test(r.stderr)) return { isRepo: false };
-    const branchLine = (r.stdout.split("\n").find((l) => l.startsWith("##")) || "").replace(/^##\s*/, "");
-    const files = r.stdout.split("\n").filter((l) => l && !l.startsWith("##")).map((l) => ({ status: l.slice(0, 2).trim(), path: l.slice(3).trim() }));
-    return { isRepo: true, branch: branchLine, files };
+    return runGitStatus();
   }
   if (tool === "git_diff") {
     if (!workspaceRoot) throw new Error("NO_WORKSPACE");
     const p = String(args.path || "").trim();
     const r = await gitExec(workspaceRoot, p ? ("diff -- " + JSON.stringify(p)) : "diff");
-    return { diff: String(r.stdout || "").slice(0, 30000), code: r.code || 0, stderr: r.stderr || "" };
+    return { diff: String(r.stdout || "").slice(0, 30000), code: r.code || 0, stderr: r.stderr || "", timedOut: !!r.timedOut, canceled: !!r.canceled };
   }
-  if (tool === "git_commit") {
+  if (tool === "git_log") {
+    if (!workspaceRoot) throw new Error("NO_WORKSPACE");
+    const n = Math.min(Math.max(Number(args.limit) || 20, 1), 100);
+    const pathArg = args.path ? " -- " + JSON.stringify(String(args.path)) : "";
+    const r = await gitExec(workspaceRoot, "log -n " + n + " --pretty=format:%H%x09%h%x09%an%x09%ae%x09%cI%x09%s" + pathArg);
+    if (r.code !== 0 && /not a git repository/i.test(r.stderr)) return { isRepo: false, commits: [] };
+    const commits = String(r.stdout || "").split("\n").filter(Boolean).map((line) => {
+      const p = line.split("\t");
+      return { hash: p[0] || "", short: p[1] || "", author: p[2] || "", email: p[3] || "", date: p[4] || "", subject: p.slice(5).join("\t") || "" };
+    });
+    return { isRepo: true, commits, count: commits.length, timedOut: !!r.timedOut, canceled: !!r.canceled };
+  }
+  if (tool === "git_branch") {
+    if (!workspaceRoot) throw new Error("NO_WORKSPACE");
+    const cur = await gitExec(workspaceRoot, "branch --show-current");
+    if (cur.code !== 0 && /not a git repository/i.test(cur.stderr)) return { isRepo: false, branches: [] };
+    const list = await gitExec(workspaceRoot, "branch -a --no-color");
+    const branches = String(list.stdout || "").split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
+      const current = l.startsWith("*");
+      const raw = l.replace(/^\*\s+/, "");
+      return { name: raw.replace(/^remotes\//, ""), current, remote: /remotes\//.test(raw) };
+    });
+    return { isRepo: true, current: String(cur.stdout || "").trim(), branches };
+  }
+  if (tool === "git_pull") {
     if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
     if (!workspaceRoot) throw new Error("NO_WORKSPACE");
-    const msg = String(args.message || args.msg || "oracle commit").replace(/"/g, "'");
-    await gitExec(workspaceRoot, "add -A");
-    const r = await gitExec(workspaceRoot, "commit -m \"" + msg + "\"");
-    return { code: r.code || 0, stdout: r.stdout || "", stderr: r.stderr || "" };
+    let gargs = "pull --ff-only --no-edit";
+    if (args.remote || args.branch) {
+      const remote = sanitizeGitRef(args.remote || "origin");
+      gargs = "pull --ff-only --no-edit " + remote;
+      if (args.branch) gargs += " " + sanitizeGitRef(args.branch);
+    }
+    const r = await gitExec(workspaceRoot, gargs, 120000);
+    return summarizeGitSyncResult(r, "pull");
+  }
+  if (tool === "git_fetch") {
+    if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
+    if (!workspaceRoot) throw new Error("NO_WORKSPACE");
+    let fargs = "fetch --prune";
+    if (args.all) fargs = "fetch --all --prune";
+    else if (args.remote || args.branch) {
+      const remote = sanitizeGitRef(args.remote || "origin");
+      fargs = "fetch --prune " + remote;
+      if (args.branch) fargs += " " + sanitizeGitRef(args.branch);
+    }
+    const r = await gitExec(workspaceRoot, fargs, 120000);
+    return summarizeGitSyncResult(r, "fetch");
+  }
+  if (tool === "git_commit") {
+    return await runGitCommit({
+      message: args.message || args.msg || (args.amend ? "" : "oracle commit"),
+      stagedOnly: args.stagedOnly === true || args.staged === true,
+      addAll: args.addAll,
+      path: args.path,
+      paths: args.paths,
+      amend: args.amend === true,
+      noEdit: args.noEdit === true,
+      forceAmend: args.forceAmend === true || args.force === true
+    });
+  }
+  if (tool === "git_stash") {
+    return await runGitStash({
+      action: args.action || args.op || args.cmd,
+      message: args.message || args.msg,
+      includeUntracked: args.includeUntracked === true || args.u === true,
+      keepIndex: args.keepIndex === true,
+      staged: args.staged === true || args.stagedOnly === true,
+      stagedOnly: args.stagedOnly === true || args.staged === true,
+      restoreIndex: args.restoreIndex === true || args.withIndex === true || args.indexRestore === true,
+      branch: args.branch || args.name || args.branchName,
+      ref: args.ref != null ? args.ref : (args.stash != null ? args.stash : args.index)
+    });
   }
   if (tool === "desktop_action") {
     if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
@@ -1843,48 +2656,53 @@ async function executeBuiltinMcpTool(tool, args) {
       await shell.openPath(String(args.path || ""));
       return { ok: true, action, path: args.path };
     }
-    if (action === "openUrl") {
-      await shell.openExternal(String(args.url || ""));
-      return { ok: true, action, url: args.url };
+    if (action === "openUrl" || action === "openScreenshotSettings" || action === "openAccessibilitySettings") {
+      let url = String(args.url || "");
+      if (action === "openScreenshotSettings" || args.screenshotSettings || args.privacyScreenRecording) {
+        const guide = describeScreenshotPermissionGuidance();
+        if (!guide.canOpenSettings || !guide.settingsUrl) {
+          return {
+            ok: false,
+            action: "openScreenshotSettings",
+            error: "SCREENSHOT_SETTINGS_UNSUPPORTED",
+            hint: guide.hint || "No OS deep-link for screenshot permissions on this platform.",
+            kind: guide.kind
+          };
+        }
+        url = guide.settingsUrl;
+      } else if (action === "openAccessibilitySettings" || args.accessibilitySettings || args.privacyAccessibility) {
+        const guide = describeAccessibilityPermissionGuidance();
+        if (!guide.canOpenSettings || !guide.settingsUrl) {
+          return {
+            ok: false,
+            action: "openAccessibilitySettings",
+            error: "ACCESSIBILITY_SETTINGS_UNSUPPORTED",
+            hint: guide.hint || "No OS deep-link for Accessibility permissions on this platform.",
+            kind: guide.kind
+          };
+        }
+        url = guide.settingsUrl;
+      }
+      if (!isSafeDesktopExternalUrl(url)) throw new Error("BAD_URL");
+      await shell.openExternal(url);
+      const openedAction =
+        action === "openScreenshotSettings"
+          ? "openScreenshotSettings"
+          : action === "openAccessibilitySettings"
+            ? "openAccessibilitySettings"
+            : "openUrl";
+      return { ok: true, action: openedAction, url };
     }
-    return { ok: false, error: "desktop_action limited remotely: use openPath/openUrl" };
+    return { ok: false, error: "desktop_action limited remotely: use openPath/openUrl/openScreenshotSettings/openAccessibilitySettings" };
   }
   if (tool === "open_preview") {
     return await openProjectPreview(args);
   }
   if (tool === "http_request") {
-    const url = String(args.url || "").trim();
-    if (!/^https?:\/\//i.test(url)) throw new Error("BAD_URL");
-    const method = String(args.method || "GET").toUpperCase();
-    const headers = Object.assign({ "user-agent": "ORACLE-Desktop/2.9.13" }, args.headers || {});
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), Math.min(Number(args.timeout) || 30000, 120000));
-    try {
-      const init = { method, headers, signal: ctrl.signal, redirect: "follow" };
-      if (method !== "GET" && method !== "HEAD" && args.body != null) {
-        init.body = typeof args.body === "string" ? args.body : JSON.stringify(args.body);
-        if (!headers["content-type"] && !headers["Content-Type"]) headers["content-type"] = "application/json";
-      }
-      const res = await fetch(url, init);
-      const text = await res.text();
-      return { ok: res.ok, status: res.status, headers: Object.fromEntries(res.headers.entries()), text: text.slice(0, 50000) };
-    } finally {
-      clearTimeout(timer);
-    }
+    return await runHttpRequest(args || {});
   }
   if (tool === "download_file") {
-    if (!workspaceRoot) throw new Error("NO_WORKSPACE");
-    if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
-    const url = String(args.url || "").trim();
-    if (!/^https?:\/\//i.test(url)) throw new Error("BAD_URL");
-    const destRel = String(args.path || args.dest || ("downloads/" + path.basename(new URL(url).pathname || "file.bin")));
-    const dest = normalizeInside(workspaceRoot, destRel);
-    await fsp.mkdir(path.dirname(dest), { recursive: true });
-    const res = await fetch(url, { headers: { "user-agent": "ORACLE-Desktop/2.9.13" }, redirect: "follow" });
-    if (!res.ok) throw new Error("DOWNLOAD_HTTP_" + res.status);
-    const buf = Buffer.from(await res.arrayBuffer());
-    await fsp.writeFile(dest, buf);
-    return { ok: true, path: relPath(workspaceRoot, dest), bytes: buf.length };
+    return await downloadUrlToWorkspace(args || {});
   }
   if (tool === "unzip") {
     if (!workspaceRoot) throw new Error("NO_WORKSPACE");
@@ -1922,10 +2740,11 @@ async function executeBuiltinMcpTool(tool, args) {
         resolve(err ? "" : String(stdout || "").trim().split(/\r?\n/)[0] || "");
       });
     });
+    const display = detectDisplayServer();
     const [node, npm, python, git] = await Promise.all([
       run("node -v"),
       run("npm -v"),
-      run("python --version"),
+      run(process.platform === "win32" ? "python --version" : "python3 --version"),
       run("git --version")
     ]);
     return {
@@ -1938,7 +2757,12 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.13"
+      version: "2.9.52",
+      displayServer: display.sessionType,
+      wayland: !!display.wayland,
+      x11: !!display.x11,
+      display: display.display || "",
+      waylandDisplay: display.waylandDisplay || ""
     };
   }
   if (tool === "list_mcp_servers") {
@@ -1946,39 +2770,54 @@ async function executeBuiltinMcpTool(tool, args) {
     return { servers: Object.values(servers).map((s) => ({ name: s.name, command: s.command || "", url: s.url || "", source: s.source || "" })) };
   }
   if (tool === "call_mcp") {
-    return await invokeMcpTool(String(args.tool || ""), args.arguments || args.args || {});
+    return await invokeMcpTool(String(args.tool || ""), args.arguments || args.args || {}, {
+      timeout: args.timeout
+    });
   }
   if (tool === "screenshot") {
     if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
-    const tmp = path.join(os.tmpdir(), "oracle-mcp-shot-" + Date.now() + ".png");
-    const safe = tmp.replace(/'/g, "''");
-    const ps = [
-      "Add-Type -AssemblyName System.Windows.Forms,System.Drawing",
-      "$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds",
-      "$bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height",
-      "$g=[System.Drawing.Graphics]::FromImage($bmp)",
-      "$g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size)",
-      "$bmp.Save('" + safe + "',[System.Drawing.Imaging.ImageFormat]::Png)",
-      "$g.Dispose();$bmp.Dispose()"
-    ].join(";");
-    await runPowerShell(ps, 30000);
-    const data = await fsp.readFile(tmp);
-    const b64 = data.toString("base64");
-    await fsp.unlink(tmp).catch(() => {});
-    return { base64: b64, mime: "image/png" };
+    try {
+      const shot = await captureScreenshotWithFallback();
+      return {
+        ok: !!shot.ok,
+        base64: shot.base64,
+        mime: shot.mime || "image/png",
+        via: shot.via || "electron",
+        displayServer: shot.displayServer || "",
+        wayland: !!shot.wayland
+      };
+    } catch (e) {
+      return summarizeScreenshotFailure(e, {
+        waylandStack: (e && e.waylandStack) || cachedWaylandCaptureStack || null
+      });
+    }
   }
   throw new Error("UNKNOWN_MCP_TOOL " + tool);
 }
 
-async function invokeMcpTool(tool, args) {
+async function invokeMcpTool(tool, args, opts) {
+  opts = opts || {};
   await ensureMcpBridge();
   const servers = await loadMcpServers();
   let parsed = { kind: "builtin", name: String(tool || "").replace(/^server:/, "") };
   if (mcpClientManager) {
     parsed = mcpClientManager.parseToolName(tool, servers);
     if (parsed.kind === "external") {
-      const out = await mcpClientManager.callExternal(servers, tool, args);
-      return out.result || out;
+      try {
+        const out = await mcpClientManager.callExternal(servers, tool, args, {
+          runTimed: runMcpCallCancellableTimed,
+          timeoutMs: opts.timeout
+        });
+        return out.result || out;
+      } catch (e) {
+        const shaped = summarizeMcpCallFailure(e, { tool: tool, server: parsed.server });
+        const err = new Error(shaped.error);
+        err.code = shaped.code;
+        err.canceled = shaped.canceled;
+        err.timedOut = shaped.timedOut;
+        err.mcpFailure = shaped;
+        throw err;
+      }
     }
   }
   const builtin = parsed.name || tool;
@@ -2064,10 +2903,14 @@ ipcMain.handle("mcp:callTool", async (_evt, opts = {}) => {
   const tool = String(opts.tool || opts.name || "").trim();
   const args = opts.arguments || opts.args || {};
   try {
-    const result = await invokeMcpTool(tool, args);
+    const result = await invokeMcpTool(tool, args, { timeout: opts.timeout });
     return { ok: true, result };
   } catch (e) {
-    return { ok: false, error: String(e.message || e) };
+    if (e && e.mcpFailure) return e.mcpFailure;
+    if (isMcpCanceledError(e) || isMcpTimeoutError(e)) {
+      return summarizeMcpCallFailure(e, { tool: tool });
+    }
+    return { ok: false, error: String(e.message || e), code: (e && e.code) ? String(e.code) : "MCP_CALL_FAILED" };
   }
 });
 
@@ -2139,41 +2982,45 @@ ipcMain.handle("automations:list", async () => {
 
 ipcMain.handle("workspace:openPreview", async (_evt, opts = {}) => openProjectPreview(opts || {}));
 
-ipcMain.handle("workspace:httpRequest", async (_evt, opts = {}) => {
-  const url = String(opts.url || "").trim();
-  if (!/^https?:\/\//i.test(url)) throw new Error("BAD_URL");
-  const method = String(opts.method || "GET").toUpperCase();
-  const headers = Object.assign({ "user-agent": "ORACLE-Desktop/2.9" }, opts.headers || {});
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), Math.min(Number(opts.timeout) || 30000, 120000));
+async function runHttpRequest(opts = {}) {
+  const url = requireHttpUrl(String(opts.url || "").trim());
+  const init = buildHttpRequestInit(opts, { userAgent: ORACLE_UA });
   try {
-    const init = { method, headers, signal: ctrl.signal, redirect: "follow" };
-    if (method !== "GET" && method !== "HEAD" && opts.body != null) {
-      init.body = typeof opts.body === "string" ? opts.body : JSON.stringify(opts.body);
-      if (!headers["content-type"] && !headers["Content-Type"]) headers["content-type"] = "application/json";
-    }
-    const res = await fetch(url, init);
-    const text = await res.text();
-    return { ok: res.ok, status: res.status, headers: Object.fromEntries(res.headers.entries()), text: text.slice(0, 50000) };
-  } finally {
-    clearTimeout(timer);
+    const res = await fetchHttpCancellableTimed(
+      url,
+      init,
+      opts.timeout != null ? opts.timeout : WEB_HTTP_TIMEOUT_MS
+    );
+    return summarizeHttpRequestSuccess(res);
+  } catch (e) {
+    return summarizeHttpRequestFailure(e);
   }
-});
+}
 
-ipcMain.handle("workspace:downloadFile", async (_evt, opts = {}) => {
+ipcMain.handle("workspace:httpRequest", async (_evt, opts = {}) => runHttpRequest(opts || {}));
+
+async function downloadUrlToWorkspace(opts = {}) {
   if (!workspaceRoot) throw new Error("NO_WORKSPACE");
   if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
-  const url = String(opts.url || "").trim();
-  if (!/^https?:\/\//i.test(url)) throw new Error("BAD_URL");
+  const url = requireHttpUrl(String(opts.url || "").trim());
   const destRel = String(opts.path || opts.dest || ("downloads/" + path.basename(new URL(url).pathname || "file.bin")));
   const dest = normalizeInside(workspaceRoot, destRel);
   await fsp.mkdir(path.dirname(dest), { recursive: true });
-  const res = await fetch(url, { headers: { "user-agent": "ORACLE-Desktop/2.9" }, redirect: "follow" });
-  if (!res.ok) throw new Error("DOWNLOAD_HTTP_" + res.status);
-  const buf = Buffer.from(await res.arrayBuffer());
-  await fsp.writeFile(dest, buf);
-  return { ok: true, path: relPath(workspaceRoot, dest), bytes: buf.length };
-});
+  try {
+    const res = await fetchBinaryCancellableTimed(
+      url,
+      { headers: { "user-agent": ORACLE_UA }, redirect: "follow" },
+      opts.timeout != null ? opts.timeout : WEB_MEDIA_TIMEOUT_MS
+    );
+    if (!res.ok) return { ok: false, error: "DOWNLOAD_HTTP_" + res.status, status: res.status };
+    await fsp.writeFile(dest, res.buffer);
+    return { ok: true, path: relPath(workspaceRoot, dest), bytes: res.buffer.length };
+  } catch (e) {
+    return summarizeMediaFetchFailure(e);
+  }
+}
+
+ipcMain.handle("workspace:downloadFile", async (_evt, opts = {}) => downloadUrlToWorkspace(opts || {}));
 
 ipcMain.handle("workspace:unzip", async (_evt, opts = {}) => {
   if (!workspaceRoot) throw new Error("NO_WORKSPACE");
@@ -2211,6 +3058,12 @@ ipcMain.handle("system:envInfo", async () => {
       resolve(err ? "" : String(stdout || "").trim().split(/\r?\n/)[0] || "");
     });
   });
+  const display = detectDisplayServer();
+  const waylandStack = await probeWaylandCaptureStack(true);
+  const shotGuide = describeScreenshotPermissionGuidance(process.env, process.platform, {
+    waylandStack: display.wayland ? waylandStack : null
+  });
+  const accessGuide = describeAccessibilityPermissionGuidance(process.env, process.platform);
   const [node, npm, python, git] = await Promise.all([
     run("node -v"),
     run("npm -v"),
@@ -2225,7 +3078,27 @@ ipcMain.handle("system:envInfo", async () => {
     workspace: workspaceRoot || "",
     fullAccess,
     node, npm, python, git,
-    versions: process.versions
+    versions: process.versions,
+    displayServer: display.sessionType,
+    wayland: !!display.wayland,
+    x11: !!display.x11,
+    display: display.display || "",
+    waylandDisplay: display.waylandDisplay || "",
+    screenshotHint: shotGuide.hint || "",
+    screenshotPermissionKind: shotGuide.kind,
+    screenshotSettingsUrl: shotGuide.settingsUrl || "",
+    screenshotSettingsTitle: shotGuide.title || "",
+    canOpenScreenshotSettings: !!shotGuide.canOpenSettings,
+    macosScreenRecordingUrl: display.platform === "darwin" ? macosScreenRecordingSettingsUrl() : "",
+    accessibilityHint: accessGuide.hint || "",
+    accessibilityPermissionKind: accessGuide.kind,
+    accessibilitySettingsUrl: accessGuide.settingsUrl || "",
+    accessibilitySettingsTitle: accessGuide.title || "",
+    canOpenAccessibilitySettings: !!accessGuide.canOpenSettings,
+    macosAccessibilityUrl: display.platform === "darwin" ? macosAccessibilitySettingsUrl() : "",
+    waylandCapture: display.wayland ? waylandStack : null,
+    waylandCaptureReady: display.wayland ? (waylandStack && waylandStack.ready) || "missing" : "n/a",
+    waylandCaptureSummary: display.wayland ? ((waylandStack && waylandStack.summary) || "") : ""
   };
 });
 
