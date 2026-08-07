@@ -27,7 +27,12 @@ cp oracle-local-keys.example.js oracle-local-keys.js
 | Command | Purpose |
 |---------|---------|
 | `npm start` | Launch the Electron app |
-| `npm run check` | Syntax-check the embedded UI script in `ORACLE.html` |
+| `npm run check` | HTML JS syntax + preload API + git/desktop/local-model/provider/web helper unit tests |
+| `npm run check:git` | Unit tests for `lib/git-helpers.js` |
+| `npm run check:desktop` | Unit tests for `lib/desktop-helpers.js` |
+| `npm run check:local` | Unit tests for `lib/local-model.js` |
+| `npm run check:provider` | Unit tests for `lib/provider-helpers.js` |
+| `npm run check:web` | Unit tests for `lib/web-helpers.js` |
 
 ## Architecture (high level)
 
@@ -36,8 +41,13 @@ cp oracle-local-keys.example.js oracle-local-keys.js
 | `main.js` | Electron main process, IPC tools, MCP bridge, Google APIs |
 | `preload.js` | Secure `window.oracleLocal` bridge |
 | `ORACLE.html` | Full UI + agent loop |
+| `lib/git-helpers.js` | Pure git ref/status helpers + pull/fetch/commit/amend classification |
+| `lib/desktop-helpers.js` | Pure exec timeout summary + display/screenshot helpers |
+| `lib/local-model.js` | Preferred Ollama/LM model resolution across model-card presets |
+| `lib/provider-helpers.js` | Provider cancel / fetch timing / local readiness helpers |
+| `lib/web-helpers.js` | Pure web fetch / media / DDG·Bing parse / GitHub·npm shaping + **timed/cancellable text fetch** |
 | `mcp/` | MCP client manager + Oracle MCP server |
-| `scripts/check-html-js.js` | CI-friendly JS syntax check |
+| `scripts/check-*.js` | CI-friendly smoke / unit checks |
 
 ## Local-only secrets
 
