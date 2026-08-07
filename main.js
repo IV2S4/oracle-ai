@@ -76,11 +76,14 @@ const {
   mapGithubIssues,
   mapGithubPulls,
   createCancellableTimedFetchText,
+  createCancellableTimedFetchJson,
+  summarizeApiSearchFailure,
   runWebSearchCascade,
   MEDIA_MIN_IMAGE_BYTES,
   MEDIA_MIN_SAVE_BYTES,
   WEB_SEARCH_ENGINE_TIMEOUT_MS,
   WEB_FETCH_TIMEOUT_MS,
+  WEB_API_TIMEOUT_MS,
   ORACLE_UA,
   SEARCH_UA,
   BING_UA
@@ -135,6 +138,12 @@ const fetchTextCancellableTimed = createCancellableTimedFetchText({
   fetchImpl: (...args) => fetch(...args),
   isAbortError,
   defaultTimeoutMs: WEB_FETCH_TIMEOUT_MS
+});
+const fetchJsonCancellableTimed = createCancellableTimedFetchJson({
+  registry: webAbortRegistry,
+  fetchImpl: (...args) => fetch(...args),
+  isAbortError,
+  defaultTimeoutMs: WEB_API_TIMEOUT_MS
 });
 
 function killChildTree(child) {
@@ -1794,8 +1803,8 @@ async function githubApiSearch(q, kind, token) {
     "X-GitHub-Api-Version": "2022-11-28"
   };
   if (token) headers.Authorization = "Bearer " + token;
-  const res = await fetch(url, { headers });
-  const data = await res.json();
+  const res = await fetchJsonCancellableTimed(url, { headers }, WEB_API_TIMEOUT_MS);
+  const data = res.data;
   if (!res.ok) throw new Error((data && data.message) || ("HTTP " + res.status));
   return mapGithubSearchResults(data, kind, query);
 }
@@ -1808,7 +1817,7 @@ ipcMain.handle("github:search", async (_evt, opts = {}) => {
   try {
     return await githubApiSearch(q, kind, token);
   } catch (e) {
-    return { query: q, kind, results: [], error: String((e && e.message) || e) };
+    return summarizeApiSearchFailure(e, { query: q, kind: kind });
   }
 });
 
@@ -1819,8 +1828,12 @@ async function githubFetchJson(url, token, opts) {
     "X-GitHub-Api-Version": "2022-11-28"
   };
   if (token) headers.Authorization = "Bearer " + token;
-  const res = await fetch(url, Object.assign({}, opts || {}, { headers: Object.assign(headers, (opts && opts.headers) || {}) }));
-  const data = await res.json();
+  const res = await fetchJsonCancellableTimed(
+    url,
+    Object.assign({}, opts || {}, { headers: Object.assign(headers, (opts && opts.headers) || {}) }),
+    WEB_API_TIMEOUT_MS
+  );
+  const data = res.data;
   if (!res.ok) throw new Error((data && data.message) || ("HTTP " + res.status));
   return data;
 }
@@ -1886,14 +1899,15 @@ ipcMain.handle("npm:search", async (_evt, query) => {
   const q = String(query || "").trim();
   if (!q) return { query: q, results: [] };
   try {
-    const res = await fetch("https://registry.npmjs.org/-/v1/search?text=" + encodeURIComponent(q) + "&size=8", {
-      headers: { "user-agent": "ORACLE-Desktop/1.8" }
-    });
-    const data = await res.json();
+    const res = await fetchJsonCancellableTimed(
+      "https://registry.npmjs.org/-/v1/search?text=" + encodeURIComponent(q) + "&size=8",
+      { headers: { "user-agent": "ORACLE-Desktop/1.8" } },
+      WEB_API_TIMEOUT_MS
+    );
     if (!res.ok) throw new Error("HTTP " + res.status);
-    return mapNpmSearchResults(data, q);
+    return mapNpmSearchResults(res.data, q);
   } catch (e) {
-    return { query: q, results: [], error: String((e && e.message) || e) };
+    return summarizeApiSearchFailure(e, { query: q });
   }
 });
 
@@ -2352,7 +2366,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.46",
+          version: "2.9.47",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -2708,7 +2722,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.46",
+      version: "2.9.47",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,

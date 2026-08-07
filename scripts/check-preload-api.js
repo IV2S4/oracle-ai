@@ -354,12 +354,12 @@ if (!fs.existsSync(webHelpersPath)) {
   failed += 1;
 } else {
   const webHelpers = fs.readFileSync(webHelpersPath, "utf8");
-  if (!/function\s+stripHtml\s*\(/.test(webHelpers) || !/function\s+parseDdgHtmlResults\s*\(/.test(webHelpers) || !/function\s+mapNpmSearchResults\s*\(/.test(webHelpers) || !/function\s+resolveMediaSaveSource\s*\(/.test(webHelpers) || !/function\s+createCancellableTimedFetchText\s*\(/.test(webHelpers) || !/function\s+runWebSearchCascade\s*\(/.test(webHelpers)) {
+  if (!/function\s+stripHtml\s*\(/.test(webHelpers) || !/function\s+parseDdgHtmlResults\s*\(/.test(webHelpers) || !/function\s+mapNpmSearchResults\s*\(/.test(webHelpers) || !/function\s+resolveMediaSaveSource\s*\(/.test(webHelpers) || !/function\s+createCancellableTimedFetchText\s*\(/.test(webHelpers) || !/function\s+createCancellableTimedFetchJson\s*\(/.test(webHelpers) || !/function\s+summarizeApiSearchFailure\s*\(/.test(webHelpers) || !/function\s+runWebSearchCascade\s*\(/.test(webHelpers)) {
     console.error("MISSING core helpers in lib/web-helpers.js");
     failed += 1;
   }
 }
-if (!/lib\/web-helpers\.js/.test(main) || !/parseDdgHtmlResults/.test(main) || !/mapGithubSearchResults/.test(main) || !/mapNpmSearchResults/.test(main) || !/resolveMediaSaveSource/.test(main) || !/requireHttpUrl/.test(main) || !/createCancellableTimedFetchText/.test(main) || !/runWebSearchCascade/.test(main) || !/webAbortRegistry/.test(main) || !/cancelAllWebFetches/.test(main) || !/fetchTextCancellableTimed/.test(main)) {
+if (!/lib\/web-helpers\.js/.test(main) || !/parseDdgHtmlResults/.test(main) || !/mapGithubSearchResults/.test(main) || !/mapNpmSearchResults/.test(main) || !/resolveMediaSaveSource/.test(main) || !/requireHttpUrl/.test(main) || !/createCancellableTimedFetchText/.test(main) || !/createCancellableTimedFetchJson/.test(main) || !/summarizeApiSearchFailure/.test(main) || !/runWebSearchCascade/.test(main) || !/webAbortRegistry/.test(main) || !/cancelAllWebFetches/.test(main) || !/fetchTextCancellableTimed/.test(main) || !/fetchJsonCancellableTimed/.test(main) || !/WEB_API_TIMEOUT_MS/.test(main)) {
   console.error("MISSING lib/web-helpers.js wiring in main.js");
   failed += 1;
 }

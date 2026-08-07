@@ -19,12 +19,13 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Agent gitStatus summary | Includes ahead/behind/upstream + `amend: OK\|AMEND_PUBLISHED` line |
 | Workspace git panel | Branch list + ahead/behind · Fetch/Pull + Stash/Pop/Apply/**Drop (confirm)**/**Branch**/**Rename**/List + **stash message + branch-from-stash fields** + clickable stash show preview + keep-index + **Apply/Pop --index** toggles + staged counts + commit/amend/force-amend + sync chips + clickable amendSafety chip |
 | Preferred Ollama/LM model | Persists across model-card presets + soft probe retention; **soft-expires after 3 consecutive missing probes** |
-| Agent cancel mid-run (`cancelExec` + Stop button) | Working (sticky abort status until next successful generation; **also aborts in-flight web fetches**) |
+| Agent cancel mid-run (`cancelExec` + Stop button) | Working (sticky abort status until next successful generation; **also aborts in-flight web + GitHub/npm API fetches**) |
 | Provider chat/stream abort (Stop cancels in-flight LLM calls) | Working (registry + cancellable fetch in `lib/provider-helpers.js`) |
 | Web search / fetch cancel + per-engine timeout | Working (`createCancellableTimedFetchText` + `runWebSearchCascade`; Stop via `webAbortRegistry`) |
+| GitHub / npm API cancel + timeout | Working (`createCancellableTimedFetchJson` + `summarizeApiSearchFailure`; 12s default; same `webAbortRegistry`) |
 | Exec timeouts report `timedOut` / exit 124 (not fake success) | Working |
-| Web search / fetch / media download | Working (**pure helpers** in `lib/web-helpers.js`: stripHtml, DDG/Bing parse, media save source, GitHub/npm mappers, **timed/cancellable fetch**) |
-| GitHub / npm search helpers | Working (shared mappers + `requireGithubRepo` / `clampGithubListMax`) |
+| Web search / fetch / media download | Working (**pure helpers** in `lib/web-helpers.js`: stripHtml, DDG/Bing parse, media save source, GitHub/npm mappers, **timed/cancellable text + JSON fetch**) |
+| GitHub / npm search helpers | Working (shared mappers + timed/cancellable JSON; agent reports CANCELED\|TIMEOUT) |
 | Gmail + Calendar (OAuth) | Working (needs Google client id) |
 | Local models (Ollama, LM Studio, Groq, OpenRouter, Pollinations) | Working |
 | Settings Models tab: key badges + local provider readiness | Working (preferred-missing streak/expire + live relative last-check / last-error age + retry countdown + **soft health-chip refresh / 30s soft re-probe**) |
@@ -39,16 +40,16 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Workspace Wayland fail actions | After Wayland screenshot failure, status line offers **Recheck portal / PipeWire** + **Capture screen** retry; **cleared when unrelated workspace status overwrites** via `setWorkspaceStatus` |
 | Desktop mouse/keyboard | Windows-only (clear error elsewhere) |
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
-| Smoke tests | `npm run check` (HTML JS + preload API + git + desktop + local-model + provider-helpers + **web-helpers** incl. cancel/timeout cascade) |
+| Smoke tests | `npm run check` (HTML JS + preload API + git + desktop + local-model + provider-helpers + **web-helpers** incl. text/JSON cancel + timeout) |
 
-## Done this run (v2.9.46)
-- Added cancellable + timed text fetch wrappers in `lib/web-helpers.js` (`createCancellableTimedFetchText`, `runWebSearchCascade`, timeout/cancel classification).
-- Wired DDG HTML/Lite + Bing search, `web:fetch` / `web:fetchPlain`, and MCP `web_search` / `web_fetch` through per-request timeouts (8s engines / 15s fetch).
-- Stop (`cancelChat` / `cancelExec`) aborts in-flight web fetches via `webAbortRegistry`; agent UI reports `webSearch`/`fetchUrl` CANCELED|TIMEOUT.
-- Extended `npm run check:web` + preload wiring asserts; version → 2.9.46.
+## Done this run (v2.9.47)
+- Added `createCancellableTimedFetchJson` + `summarizeApiSearchFailure` + `WEB_API_TIMEOUT_MS` (12s) in `lib/web-helpers.js`.
+- Wired GitHub search / `githubFetchJson` / npm search through `fetchJsonCancellableTimed` on the shared `webAbortRegistry` (Stop aborts them with web fetches).
+- Agent UI reports `githubSearch`/`npmSearch` CANCELED|TIMEOUT; GitHub list/get/create similarly treat cancel/timeout; Research stops on cancel.
+- Extended `npm run check:web` + preload wiring asserts; version → 2.9.47.
 
 ## Next priorities
 1. Lightweight agent integration test for stash branch/rename dry-run shapes (beyond unit helpers).
 2. Optional Accessibility TCC deep-link on macOS for future UI automation (still Windows-only today).
-3. Optional timed/cancellable wrappers for GitHub/npm search fetches (same abort registry).
-4. Surface `setWorkspaceStatus` for any remaining agent-driven workspace status toasts if added later.
+3. Surface `setWorkspaceStatus` for any remaining agent-driven workspace status toasts if added later.
+4. Optional media-download cancel via the same abort registry.

@@ -36,11 +36,14 @@ const {
   isWebCanceledError,
   classifyWebFetchFailure,
   createCancellableTimedFetchText,
+  createCancellableTimedFetchJson,
+  summarizeApiSearchFailure,
   runWebSearchCascade,
   MEDIA_MIN_IMAGE_BYTES,
   MEDIA_MIN_SAVE_BYTES,
   WEB_SEARCH_ENGINE_TIMEOUT_MS,
-  WEB_FETCH_TIMEOUT_MS
+  WEB_FETCH_TIMEOUT_MS,
+  WEB_API_TIMEOUT_MS
 } = require("../lib/web-helpers.js");
 
 let failed = 0;
@@ -319,6 +322,7 @@ check("clampWebTimeoutMs + classify cancel/timeout", () => {
   assert.strictEqual(clampWebTimeoutMs(99999, 8000, 30000), 30000);
   assert.strictEqual(clampWebTimeoutMs(1200, WEB_SEARCH_ENGINE_TIMEOUT_MS, 30000), 1200);
   assert.ok(WEB_FETCH_TIMEOUT_MS >= 1000);
+  assert.ok(WEB_API_TIMEOUT_MS >= 1000);
   const to = makeWebTimeoutError();
   const ca = makeWebCanceledError();
   assert.strictEqual(isWebTimeoutError(to), true);
@@ -328,6 +332,16 @@ check("clampWebTimeoutMs + classify cancel/timeout", () => {
   const shaped = summarizeWebFetchError(to, "https://x");
   assert.strictEqual(shaped.timedOut, true);
   assert.strictEqual(shaped.code, "TIMEOUT");
+  const apiFail = summarizeApiSearchFailure(ca, { query: "react", kind: "repositories" });
+  assert.strictEqual(apiFail.canceled, true);
+  assert.strictEqual(apiFail.code, "CANCELED");
+  assert.strictEqual(apiFail.kind, "repositories");
+  assert.strictEqual(apiFail.query, "react");
+  assert.deepStrictEqual(apiFail.results, []);
+  const npmFail = summarizeApiSearchFailure(to, { query: "lodash" });
+  assert.strictEqual(npmFail.timedOut, true);
+  assert.strictEqual(npmFail.query, "lodash");
+  assert.strictEqual(npmFail.kind, undefined);
 });
 
 (async () => {
@@ -414,6 +428,108 @@ check("clampWebTimeoutMs + classify cancel/timeout", () => {
       maxTimeoutMs: 10000
     });
     const pending = fetchText("https://example.invalid", {});
+    setTimeout(() => registry.cancelAll(), 20);
+    let err = null;
+    try {
+      await pending;
+    } catch (e) {
+      err = e;
+    }
+    assert.ok(err);
+    assert.strictEqual(err.code, "CANCELED");
+    assert.strictEqual(isWebCanceledError(err), true);
+  });
+
+  await checkAsync("createCancellableTimedFetchJson timeout + success", async () => {
+    const registry = {
+      active: new Set(),
+      track() {
+        const ctrl = new AbortController();
+        this.active.add(ctrl);
+        return ctrl;
+      },
+      release(ctrl) {
+        this.active.delete(ctrl);
+      }
+    };
+    const fetchJson = createCancellableTimedFetchJson({
+      registry,
+      fetchImpl: (_url, opts) =>
+        new Promise((_resolve, reject) => {
+          const t = setTimeout(() => reject(new Error("should-have-timed-out")), 5000);
+          if (opts && opts.signal) {
+            opts.signal.addEventListener("abort", () => {
+              clearTimeout(t);
+              const err = new Error("aborted");
+              err.name = "AbortError";
+              reject(err);
+            });
+          }
+        }),
+      defaultTimeoutMs: 30,
+      maxTimeoutMs: 1000
+    });
+    let err = null;
+    try {
+      await fetchJson("https://api.github.com/search", {}, 40);
+    } catch (e) {
+      err = e;
+    }
+    assert.ok(err);
+    assert.strictEqual(err.code, "TIMEOUT");
+
+    const okFetch = createCancellableTimedFetchJson({
+      registry,
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ total_count: 1, items: [{ full_name: "a/b" }] })
+      }),
+      defaultTimeoutMs: 2000,
+      maxTimeoutMs: 5000
+    });
+    const ok = await okFetch("https://api.github.com/search");
+    assert.strictEqual(ok.ok, true);
+    assert.strictEqual(ok.status, 200);
+    assert.strictEqual(ok.data.total_count, 1);
+  });
+
+  await checkAsync("createCancellableTimedFetchJson cancel via registry", async () => {
+    const registry = {
+      active: new Set(),
+      track() {
+        const ctrl = new AbortController();
+        this.active.add(ctrl);
+        return ctrl;
+      },
+      release(ctrl) {
+        this.active.delete(ctrl);
+      },
+      cancelAll() {
+        let n = 0;
+        for (const c of Array.from(this.active)) {
+          try { c.abort(); n += 1; } catch (_) {}
+        }
+        this.active.clear();
+        return { ok: true, aborted: n };
+      }
+    };
+    const fetchJson = createCancellableTimedFetchJson({
+      registry,
+      fetchImpl: (_url, opts) =>
+        new Promise((_resolve, reject) => {
+          if (opts && opts.signal) {
+            opts.signal.addEventListener("abort", () => {
+              const err = new Error("aborted");
+              err.name = "AbortError";
+              reject(err);
+            });
+          }
+        }),
+      defaultTimeoutMs: 5000,
+      maxTimeoutMs: 10000
+    });
+    const pending = fetchJson("https://registry.npmjs.org/-/v1/search");
     setTimeout(() => registry.cancelAll(), 20);
     let err = null;
     try {

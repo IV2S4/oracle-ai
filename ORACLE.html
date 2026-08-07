@@ -856,7 +856,7 @@ body{
 
   function detectLang() { try { var n = (navigator.language || "es").slice(0, 2).toLowerCase(); for (var i = 0; i < LANGS.length; i++) if (LANGS[i].code === n) return n; return "es"; } catch (e) { return "es"; } }
 
-  var ORACLE_FALLBACK_VERSION = "2.9.44";
+  var ORACLE_FALLBACK_VERSION = "2.9.47";
   var activeProviderAbort = null;
   var LOCAL_PROBE_DEBOUNCE_MS = 450;
   var LOCAL_PROBE_AGE_TICK_MS = 1000;
@@ -4033,8 +4033,14 @@ body{
           if (!api.githubSearch) { lines.push("githubSearch no disponible en esta version"); }
           else {
             var rg = await ghCall(api.githubSearch, { query: a.query || a.q || "", kind: a.kind || "repositories" });
-            if (rg.error) lines.push("githubSearch error: " + rg.error);
-            else {
+            if (rg.canceled || rg.code === "CANCELED") {
+              lines.push("githubSearch CANCELED");
+              S.stopRequested = true;
+            } else if (rg.timedOut || rg.code === "TIMEOUT") {
+              lines.push("githubSearch TIMEOUT" + (rg.error ? (": " + rg.error) : ""));
+            } else if (rg.error) {
+              lines.push("githubSearch error: " + rg.error);
+            } else {
               lines.push('githubSearch "' + (a.query || a.q || "") + '" (' + (rg.kind || "repositories") + '):');
               (rg.results || []).forEach(function (x, ix) {
                 if (rg.kind === "code") { lines.push((ix + 1) + ". " + (x.repo || "") + "/" + (x.path || x.name) + " -> " + x.url + (x.snippet ? "\n   " + x.snippet : "")); collectedSources.push({ title: (x.repo || "") + "/" + (x.path || x.name), url: x.url, snippet: x.snippet || "" }); }
@@ -4047,43 +4053,74 @@ body{
           if (!api.githubListIssues) lines.push("githubListIssues no disponible");
           else {
             var gi = await ghCall(api.githubListIssues, { repo: a.repo, max: a.max, state: a.state }).catch(function (e) { return { error: String(e.message || e) }; });
-            if (gi.error) lines.push("githubListIssues error: " + gi.error);
+            if (isCancelError(gi.error) || /CANCELED/i.test(String(gi.error || ""))) {
+              lines.push("githubListIssues CANCELED");
+              S.stopRequested = true;
+            } else if (/^timeout$/i.test(String(gi.error || "")) || /\bTIMEOUT\b/i.test(String(gi.error || ""))) {
+              lines.push("githubListIssues TIMEOUT: " + gi.error);
+            } else if (gi.error) lines.push("githubListIssues error: " + gi.error);
             else { (gi.issues || []).forEach(function (x) { lines.push("- #" + x.number + " " + x.title + " [" + x.state + "] @" + x.user + " -> " + x.url); }); if (!(gi.issues || []).length) lines.push("(sin issues)"); }
           }
         } else if (ty === "githubListPRs") {
           if (!api.githubListPRs) lines.push("githubListPRs no disponible");
           else {
             var gp = await ghCall(api.githubListPRs, { repo: a.repo, max: a.max, state: a.state }).catch(function (e) { return { error: String(e.message || e) }; });
-            if (gp.error) lines.push("githubListPRs error: " + gp.error);
+            if (isCancelError(gp.error) || /CANCELED/i.test(String(gp.error || ""))) {
+              lines.push("githubListPRs CANCELED");
+              S.stopRequested = true;
+            } else if (/^timeout$/i.test(String(gp.error || "")) || /\bTIMEOUT\b/i.test(String(gp.error || ""))) {
+              lines.push("githubListPRs TIMEOUT: " + gp.error);
+            } else if (gp.error) lines.push("githubListPRs error: " + gp.error);
             else { (gp.pulls || []).forEach(function (x) { lines.push("- PR #" + x.number + " " + x.title + " " + (x.head || "") + "->" + (x.base || "") + " -> " + x.url); }); if (!(gp.pulls || []).length) lines.push("(sin PRs)"); }
           }
         } else if (ty === "githubGetRepo") {
           if (!api.githubGetRepo) lines.push("githubGetRepo no disponible");
           else {
             var gr = await ghCall(api.githubGetRepo, { repo: a.repo }).catch(function (e) { return { error: String(e.message || e) }; });
-            if (gr.error) lines.push("githubGetRepo error: " + gr.error);
+            if (isCancelError(gr.error) || /CANCELED/i.test(String(gr.error || ""))) {
+              lines.push("githubGetRepo CANCELED");
+              S.stopRequested = true;
+            } else if (/^timeout$/i.test(String(gr.error || "")) || /\bTIMEOUT\b/i.test(String(gr.error || ""))) {
+              lines.push("githubGetRepo TIMEOUT: " + gr.error);
+            } else if (gr.error) lines.push("githubGetRepo error: " + gr.error);
             else lines.push("Repo " + gr.name + ": " + (gr.description || "") + "\nStars: " + gr.stars + " | Forks: " + gr.forks + " | Lang: " + gr.language + " | Branch: " + gr.defaultBranch + "\n" + gr.url);
           }
         } else if (ty === "githubListRepos") {
           if (!api.githubListRepos) lines.push("githubListRepos no disponible");
           else {
             var gl = await ghCall(api.githubListRepos, { max: a.max, type: a.type }).catch(function (e) { return { error: String(e.message || e) }; });
-            if (gl.error) lines.push("githubListRepos error: " + gl.error);
+            if (isCancelError(gl.error) || /CANCELED/i.test(String(gl.error || ""))) {
+              lines.push("githubListRepos CANCELED");
+              S.stopRequested = true;
+            } else if (/^timeout$/i.test(String(gl.error || "")) || /\bTIMEOUT\b/i.test(String(gl.error || ""))) {
+              lines.push("githubListRepos TIMEOUT: " + gl.error);
+            } else if (gl.error) lines.push("githubListRepos error: " + gl.error);
             else { (gl.repos || []).forEach(function (x) { lines.push("- " + x.name + (x.private ? " [private]" : "") + " (" + x.language + ", " + x.stars + " stars) -> " + x.url); }); if (!(gl.repos || []).length) lines.push("(sin repos)"); }
           }
         } else if (ty === "githubCreateIssue") {
           if (!api.githubCreateIssue) lines.push("githubCreateIssue no disponible");
           else {
             var gc = await ghCall(api.githubCreateIssue, { repo: a.repo, title: a.title, body: a.body || a.text || "" }).catch(function (e) { return { error: String(e.message || e) }; });
-            if (gc.error) lines.push("githubCreateIssue error: " + gc.error);
+            if (isCancelError(gc.error) || /CANCELED/i.test(String(gc.error || ""))) {
+              lines.push("githubCreateIssue CANCELED");
+              S.stopRequested = true;
+            } else if (/^timeout$/i.test(String(gc.error || "")) || /\bTIMEOUT\b/i.test(String(gc.error || ""))) {
+              lines.push("githubCreateIssue TIMEOUT: " + gc.error);
+            } else if (gc.error) lines.push("githubCreateIssue error: " + gc.error);
             else lines.push("Issue creado #" + gc.number + ": " + gc.title + " -> " + gc.url);
           }
         } else if (ty === "npmSearch") {
           if (!api.npmSearch) { lines.push("npmSearch no disponible en esta version"); }
           else {
             var rn = await api.npmSearch(a.query || a.q || "");
-            if (rn.error) lines.push("npmSearch error: " + rn.error);
-            else {
+            if (rn.canceled || rn.code === "CANCELED") {
+              lines.push("npmSearch CANCELED");
+              S.stopRequested = true;
+            } else if (rn.timedOut || rn.code === "TIMEOUT") {
+              lines.push("npmSearch TIMEOUT" + (rn.error ? (": " + rn.error) : ""));
+            } else if (rn.error) {
+              lines.push("npmSearch error: " + rn.error);
+            } else {
               lines.push('npmSearch "' + (a.query || a.q || "") + '":');
               (rn.results || []).forEach(function (x, ix) { lines.push((ix + 1) + ". " + x.name + "@" + (x.version || "?") + " -> " + x.url + (x.description ? "\n   " + x.description : "")); collectedSources.push({ title: x.name + "@" + (x.version || ""), url: x.url, snippet: x.description || "" }); });
               if (!(rn.results || []).length) lines.push("(sin resultados)");
@@ -5462,6 +5499,7 @@ body{
       var maxSources = deep ? 10 : 6;
       var maxFetch = deep ? 5 : 3;
       var search = await api.webSearch(q);
+      if (search && (search.canceled || search.code === "CANCELED" || S.stopRequested)) throw cancelError();
       var results = (search && search.results) || [];
       var sources = results.slice(0, maxSources).map(function (r) {
         return { title: r.title || r.url, url: r.url, snippet: r.snippet || "" };
@@ -5469,27 +5507,41 @@ body{
       try {
         if (api.githubSearch) {
           var gh = await ghCall(api.githubSearch, { query: q, kind: "repositories" });
-          (gh.results || []).slice(0, deep ? 4 : 2).forEach(function (r) {
-            sources.push({ title: "GitHub: " + (r.name || r.url), url: r.url, snippet: (r.description || "") + (r.stars != null ? (" · ★" + r.stars) : "") });
-          });
+          if (gh && (gh.canceled || gh.code === "CANCELED" || S.stopRequested)) throw cancelError();
+          if (!(gh && (gh.timedOut || gh.code === "TIMEOUT" || gh.error))) {
+            (gh.results || []).slice(0, deep ? 4 : 2).forEach(function (r) {
+              sources.push({ title: "GitHub: " + (r.name || r.url), url: r.url, snippet: (r.description || "") + (r.stars != null ? (" · ★" + r.stars) : "") });
+            });
+          }
         }
-      } catch (eGh) {}
+      } catch (eGh) {
+        if (isCancelError(eGh) || S.stopRequested) throw eGh;
+      }
       try {
         if (api.npmSearch) {
           var npm = await api.npmSearch(q);
-          (npm.results || []).slice(0, deep ? 3 : 2).forEach(function (r) {
-            sources.push({ title: "npm: " + r.name + (r.version ? "@" + r.version : ""), url: r.url, snippet: r.description || "" });
-          });
+          if (npm && (npm.canceled || npm.code === "CANCELED" || S.stopRequested)) throw cancelError();
+          if (!(npm && (npm.timedOut || npm.code === "TIMEOUT" || npm.error))) {
+            (npm.results || []).slice(0, deep ? 3 : 2).forEach(function (r) {
+              sources.push({ title: "npm: " + r.name + (r.version ? "@" + r.version : ""), url: r.url, snippet: r.description || "" });
+            });
+          }
         }
-      } catch (eNpm) {}
+      } catch (eNpm) {
+        if (isCancelError(eNpm) || S.stopRequested) throw eNpm;
+      }
       sources = sources.slice(0, maxSources + (deep ? 6 : 4));
       var snippets = [];
       for (var i = 0; i < Math.min(maxFetch, sources.length); i++) {
         if (!api.webFetch || !sources[i].url || /npmjs\.com|github\.com\/search/i.test(sources[i].url)) continue;
+        if (S.stopRequested) throw cancelError();
         try {
           var fetched = await api.webFetch(sources[i].url);
+          if (fetched && (fetched.canceled || fetched.code === "CANCELED")) throw cancelError();
           if (fetched && fetched.text) snippets.push("### " + sources[i].title + "\n" + String(fetched.text).slice(0, deep ? 2000 : 1200));
-        } catch (eF) {}
+        } catch (eF) {
+          if (isCancelError(eF) || S.stopRequested) throw eF;
+        }
       }
       var ctx = "Tema: " + q + "\n\nFuentes (web + GitHub + npm):\n" + sources.map(function (s, i) {
         return (i + 1) + ". " + s.title + " — " + s.url + (s.snippet ? ("\n   " + s.snippet) : "");
