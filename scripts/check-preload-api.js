@@ -335,6 +335,18 @@ if (!/buildGitStashArgs/.test(main) || !/stashRefAfterStore/.test(main) || !/sta
   console.error("MISSING stash branch/rename helpers wiring in main.js / git-helpers");
   failed += 1;
 }
+if (!/emptyStashPlanErrorResult/.test(main) || !/function\s+emptyStashPlanErrorResult\s*\(/.test(gitHelpers)) {
+  console.error("MISSING emptyStashPlanErrorResult wiring in main.js / git-helpers");
+  failed += 1;
+}
+if (!/function\s+formatGitStashResult\s*\(/.test(gitHelpers) || !/function\s+simulateAgentGitStashDryRun\s*\(/.test(gitHelpers) || !/function\s+describeGitStashCommandPlan\s*\(/.test(gitHelpers)) {
+  console.error("MISSING agent stash dry-run / formatGitStashResult helpers in lib/git-helpers.js");
+  failed += 1;
+}
+if (!/Mirror of lib\/git-helpers formatGitStashResult/.test(html)) {
+  console.error("MISSING formatGitStashResult mirror comment in ORACLE.html");
+  failed += 1;
+}
 if (!/confirm\([\s\S]{0,120}Drop[\s\S]{0,80}permanently/.test(html)) {
   console.error("MISSING stash drop confirm() in ORACLE.html");
   failed += 1;

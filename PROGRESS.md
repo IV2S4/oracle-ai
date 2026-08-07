@@ -17,6 +17,7 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Project detect / build / test / parseErrors | Working |
 | Git status / diff / commit / log / branch / fetch / pull / stash | Working (pull ff-only; stash push/pop/apply/drop/**branch**/**rename**; apply/pop **--index**; amend blocks published tips; no push) |
 | Agent gitStatus summary | Includes ahead/behind/upstream + `amend: OK\|AMEND_PUBLISHED` line |
+| Agent gitStash branch/rename lines | Dry-run shapes covered by `simulateAgentGitStashDryRun` + `formatGitStashResult` (lib + HTML mirror) |
 | Workspace git panel | Branch list + ahead/behind · Fetch/Pull + Stash/Pop/Apply/**Drop (confirm)**/**Branch**/**Rename**/List + **stash message + branch-from-stash fields** + clickable stash show preview + keep-index + **Apply/Pop --index** toggles + staged counts + commit/amend/force-amend + sync chips + clickable amendSafety chip |
 | Preferred Ollama/LM model | Persists across model-card presets + soft probe retention; **soft-expires after 3 consecutive missing probes** |
 | Agent cancel mid-run (`cancelExec` + Stop button) | Working (sticky abort status until next successful generation; **also aborts in-flight web + GitHub/npm + media/download + generic httpRequest fetches**) |
@@ -42,16 +43,17 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Workspace Wayland fail actions | After Wayland screenshot failure, status line offers **Recheck portal / PipeWire** + **Capture screen** retry; **cleared when unrelated workspace status overwrites** via `setWorkspaceStatus` |
 | Desktop mouse/keyboard | Windows-only (clear error elsewhere) |
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
-| Smoke tests | `npm run check` (HTML JS + preload API + git + desktop + local-model + provider-helpers + **web-helpers** incl. text/JSON/binary/**HTTP** cancel + timeout) |
+| Smoke tests | `npm run check` (HTML JS + preload API + git incl. **stash branch/rename agent dry-run** + desktop + local-model + provider-helpers + **web-helpers** incl. text/JSON/binary/**HTTP** cancel + timeout) |
 
-## Done this run (v2.9.49)
-- Added `createCancellableTimedFetchHttp` + `buildHttpRequestInit` / `normalizeHttpMethod` / `summarizeHttpRequestSuccess` / `summarizeHttpRequestFailure` + `WEB_HTTP_TIMEOUT_MS` (30s) / `WEB_HTTP_TIMEOUT_MAX_MS` (120s) in `lib/web-helpers.js`.
-- Wired shared `runHttpRequest` for IPC `workspace:httpRequest` + MCP `http_request` through `fetchHttpCancellableTimed` on the shared `webAbortRegistry` (Stop cancels in-flight generic HTTP).
-- Agent UI reports `httpRequest` CANCELED|TIMEOUT and treats cancel as stop; HTTP status responses (e.g. 404) still surface body text.
-- Extended `npm run check:web` + preload wiring asserts; version → 2.9.49.
+## Done this run (v2.9.50)
+- Extracted `emptyStashPlanErrorResult`, `describeGitStashCommandPlan`, `formatGitStashResult`, and `simulateAgentGitStashDryRun` into `lib/git-helpers.js`.
+- Wired `runGitStash` plan-error path through `emptyStashPlanErrorResult` (shared hints for BAD_STASH_BRANCH / BAD_STASH_MESSAGE / …).
+- Mirrored `formatGitStashResult` in `ORACLE.html` with an explicit lib-parity comment.
+- Added agent integration checks for stash **branch** / **rename** dry-run shapes (aliases → command args/steps → OK / BRANCH_EXISTS / NO_STASH / plan-error agent lines) in `npm run check:git`.
+- Extended preload wiring asserts; version → 2.9.50.
 
 ## Next priorities
-1. Lightweight agent integration test for stash branch/rename dry-run shapes (beyond unit helpers).
-2. Optional Accessibility TCC deep-link on macOS for future UI automation (still Windows-only today).
-3. Surface `setWorkspaceStatus` for any remaining agent-driven workspace status toasts if added later.
-4. Optional cancellable wrappers for remaining long I/O (MCP external tool calls) if Stop should cover those too.
+1. Optional Accessibility TCC deep-link on macOS for future UI automation (still Windows-only today).
+2. Surface `setWorkspaceStatus` for any remaining agent-driven workspace status toasts if added later.
+3. Optional cancellable wrappers for remaining long I/O (MCP external tool calls) if Stop should cover those too.
+4. Keep stash/git dry-run helpers in sync if new stash actions are added.

@@ -25,6 +25,10 @@ const {
   stashRefAfterStore,
   parseStashList,
   emptyStashNothingResult,
+  emptyStashPlanErrorResult,
+  describeGitStashCommandPlan,
+  formatGitStashResult,
+  simulateAgentGitStashDryRun,
   classifyGitStashFailure,
   truncateStashDiff,
   summarizeGitStashResult
@@ -495,6 +499,110 @@ check("parseStashList + summarizeGitStashResult", () => {
     code: 128,
     stderr: "fatal: A branch named 'wip/x' already exists."
   }, { action: "branch" }).error, "BRANCH_EXISTS");
+});
+
+check("emptyStashPlanErrorResult + formatGitStashResult", () => {
+  const badBranch = emptyStashPlanErrorResult({ action: "branch" }, "BAD_STASH_BRANCH");
+  assert.strictEqual(badBranch.ok, false);
+  assert.strictEqual(badBranch.error, "BAD_STASH_BRANCH");
+  assert.match(badBranch.hint, /branch\/name\/branchName/i);
+  const badBranchLine = formatGitStashResult(badBranch);
+  assert.match(badBranchLine, /gitStash branch FAIL \[BAD_STASH_BRANCH\]/);
+  assert.match(badBranchLine, /hint:/i);
+
+  const badMsg = emptyStashPlanErrorResult({ action: "reword", ref: 0 }, "BAD_STASH_MESSAGE");
+  assert.strictEqual(badMsg.error, "BAD_STASH_MESSAGE");
+  assert.match(formatGitStashResult(badMsg), /BAD_STASH_MESSAGE/);
+
+  const thrown = new Error("BAD_GIT_REF");
+  thrown.code = "BAD_GIT_REF";
+  const badRef = emptyStashPlanErrorResult({ action: "branch", branch: "bad..name" }, thrown);
+  assert.strictEqual(badRef.error, "BAD_GIT_REF");
+
+  const plain = formatGitStashResult({ error: "NO_WORKSPACE" });
+  assert.strictEqual(plain, "gitStash error: NO_WORKSPACE");
+});
+
+check("describeGitStashCommandPlan branch + rename steps", () => {
+  const branch = resolveGitStashPlan({ action: "checkout", branchName: "fix/from-stash", stash: 1 });
+  const bcmd = describeGitStashCommandPlan(branch);
+  assert.strictEqual(bcmd.kind, "args");
+  assert.strictEqual(bcmd.args, "stash branch fix/from-stash stash@{1}");
+
+  const rename = resolveGitStashPlan({ action: "reword", message: "oracle-wip", ref: 0 });
+  const rcmd = describeGitStashCommandPlan(rename);
+  assert.strictEqual(rcmd.kind, "steps");
+  assert.strictEqual(rcmd.dropRef, "stash@{1}");
+  assert.strictEqual(rcmd.steps.length, 3);
+  assert.strictEqual(rcmd.steps[0].cmd, "rev-parse stash@{0}");
+  assert.match(rcmd.steps[1].cmd, /stash store -m "oracle-wip"/);
+  assert.strictEqual(rcmd.steps[2].cmd, "stash drop stash@{1}");
+  assert.strictEqual(rcmd.steps[2].purpose, "drop-shifted-original");
+});
+
+check("agent stash branch/rename dry-run shapes", () => {
+  const branchOk = simulateAgentGitStashDryRun({
+    action: "from-stash",
+    branchName: "fix/recover",
+    stash: 0
+  });
+  assert.strictEqual(branchOk.dryRun, true);
+  assert.strictEqual(branchOk.planError, false);
+  assert.strictEqual(branchOk.ok, true);
+  assert.strictEqual(branchOk.plan.action, "branch");
+  assert.strictEqual(branchOk.plan.mutates, true);
+  assert.strictEqual(branchOk.command.kind, "args");
+  assert.strictEqual(branchOk.command.args, "stash branch fix/recover stash@{0}");
+  assert.strictEqual(branchOk.result.branch, "fix/recover");
+  assert.strictEqual(branchOk.result.ref, "stash@{0}");
+  assert.match(branchOk.agentLine, /gitStash branch OK/);
+  assert.match(branchOk.agentLine, /branch: fix\/recover/);
+  assert.match(branchOk.agentLine, /ref: stash@\{0\}/);
+  assert.match(branchOk.agentLine, /hint:.*stash branch OK/i);
+
+  const branchClash = simulateAgentGitStashDryRun({
+    action: "branch",
+    name: "fix/recover",
+    ref: 0
+  }, { simulate: "branch-exists" });
+  assert.strictEqual(branchClash.ok, false);
+  assert.strictEqual(branchClash.result.error, "BRANCH_EXISTS");
+  assert.match(branchClash.agentLine, /gitStash branch FAIL \[BRANCH_EXISTS\]/);
+  assert.match(branchClash.agentLine, /hint:/i);
+
+  const renameOk = simulateAgentGitStashDryRun({
+    action: "reword",
+    message: "oracle-wip",
+    ref: 1
+  });
+  assert.strictEqual(renameOk.ok, true);
+  assert.strictEqual(renameOk.plan.action, "rename");
+  assert.strictEqual(renameOk.command.kind, "steps");
+  assert.strictEqual(renameOk.command.dropRef, "stash@{2}");
+  assert.strictEqual(renameOk.result.droppedRef, "stash@{2}");
+  assert.match(renameOk.agentLine, /gitStash rename OK/);
+  assert.match(renameOk.agentLine, /message: oracle-wip/);
+  assert.match(renameOk.agentLine, /ref: stash@\{1\}/);
+  assert.match(renameOk.agentLine, /rename OK/i);
+
+  const renameMissing = simulateAgentGitStashDryRun({
+    action: "rename",
+    message: "x",
+    ref: 9
+  }, { simulate: "no-stash" });
+  assert.strictEqual(renameMissing.ok, false);
+  assert.strictEqual(renameMissing.result.error, "NO_STASH");
+  assert.match(renameMissing.agentLine, /FAIL \[NO_STASH\]/);
+
+  const planErr = simulateAgentGitStashDryRun({ action: "branch" });
+  assert.strictEqual(planErr.planError, true);
+  assert.strictEqual(planErr.ok, false);
+  assert.strictEqual(planErr.result.error, "BAD_STASH_BRANCH");
+  assert.match(planErr.agentLine, /BAD_STASH_BRANCH/);
+
+  const renamePlanErr = simulateAgentGitStashDryRun({ action: "rename", ref: 0 });
+  assert.strictEqual(renamePlanErr.result.error, "BAD_STASH_MESSAGE");
+  assert.match(renamePlanErr.agentLine, /BAD_STASH_MESSAGE/);
 });
 
 if (failed) {

@@ -1281,6 +1281,7 @@ body{
     if (!(gs.files || []).length) lines.push("(working tree clean)");
     return lines.join("\n");
   }
+  /** Mirror of lib/git-helpers formatGitStashResult for agent / workspace terminal lines. */
   function formatGitStashResult(r) {
     r = r || {};
     if (r.error && r.ok == null && r.code == null && r.timedOut == null && r.canceled == null && !r.stderr && !r.stdout && !(r.entries || []).length) {

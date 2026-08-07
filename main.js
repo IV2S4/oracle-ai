@@ -24,6 +24,7 @@ const {
   resolveGitStashPlan,
   parseStashList,
   emptyStashNothingResult,
+  emptyStashPlanErrorResult,
   truncateStashDiff,
   summarizeGitStashResult,
   buildGitStashArgs,
@@ -1106,34 +1107,7 @@ async function runGitStash(opts = {}) {
   try {
     plan = resolveGitStashPlan(opts);
   } catch (e) {
-    const code = e && e.code ? String(e.code) : "BAD_STASH_ACTION";
-    const hints = {
-      BAD_STASH_REF: "Ref de stash invalido. Usa stash@{0} o un indice numerico.",
-      BAD_STASH_BRANCH: "Nombre de rama requerido para action:branch (branch/name/branchName).",
-      BAD_STASH_MESSAGE: "Mensaje requerido para action:rename (message/msg).",
-      BAD_GIT_REF: "Nombre de rama invalido. Usa letras, numeros, . _ - / (sin ..).",
-      BAD_STASH_ACTION: "Accion de stash invalida. Usa list|show|push|pop|apply|drop|branch|rename."
-    };
-    return {
-      ok: false,
-      code: 1,
-      stdout: "",
-      stderr: code,
-      timedOut: false,
-      canceled: false,
-      action: String((opts && (opts.action || opts.op || opts.cmd)) || ""),
-      message: String((opts && (opts.message || opts.msg)) || "").trim().slice(0, 200),
-      includeUntracked: false,
-      keepIndex: false,
-      stagedOnly: false,
-      restoreIndex: false,
-      branch: null,
-      ref: null,
-      entries: [],
-      count: 0,
-      error: code,
-      hint: hints[code] || hints.BAD_STASH_ACTION
-    };
+    return emptyStashPlanErrorResult(opts, e && e.code ? e : "BAD_STASH_ACTION");
   }
   if (plan.mutates && !fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
 
@@ -2395,7 +2369,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.49",
+          version: "2.9.50",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -2723,7 +2697,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.49",
+      version: "2.9.50",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,
