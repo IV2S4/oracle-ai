@@ -406,7 +406,7 @@ if (!fs.existsSync(mcpHelpersPath)) {
   failed += 1;
 } else {
   const mcpHelpers = fs.readFileSync(mcpHelpersPath, "utf8");
-  if (!/function\s+createCancellableTimedMcpCall\s*\(/.test(mcpHelpers) || !/function\s+summarizeMcpCallFailure\s*\(/.test(mcpHelpers) || !/function\s+summarizeMcpListToolsFailure\s*\(/.test(mcpHelpers) || !/function\s+withMcpTimeout\s*\(/.test(mcpHelpers) || !/function\s+forceCloseMcpTransport\s*\(/.test(mcpHelpers) || !/function\s+getMcpTransportChild\s*\(/.test(mcpHelpers) || !/function\s+killMcpChild\s*\(/.test(mcpHelpers) || !/function\s+supportsMcpProcessGroupKill\s*\(/.test(mcpHelpers) || !/function\s+stdioSpawnOptionsForProcessGroup\s*\(/.test(mcpHelpers) || !/MCP_TOOL_TIMEOUT_MS/.test(mcpHelpers) || !/MCP_LIST_TIMEOUT_MS/.test(mcpHelpers) || !/MCP_STDIO_KILL_GRACE_MS/.test(mcpHelpers)) {
+  if (!/function\s+createCancellableTimedMcpCall\s*\(/.test(mcpHelpers) || !/function\s+summarizeMcpCallFailure\s*\(/.test(mcpHelpers) || !/function\s+summarizeMcpListToolsFailure\s*\(/.test(mcpHelpers) || !/function\s+withMcpTimeout\s*\(/.test(mcpHelpers) || !/function\s+forceCloseMcpTransport\s*\(/.test(mcpHelpers) || !/function\s+getMcpTransportChild\s*\(/.test(mcpHelpers) || !/function\s+killMcpChild\s*\(/.test(mcpHelpers) || !/function\s+supportsMcpProcessGroupKill\s*\(/.test(mcpHelpers) || !/function\s+supportsMcpTreeKill\s*\(/.test(mcpHelpers) || !/function\s+buildMcpTreeKillArgs\s*\(/.test(mcpHelpers) || !/function\s+runMcpTreeKill\s*\(/.test(mcpHelpers) || !/function\s+markMcpChildTreeKill\s*\(/.test(mcpHelpers) || !/function\s+stdioSpawnOptionsForProcessGroup\s*\(/.test(mcpHelpers) || !/MCP_TOOL_TIMEOUT_MS/.test(mcpHelpers) || !/MCP_LIST_TIMEOUT_MS/.test(mcpHelpers) || !/MCP_STDIO_KILL_GRACE_MS/.test(mcpHelpers)) {
     console.error("MISSING core helpers in lib/mcp-helpers.js");
     failed += 1;
   }
@@ -458,6 +458,10 @@ if (!/patchStdioTransportProcessGroup/.test(mcpClient) || !/stdioSpawnOptionsFor
   console.error("MISSING stdio process-group (detached) patch in mcp/client-manager.js");
   failed += 1;
 }
+if (!/supportsMcpTreeKill/.test(mcpClient) || !/markMcpChildTreeKill/.test(mcpClient) || !/taskkill/i.test(mcpClient)) {
+  console.error("MISSING Windows stdio taskkill /T tree-kill patch in mcp/client-manager.js");
+  failed += 1;
+}
 if (!/mcp connect aborted/.test(html) || !/connect\+callTool/.test(html)) {
   console.error("MISSING agent connect+callTool cancel copy in ORACLE.html");
   failed += 1;
@@ -468,6 +472,10 @@ if (!/stdio child|force-close|force close|kill stdio/i.test(html)) {
 }
 if (!/process.group|process-group|process group|grandchildren|negative PID|kill\(-pid/i.test(html)) {
   console.error("MISSING agent MCP stdio process-group kill copy in ORACLE.html");
+  failed += 1;
+}
+if (!/taskkill\s*\/T|tree-kill|tree kill/i.test(html)) {
+  console.error("MISSING agent MCP Windows taskkill /T tree-kill copy in ORACLE.html");
   failed += 1;
 }
 

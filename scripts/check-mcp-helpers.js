@@ -22,12 +22,18 @@ const {
   getMcpTransportChild,
   mcpChildStillRunning,
   supportsMcpProcessGroupKill,
+  supportsMcpTreeKill,
   mcpProcessGroupKillTarget,
+  buildMcpTreeKillArgs,
+  runMcpTreeKill,
   stdioSpawnOptionsForProcessGroup,
   markMcpChildProcessGroup,
+  markMcpChildTreeKill,
   mcpChildUsesProcessGroup,
+  mcpChildUsesTreeKill,
   killMcpChild,
   summarizeMcpTransportForceClose,
+  mcpForceCloseMethod,
   waitForMcpChildExit,
   forceCloseMcpTransport
 } = require("../lib/mcp-helpers.js");
@@ -262,18 +268,28 @@ check("summarizeMcpListToolsFailure shapes cancel/timeout", () => {
       pid: 99,
       method: "sigkill",
       signal: "SIGKILL",
-      processGroup: true
+      processGroup: true,
+      treeKill: false
     });
     assert.strictEqual(summarizeMcpTransportForceClose({}).processGroup, false);
+    assert.strictEqual(summarizeMcpTransportForceClose({ treeKill: true }).treeKill, true);
+    assert.strictEqual(mcpForceCloseMethod("sigterm", { processGroup: true }), "sigterm-pg");
+    assert.strictEqual(mcpForceCloseMethod("sigkill", { treeKill: true }), "sigkill-tk");
+    assert.strictEqual(mcpForceCloseMethod("close+sigterm", {}), "close+sigterm");
   });
 
   check("supportsMcpProcessGroupKill + spawn opts + kill targets", () => {
     assert.strictEqual(supportsMcpProcessGroupKill("linux"), true);
     assert.strictEqual(supportsMcpProcessGroupKill("darwin"), true);
     assert.strictEqual(supportsMcpProcessGroupKill("win32"), false);
+    assert.strictEqual(supportsMcpTreeKill("win32"), true);
+    assert.strictEqual(supportsMcpTreeKill("linux"), false);
     assert.strictEqual(mcpProcessGroupKillTarget(1234), -1234);
     assert.strictEqual(mcpProcessGroupKillTarget(0), null);
     assert.strictEqual(mcpProcessGroupKillTarget(-5), null);
+    assert.deepStrictEqual(buildMcpTreeKillArgs(4242, {}), ["/PID", "4242", "/T"]);
+    assert.deepStrictEqual(buildMcpTreeKillArgs(4242, { force: true }), ["/PID", "4242", "/T", "/F"]);
+    assert.strictEqual(buildMcpTreeKillArgs(0), null);
     const opts = stdioSpawnOptionsForProcessGroup({ cwd: "/tmp", shell: false }, "linux");
     assert.strictEqual(opts.detached, true);
     assert.strictEqual(opts.cwd, "/tmp");
@@ -283,6 +299,11 @@ check("summarizeMcpListToolsFailure shapes cancel/timeout", () => {
     assert.strictEqual(child.__oracleProcessGroup, true);
     assert.strictEqual(mcpChildUsesProcessGroup(child, { platform: "linux" }), true);
     assert.strictEqual(mcpChildUsesProcessGroup(child, { platform: "win32" }), false);
+    const winChild = { pid: 66 };
+    markMcpChildTreeKill(winChild, "win32");
+    assert.strictEqual(winChild.__oracleTreeKill, true);
+    assert.strictEqual(mcpChildUsesTreeKill(winChild, { platform: "win32" }), true);
+    assert.strictEqual(mcpChildUsesTreeKill(winChild, { platform: "linux" }), false);
   });
 
   check("killMcpChild uses negative PID for process-group leaders", () => {
@@ -304,6 +325,7 @@ check("summarizeMcpListToolsFailure shapes cancel/timeout", () => {
     });
     assert.strictEqual(out.ok, true);
     assert.strictEqual(out.processGroup, true);
+    assert.strictEqual(out.treeKill, false);
     assert.strictEqual(out.target, -4242);
     assert.deepStrictEqual(targets, [[-4242, "SIGTERM"]]);
 
@@ -321,7 +343,64 @@ check("summarizeMcpListToolsFailure shapes cancel/timeout", () => {
       }
     });
     assert.strictEqual(out2.processGroup, false);
+    assert.strictEqual(out2.treeKill, false);
     assert.deepStrictEqual(fallback, ["SIGKILL"]);
+  });
+
+  check("killMcpChild uses taskkill /T for Windows tree-kill leaders", () => {
+    const calls = [];
+    const child = markMcpChildTreeKill(
+      {
+        pid: 5151,
+        kill: function (sig) {
+          calls.push(["child", sig]);
+        }
+      },
+      "win32"
+    );
+    const soft = killMcpChild(child, "SIGTERM", {
+      platform: "win32",
+      treeKillFn: function (pid, o) {
+        calls.push(["tk", pid, !!(o && o.force)]);
+        return { ok: true, treeKill: true, target: pid, force: !!(o && o.force) };
+      }
+    });
+    assert.strictEqual(soft.ok, true);
+    assert.strictEqual(soft.treeKill, true);
+    assert.strictEqual(soft.processGroup, false);
+    assert.strictEqual(soft.target, 5151);
+    assert.deepStrictEqual(calls, [["tk", 5151, false]]);
+
+    const forceCalls = [];
+    const hard = killMcpChild(child, "SIGKILL", {
+      platform: "win32",
+      treeKillFn: function (pid, o) {
+        forceCalls.push([pid, !!(o && o.force)]);
+        return { ok: true, treeKill: true, target: pid, force: true };
+      }
+    });
+    assert.strictEqual(hard.treeKill, true);
+    assert.deepStrictEqual(forceCalls, [[5151, true]]);
+
+    const argsSeen = [];
+    const viaExec = runMcpTreeKill(9001, {
+      force: true,
+      execFileSyncFn: function (cmd, args) {
+        argsSeen.push([cmd, args.slice()]);
+      }
+    });
+    assert.strictEqual(viaExec.ok, true);
+    assert.deepStrictEqual(argsSeen, [["taskkill", ["/PID", "9001", "/T", "/F"]]]);
+
+    const gone = runMcpTreeKill(9002, {
+      execFileSyncFn: function () {
+        const err = new Error("not found");
+        err.status = 128;
+        throw err;
+      }
+    });
+    assert.strictEqual(gone.ok, true);
+    assert.strictEqual(gone.alreadyGone, true);
   });
 
   await checkAsync("waitForMcpChildExit SIGTERM then exits without SIGKILL", async () => {
@@ -386,6 +465,7 @@ check("summarizeMcpListToolsFailure shapes cancel/timeout", () => {
     assert.ok(groupKills.some((x) => x[0] === -333 && x[1] === "SIGKILL"));
     assert.strictEqual(out.killed, true);
     assert.strictEqual(out.processGroup, true);
+    assert.strictEqual(out.treeKill, false);
   });
 
   await checkAsync("forceCloseMcpTransport SIGTERMs stdio child immediately", async () => {
@@ -422,6 +502,7 @@ check("summarizeMcpListToolsFailure shapes cancel/timeout", () => {
     assert.ok(out.killed);
     assert.match(out.method, /sigterm|sigkill|close/i);
     assert.strictEqual(out.processGroup, false);
+    assert.strictEqual(out.treeKill, false);
     assert.strictEqual(closed, true);
   });
 
@@ -458,7 +539,47 @@ check("summarizeMcpListToolsFailure shapes cancel/timeout", () => {
     });
     assert.ok(groupKills.some((x) => x[0] === -88 && x[1] === "SIGTERM"));
     assert.strictEqual(out.processGroup, true);
+    assert.strictEqual(out.treeKill, false);
     assert.match(out.method, /sigterm-pg|sigkill-pg/i);
+    assert.ok(out.killed);
+  });
+
+  await checkAsync("forceCloseMcpTransport Windows tree-kill SIGTERM on marked child", async () => {
+    const child = new EventEmitter();
+    child.pid = 99;
+    child.exitCode = null;
+    child.signalCode = null;
+    child.killed = false;
+    markMcpChildTreeKill(child, "win32");
+    const treeCalls = [];
+    child.kill = function () {
+      throw new Error("expected taskkill tree-kill, not child.kill");
+    };
+    const transport = {
+      _process: child,
+      pid: 99,
+      close: async function () {}
+    };
+    const out = await forceCloseMcpTransport(transport, {
+      graceMs: 40,
+      platform: "win32",
+      treeKillFn: function (pid, o) {
+        treeCalls.push([pid, !!(o && o.force)]);
+        if (!(o && o.force)) {
+          child.signalCode = "SIGTERM";
+          child.killed = true;
+          setTimeout(() => {
+            child.emit("exit", null, "SIGTERM");
+            child.emit("close");
+          }, 5);
+        }
+        return { ok: true, treeKill: true, target: pid, force: !!(o && o.force) };
+      }
+    });
+    assert.ok(treeCalls.some((x) => x[0] === 99 && x[1] === false));
+    assert.strictEqual(out.treeKill, true);
+    assert.strictEqual(out.processGroup, false);
+    assert.match(out.method, /sigterm-tk|sigkill-tk/i);
     assert.ok(out.killed);
   });
 
@@ -474,6 +595,7 @@ check("summarizeMcpListToolsFailure shapes cancel/timeout", () => {
     assert.strictEqual(out.killed, false);
     assert.strictEqual(out.method, "close");
     assert.strictEqual(out.processGroup, false);
+    assert.strictEqual(out.treeKill, false);
     assert.strictEqual(closed, true);
   });
 

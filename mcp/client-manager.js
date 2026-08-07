@@ -13,14 +13,16 @@ const {
   isMcpCanceledError,
   isMcpTimeoutError,
   supportsMcpProcessGroupKill,
+  supportsMcpTreeKill,
   stdioSpawnOptionsForProcessGroup,
-  markMcpChildProcessGroup
+  markMcpChildProcessGroup,
+  markMcpChildTreeKill
 } = require("../lib/mcp-helpers.js");
 
 /**
- * Patch SDK StdioClientTransport.start so Unix/macOS children spawn with
- * `detached: true` (process-group leader). Stop / timeout can then
- * `process.kill(-pid)` and reap grandchildren in the same group.
+ * Patch SDK StdioClientTransport.start for Stop/timeout grandchild reaping:
+ * - Unix/macOS: `detached: true` process-group leader → `process.kill(-pid)`
+ * - Windows: mark for `taskkill /T` (+ `/F` on escalate) process-tree kill
  * Keeps SDK stdin/stdout/stderr wiring; does not unref the child.
  * @param {import("@modelcontextprotocol/sdk/client/stdio.js").StdioClientTransport} transport
  * @param {string} [platform]
@@ -28,7 +30,9 @@ const {
  */
 function patchStdioTransportProcessGroup(transport, platform) {
   const plat = platform || process.platform;
-  if (!transport || !supportsMcpProcessGroupKill(plat)) return transport;
+  const usePg = supportsMcpProcessGroupKill(plat);
+  const useTk = supportsMcpTreeKill(plat);
+  if (!transport || (!usePg && !useTk)) return transport;
   if (transport.__oracleProcessGroupPatched) return transport;
 
   transport.start = function oracleDetachedStdioStart() {
@@ -40,18 +44,17 @@ function patchStdioTransportProcessGroup(transport, platform) {
     const server = this._serverParams || {};
     const self = this;
     return new Promise(function (resolve, reject) {
-      const spawnOpts = stdioSpawnOptionsForProcessGroup(
-        {
-          env: Object.assign({}, getDefaultEnvironment(), server.env || {}),
-          stdio: ["pipe", "pipe", server.stderr != null ? server.stderr : "inherit"],
-          shell: false,
-          windowsHide: plat === "win32",
-          cwd: server.cwd
-        },
-        plat
-      );
+      const baseOpts = {
+        env: Object.assign({}, getDefaultEnvironment(), server.env || {}),
+        stdio: ["pipe", "pipe", server.stderr != null ? server.stderr : "inherit"],
+        shell: false,
+        windowsHide: plat === "win32",
+        cwd: server.cwd
+      };
+      const spawnOpts = usePg ? stdioSpawnOptionsForProcessGroup(baseOpts, plat) : baseOpts;
       self._process = crossSpawn(server.command, server.args || [], spawnOpts);
-      markMcpChildProcessGroup(self._process, plat);
+      if (usePg) markMcpChildProcessGroup(self._process, plat);
+      if (useTk) markMcpChildTreeKill(self._process, plat);
 
       self._process.on("error", function (error) {
         reject(error);
@@ -122,7 +125,7 @@ class McpClientManager {
       if (!command) throw new Error("MCP server sin command: " + serverName);
       const args = Array.isArray(spec.args) ? spec.args.map(String) : [];
       transport = new StdioClientTransport({ command, args, env, cwd: spec.cwd || undefined, stderr: "pipe" });
-      // Unix/macOS: detached process group so force-close kills grandchildren too.
+      // Unix/macOS: detached process group; Windows: taskkill /T tree — force-close kills grandchildren too.
       patchStdioTransportProcessGroup(transport);
     }
     // Track before connect so Stop can kill stdio child without awaiting connect timeout.

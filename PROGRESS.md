@@ -30,6 +30,7 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | External MCP `listTools` cancel + timeout | Working (`runMcpListCancellableTimed` + `summarizeMcpListToolsFailure`; 8s default; same `mcpAbortRegistry`; cancel aborts listing + **stdio kill**; per-server timeout stubs + continues) |
 | MCP stdio child force-close | Working (`forceCloseMcpTransport` / `pendingTransports`: SIGTERM → 500ms grace → SIGKILL; no wait for full connect timeout) |
 | MCP stdio process-group kill | Working (Unix/macOS `detached` spawn + `process.kill(-pid)` via `killMcpChild`; reaps grandchildren in the same group) |
+| MCP stdio Windows tree-kill | Working (`taskkill /T` soft + `/T /F` on SIGKILL escalate via `runMcpTreeKill` / `markMcpChildTreeKill`; methods `*-tk`) |
 | Exec timeouts report `timedOut` / exit 124 (not fake success) | Working |
 | Web search / fetch / media download | Working (**pure helpers** in `lib/web-helpers.js`: stripHtml, DDG/Bing parse, media save source, GitHub/npm mappers, **timed/cancellable text + JSON + binary + generic HTTP fetch**) |
 | GitHub / npm search helpers | Working (shared mappers + timed/cancellable JSON; agent reports CANCELED\|TIMEOUT) |
@@ -38,7 +39,7 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Settings Models tab: key badges + local provider readiness | Working (preferred-missing streak/expire + live relative last-check / last-error age + retry countdown + **soft health-chip refresh / 30s soft re-probe**) |
 | Settings General: screenshot permission guidance | Working (**macOS Screen Recording deep-link**; **Wayland portal/PipeWire stack chips + recheck**) |
 | Settings General: Accessibility permission guidance | Working (**macOS Accessibility TCC deep-link**; prepare for future AX UI automation) |
-| MCP client manager + bridge + install configs | Working (`oracle_git_commit` + `oracle_git_stash` branch/rename/restoreIndex; status shares IPC path; web_search/web_fetch use timed cascade; download_file + **http_request** share cancellable paths; **external callTool + listTools timed/cancellable with connect inside race + aggressive stdio kill + Unix process-group**) |
+| MCP client manager + bridge + install configs | Working (`oracle_git_commit` + `oracle_git_stash` branch/rename/restoreIndex; status shares IPC path; web_search/web_fetch use timed cascade; download_file + **http_request** share cancellable paths; **external callTool + listTools timed/cancellable with connect inside race + aggressive stdio kill + Unix process-group + Windows taskkill /T tree-kill**) |
 | Automations tick + cloud sync (Supabase) | Working |
 | Desktop openPath / openUrl / wait | Cross-platform (`openUrl` allows http(s) + macOS Screen Recording **and Accessibility** privacy URLs only) |
 | Desktop openScreenshotSettings | macOS → System Settings Privacy → Screen Recording |
@@ -49,16 +50,15 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Workspace Wayland fail actions | After Wayland screenshot failure, status line offers **Recheck portal / PipeWire** + **Capture screen** retry; **cleared when unrelated workspace status overwrites** via `setWorkspaceStatus` |
 | Desktop mouse/keyboard | Windows-only (clear error elsewhere; **macOS DESKTOP_UI_UNSUPPORTED includes Accessibility deep-link hint**) |
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
-| Smoke tests | `npm run check` (HTML JS + preload API + git incl. **stash branch/rename agent dry-run** + desktop + local-model + provider-helpers + web-helpers + **mcp-helpers** callTool + **listTools** + **connect-inside-callTool race** + **stdio force-close** + **process-group kill**) |
+| Smoke tests | `npm run check` (HTML JS + preload API + git incl. **stash branch/rename agent dry-run** + desktop + local-model + provider-helpers + web-helpers + **mcp-helpers** callTool + **listTools** + **connect-inside-callTool race** + **stdio force-close** + **process-group kill** + **Windows taskkill /T tree-kill**) |
 
-## Done this run (v2.9.56)
-- Unix/macOS MCP stdio process-group kill for grandchildren: `supportsMcpProcessGroupKill`, `stdioSpawnOptionsForProcessGroup`, `killMcpChild` / `mcpProcessGroupKillTarget` in `lib/mcp-helpers.js`.
-- `patchStdioTransportProcessGroup` in `mcp/client-manager.js` spawns stdio MCP servers with `detached: true` and marks `__oracleProcessGroup` so Stop/timeout uses `process.kill(-pid)`.
-- `forceCloseMcpTransport` / `waitForMcpChildExit` report `processGroup` + `*-pg` methods; real detached `sleep` covered in `check:mcp`.
-- Agent prompt notes process-group grandchildren kill; preload asserts; version → 2.9.56.
+## Done this run (v2.9.57)
+- Windows MCP stdio process-tree kill parity: `supportsMcpTreeKill`, `buildMcpTreeKillArgs`, `runMcpTreeKill`, `markMcpChildTreeKill`, `mcpChildUsesTreeKill` in `lib/mcp-helpers.js`.
+- `killMcpChild` / `forceCloseMcpTransport` use `taskkill /T` (soft) then `/T /F` on SIGKILL; summary methods end with `*-tk`; `treeKill` on force-close results.
+- `patchStdioTransportProcessGroup` now also patches win32 stdio start and marks `__oracleTreeKill` (Unix path unchanged).
+- Agent prompt notes Windows taskkill /T tree-kill; `check:mcp` + preload asserts; version → 2.9.57.
 
 ## Next priorities
 1. Surface `setWorkspaceStatus` for any remaining agent-driven workspace status toasts if added later.
 2. Keep stash/git dry-run helpers in sync if new stash actions are added.
 3. Future: real macOS AX mouse/keyboard automation once Accessibility is granted (still Windows-only today).
-4. Optional: Windows MCP stdio tree-kill parity (`taskkill /T`) on force-close (Unix process-group done).
