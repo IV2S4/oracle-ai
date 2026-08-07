@@ -406,12 +406,12 @@ if (!fs.existsSync(mcpHelpersPath)) {
   failed += 1;
 } else {
   const mcpHelpers = fs.readFileSync(mcpHelpersPath, "utf8");
-  if (!/function\s+createCancellableTimedMcpCall\s*\(/.test(mcpHelpers) || !/function\s+summarizeMcpCallFailure\s*\(/.test(mcpHelpers) || !/function\s+withMcpTimeout\s*\(/.test(mcpHelpers) || !/MCP_TOOL_TIMEOUT_MS/.test(mcpHelpers)) {
+  if (!/function\s+createCancellableTimedMcpCall\s*\(/.test(mcpHelpers) || !/function\s+summarizeMcpCallFailure\s*\(/.test(mcpHelpers) || !/function\s+summarizeMcpListToolsFailure\s*\(/.test(mcpHelpers) || !/function\s+withMcpTimeout\s*\(/.test(mcpHelpers) || !/MCP_TOOL_TIMEOUT_MS/.test(mcpHelpers) || !/MCP_LIST_TIMEOUT_MS/.test(mcpHelpers)) {
     console.error("MISSING core helpers in lib/mcp-helpers.js");
     failed += 1;
   }
 }
-if (!/lib\/mcp-helpers\.js/.test(main) || !/mcpAbortRegistry/.test(main) || !/cancelAllMcpCalls/.test(main) || !/runMcpCallCancellableTimed/.test(main) || !/createCancellableTimedMcpCall/.test(main) || !/summarizeMcpCallFailure/.test(main) || !/MCP_TOOL_TIMEOUT_MS/.test(main)) {
+if (!/lib\/mcp-helpers\.js/.test(main) || !/mcpAbortRegistry/.test(main) || !/cancelAllMcpCalls/.test(main) || !/runMcpCallCancellableTimed/.test(main) || !/runMcpListCancellableTimed/.test(main) || !/createCancellableTimedMcpCall/.test(main) || !/summarizeMcpCallFailure/.test(main) || !/summarizeMcpListToolsFailure/.test(main) || !/MCP_TOOL_TIMEOUT_MS/.test(main) || !/MCP_LIST_TIMEOUT_MS/.test(main)) {
   console.error("MISSING lib/mcp-helpers.js wiring in main.js");
   failed += 1;
 }
@@ -419,8 +419,16 @@ if (!/runTimed:\s*runMcpCallCancellableTimed/.test(main)) {
   console.error("MISSING runTimed MCP cancel wiring in main.js invokeMcpTool");
   failed += 1;
 }
+if (!/runMcpListCancellableTimed/.test(main) || !/summarizeMcpListToolsFailure/.test(main)) {
+  console.error("MISSING runTimed MCP listTools cancel wiring in main.js mcp:listTools");
+  failed += 1;
+}
+if (!/mcpListTools CANCELED/.test(html)) {
+  console.error("MISSING agent mcpListTools CANCELED handling in ORACLE.html");
+  failed += 1;
+}
 const mcpClient = fs.readFileSync(path.join(root, "mcp", "client-manager.js"), "utf8");
-if (!/withMcpTimeout/.test(mcpClient) || !/disconnect\s*\(/.test(mcpClient) || !/opts\.runTimed/.test(mcpClient)) {
+if (!/withMcpTimeout/.test(mcpClient) || !/disconnect\s*\(/.test(mcpClient) || !/opts\.runTimed/.test(mcpClient) || !/_safeDisconnect/.test(mcpClient) || !/listAllTools/.test(mcpClient)) {
   console.error("MISSING cancellable/timeout support in mcp/client-manager.js");
   failed += 1;
 }

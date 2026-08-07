@@ -102,8 +102,10 @@ const {
 } = require("./lib/web-helpers.js");
 const {
   MCP_TOOL_TIMEOUT_MS,
+  MCP_LIST_TIMEOUT_MS,
   createCancellableTimedMcpCall,
   summarizeMcpCallFailure,
+  summarizeMcpListToolsFailure,
   isMcpCanceledError,
   isMcpTimeoutError
 } = require("./lib/mcp-helpers.js");
@@ -161,6 +163,12 @@ const runMcpCallCancellableTimed = createCancellableTimedMcpCall({
   registry: mcpAbortRegistry,
   isAbortError,
   defaultTimeoutMs: MCP_TOOL_TIMEOUT_MS
+});
+const runMcpListCancellableTimed = createCancellableTimedMcpCall({
+  registry: mcpAbortRegistry,
+  isAbortError,
+  defaultTimeoutMs: MCP_LIST_TIMEOUT_MS,
+  cancelMessage: "CANCELED: mcp listTools aborted"
 });
 
 let fetchJsonCancellable = async function fetchJsonCancellableUnavailable() {
@@ -2411,7 +2419,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.52",
+          version: "2.9.53",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -2757,7 +2765,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.52",
+      version: "2.9.53",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,
@@ -2891,12 +2899,36 @@ ipcMain.handle("mcp:listTools", async (_evt, opts = {}) => {
   await ensureMcpBridge();
   const servers = await loadMcpServers();
   const fast = !!(opts.fast || opts.builtinOnly);
-  const tools = mcpClientManager
-    ? await mcpClientManager.listAllTools(servers, ORACLE_BUILTIN_MCP_TOOLS, { fast: fast, force: !!opts.force })
-    : ORACLE_BUILTIN_MCP_TOOLS.slice();
-  if (opts.server === "oracle-builtin") return { tools: tools.filter((t) => t.server === "oracle-builtin") };
-  if (opts.server) return { tools: tools.filter((t) => t.server === opts.server || String(t.name || "").startsWith(opts.server + "/")) };
-  return { tools };
+  try {
+    const tools = mcpClientManager
+      ? await mcpClientManager.listAllTools(servers, ORACLE_BUILTIN_MCP_TOOLS, {
+          fast: fast,
+          force: !!opts.force,
+          runTimed: fast ? undefined : runMcpListCancellableTimed,
+          timeoutMs: opts.timeout
+        })
+      : ORACLE_BUILTIN_MCP_TOOLS.slice();
+    if (opts.server === "oracle-builtin") {
+      return { ok: true, tools: tools.filter((t) => t.server === "oracle-builtin") };
+    }
+    if (opts.server) {
+      return {
+        ok: true,
+        tools: tools.filter((t) => t.server === opts.server || String(t.name || "").startsWith(opts.server + "/"))
+      };
+    }
+    return { ok: true, tools };
+  } catch (e) {
+    if (isMcpCanceledError(e) || isMcpTimeoutError(e)) {
+      return summarizeMcpListToolsFailure(e, { server: opts.server ? String(opts.server) : "" });
+    }
+    return {
+      ok: false,
+      tools: [],
+      error: String((e && e.message) || e || "MCP_LIST_FAILED"),
+      code: (e && e.code) ? String(e.code) : "MCP_LIST_FAILED"
+    };
+  }
 });
 
 ipcMain.handle("mcp:callTool", async (_evt, opts = {}) => {

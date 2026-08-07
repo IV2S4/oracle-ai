@@ -49,11 +49,34 @@ class McpClientManager {
     return entry;
   }
 
+  /**
+   * Best-effort disconnect, including in-flight connect completion.
+   * @param {string} serverName
+   */
+  async _safeDisconnect(serverName) {
+    const name = String(serverName || "");
+    if (!name) return;
+    try { await this.disconnect(name); } catch (_) {}
+    if (this.connecting.has(name)) {
+      try { await this.connecting.get(name); } catch (_) {}
+      try { await this.disconnect(name); } catch (_) {}
+    }
+  }
+
+  /**
+   * List builtin + external MCP tools.
+   * Optional `runTimed(fn, ms)` races Stop/timeout per external server (connect + listTools).
+   * Cancel aborts the whole listing; per-server timeout pushes an error stub and continues.
+   * @param {*} servers
+   * @param {Array} builtinTools
+   * @param {{ fast?: boolean, force?: boolean, runTimed?: Function, timeoutMs?: number }} [opts]
+   */
   async listAllTools(servers, builtinTools, opts) {
     opts = opts || {};
     const now = Date.now();
     if (!opts.force && this.toolsCache && now - this.toolsCacheAt < 15000) return this.toolsCache;
     const tools = (builtinTools || []).slice();
+    const timeoutMs = opts.timeoutMs != null ? opts.timeoutMs : MCP_LIST_TIMEOUT_MS;
     for (const [name, spec] of Object.entries(servers || {})) {
       if (String(name).toLowerCase() === "oracle") continue;
       if (opts.fast) {
@@ -66,8 +89,18 @@ class McpClientManager {
         continue;
       }
       try {
-        const { client } = await this.getClient(name, spec);
-        const listed = await withMcpTimeout(client.listTools(), MCP_LIST_TIMEOUT_MS, "MCP listTools timeout: " + name);
+        const listOne = async function () {
+          const { client } = await this.getClient(name, spec);
+          return client.listTools();
+        }.bind(this);
+
+        let listed;
+        if (typeof opts.runTimed === "function") {
+          listed = await opts.runTimed(listOne, timeoutMs);
+        } else {
+          const { client } = await this.getClient(name, spec);
+          listed = await withMcpTimeout(client.listTools(), MCP_LIST_TIMEOUT_MS, "MCP listTools timeout: " + name);
+        }
         for (const t of listed.tools || []) {
           tools.push({
             name: name + "/" + t.name,
@@ -78,6 +111,23 @@ class McpClientManager {
           });
         }
       } catch (e) {
+        if (isMcpCanceledError(e)) {
+          await this._safeDisconnect(name);
+          this.toolsCache = null;
+          throw e;
+        }
+        if (isMcpTimeoutError(e)) {
+          await this._safeDisconnect(name);
+          tools.push({
+            name: "server:" + name,
+            description: "MCP server (" + name + ") — listTools timeout: " + String(e.message || e).slice(0, 120),
+            server: name,
+            error: true,
+            timedOut: true,
+            code: "TIMEOUT"
+          });
+          continue;
+        }
         tools.push({
           name: "server:" + name,
           description: "MCP server (" + name + ") — error al conectar: " + String(e.message || e).slice(0, 120),

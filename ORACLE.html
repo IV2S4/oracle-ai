@@ -866,7 +866,7 @@ body{
 
   function detectLang() { try { var n = (navigator.language || "es").slice(0, 2).toLowerCase(); for (var i = 0; i < LANGS.length; i++) if (LANGS[i].code === n) return n; return "es"; } catch (e) { return "es"; } }
 
-  var ORACLE_FALLBACK_VERSION = "2.9.52";
+  var ORACLE_FALLBACK_VERSION = "2.9.53";
   var activeProviderAbort = null;
   var LOCAL_PROBE_DEBOUNCE_MS = 450;
   var LOCAL_PROBE_AGE_TICK_MS = 1000;
@@ -895,7 +895,7 @@ body{
     if (e && e.name === "AbortError") return true;
     if (e && e.code === "CANCELED") return true;
     var msg = String((e && e.message) || e || "");
-    return /^(Cancelado|CANCELED)\b/i.test(msg) || /aborted|The user aborted|provider chat aborted|web fetch aborted|mcp tool aborted/i.test(msg);
+    return /^(Cancelado|CANCELED)\b/i.test(msg) || /aborted|The user aborted|provider chat aborted|web fetch aborted|mcp tool aborted|mcp listTools aborted/i.test(msg);
   }
   function formatRelativeAge(ts, now, labels) {
     var t = Number(ts) || 0;
@@ -3566,7 +3566,7 @@ body{
     s += "\n\nAGENTE MULTI-PASO: continua actuando por tu cuenta hasta que la tarea quede terminada o hasta que falte una decision real del usuario. HERRAMIENTAS DE AGENTE (todas disponibles con cualquier modelo Claude/GPT/Gemini): puedes ACTUAR devolviendo al FINAL de tu mensaje un unico bloque ```oracle-actions con JSON valido {\"actions\":[ ... ]}. Tras ejecutarse recibiras el resultado y podras continuar en varios pasos. Acciones web SIEMPRE disponibles: {\"type\":\"webSearch\",\"query\":\"texto\"}, {\"type\":\"fetchUrl\",\"url\":\"https://...\"}, {\"type\":\"githubSearch\",\"query\":\"...\",\"kind\":\"repositories|code\"}, {\"type\":\"npmSearch\",\"query\":\"...\"}, {\"type\":\"screenshot\"} para ver el escritorio. Para datos actuales, codigo open source o del mundo real NO inventes: emite webSearch/githubSearch/npmSearch/fetchUrl/screenshot y espera el resultado.";
     if (S.google && S.google.connected) s += " CORREO Y AGENDA conectados (Gmail/Google Calendar de " + (S.google.email||"") + "): {\"type\":\"listEmails\",\"query\":\"in:inbox\",\"max\":8}, {\"type\":\"sendEmail\",\"to\":\"a@b.com\",\"subject\":\"...\",\"body\":\"...\"}, {\"type\":\"listEvents\",\"max\":10}, {\"type\":\"createEvent\",\"summary\":\"...\",\"start\":\"2026-07-03T15:00:00\",\"end\":\"2026-07-03T16:00:00\",\"location\":\"...\"} (fechas ISO 8601). Confirma con el usuario antes de enviar correos o crear eventos importantes.";
     if (S.workspace.fullAccess) s += " ARCHIVOS, COMANDOS Y ESCRITORIO (Full Access activo): {\"type\":\"readFile\",\"path\":\"C:/ruta\"}, {\"type\":\"listFiles\",\"limit\":120}, {\"type\":\"searchFiles\",\"query\":\"texto\"}, {\"type\":\"grep\",\"pattern\":\"regex\"}, {\"type\":\"patchFile\",\"path\":\"...\",\"oldText\":\"...\",\"newText\":\"...\"}, {\"type\":\"writeFile\",\"path\":\"C:/ruta/archivo\",\"text\":\"...\"}, {\"type\":\"detectProject\"}, {\"type\":\"runBuild\"}, {\"type\":\"runTest\"}, {\"type\":\"runBuild\",\"kind\":\"install\"}, {\"type\":\"runCommand\",\"command\":\"...\",\"cwd\":\"C:/ruta\"}, {\"type\":\"deletePath\",\"path\":\"C:/ruta\"}, {\"type\":\"desktopAction\",...}.";
-    s += "\n\nMCP COMPLETO (bidireccional): ORACLE es servidor MCP (oracle_*) y cliente de tus MCP externos. Builtin: web_search, web_fetch, github_search, read_file, write_file, run_command, cancel_exec, grep, detect_project, build, git_status, git_diff, git_log, git_branch, git_fetch, git_pull, git_commit, git_stash, desktop_action, open_preview, http_request, download_file, unzip, clipboard_read, clipboard_write, env_info, screenshot. write_file/run_command/build/git_fetch/git_pull/git_commit/git_stash(push|pop|apply|drop|branch|rename) requieren Full Access. En oracle-actions usa camelCase (openPreview, httpRequest, gitLog, gitFetch, gitStash…) o mcpTool con esos nombres. Externos: {\"type\":\"mcpTool\",\"tool\":\"NombreServidor/herramienta\",\"arguments\":{...}} (timeout opcional; Stop cancela callTool externos con CANCELED|TIMEOUT). Lista: mcpListTools / mcpListServers.";
+    s += "\n\nMCP COMPLETO (bidireccional): ORACLE es servidor MCP (oracle_*) y cliente de tus MCP externos. Builtin: web_search, web_fetch, github_search, read_file, write_file, run_command, cancel_exec, grep, detect_project, build, git_status, git_diff, git_log, git_branch, git_fetch, git_pull, git_commit, git_stash, desktop_action, open_preview, http_request, download_file, unzip, clipboard_read, clipboard_write, env_info, screenshot. write_file/run_command/build/git_fetch/git_pull/git_commit/git_stash(push|pop|apply|drop|branch|rename) requieren Full Access. En oracle-actions usa camelCase (openPreview, httpRequest, gitLog, gitFetch, gitStash…) o mcpTool con esos nombres. Externos: {\"type\":\"mcpTool\",\"tool\":\"NombreServidor/herramienta\",\"arguments\":{...}} (timeout opcional; Stop cancela callTool externos con CANCELED|TIMEOUT). Lista: mcpListTools / mcpListServers (timeout opcional; Stop cancela listTools externos con CANCELED|TIMEOUT).";
     s += "\n\nAUTO-PROVEEDOR: Groq → Pollinations → APIs con key → Puter → Cursor MCP → Ollama/local. Si falla uno, ORACLE cambia automaticamente.";
     s += "\n\nHERRAMIENTAS EXTRA: {\"type\":\"openPreview\",\"path\":\"carpeta-proyecto\"} (localhost estatico sin npm run dev), {\"type\":\"httpRequest\",\"url\":\"https://...\",\"method\":\"GET\"}, {\"type\":\"downloadFile\",\"url\":\"...\",\"path\":\"...\"}, {\"type\":\"unzip\",\"path\":\"file.zip\",\"dest\":\"out\"}, {\"type\":\"clipboardRead\"}, {\"type\":\"clipboardWrite\",\"text\":\"...\"}, {\"type\":\"envInfo\"}, {\"type\":\"runCode\",\"lang\":\"js|python\",\"code\":\"...\"}.";
     var persona = getPersona();
@@ -4303,9 +4303,25 @@ body{
           }
         } else if (ty === "mcpListTools" || ty === "mcpListServers") {
           if (!api.mcpListTools) { lines.push("MCP no disponible"); }
-          else {
-            var ml = ty === "mcpListServers" && api.mcpListServers ? await api.mcpListServers().catch(function () { return null; }) : await api.mcpListTools({ server: a.server }).catch(function () { return null; });
-            lines.push("MCP:\n" + JSON.stringify(ml || {}, null, 2).slice(0, 8000));
+          else if (ty === "mcpListServers" && api.mcpListServers) {
+            var mls = await api.mcpListServers().catch(function (e) { return { error: String(e.message || e) }; });
+            lines.push("MCP:\n" + JSON.stringify(mls || {}, null, 2).slice(0, 8000));
+          } else {
+            var ml = await api.mcpListTools({ server: a.server, force: !!a.force, timeout: a.timeout }).catch(function (e) {
+              return { ok: false, tools: [], error: String(e.message || e) };
+            });
+            if (ml && (ml.canceled || ml.code === "CANCELED" || isCancelError(ml.error))) {
+              lines.push("mcpListTools CANCELED");
+              S.stopRequested = true;
+            } else if (ml && (ml.timedOut || ml.code === "TIMEOUT" || /^timeout$/i.test(String(ml.error || "")))) {
+              lines.push("mcpListTools TIMEOUT" + (ml.error ? (": " + ml.error) : ""));
+              lastExit = 1;
+              buildFailed = true;
+            } else if (ml && ml.ok === false) {
+              lines.push("mcpListTools error: " + (ml.error || "fallo"));
+            } else {
+              lines.push("MCP:\n" + JSON.stringify(ml || {}, null, 2).slice(0, 8000));
+            }
           }
         } else if (ty === "openPreview") {
           if (!api.openPreview) lines.push("openPreview no disponible");
@@ -5043,8 +5059,19 @@ body{
       var servers = await api.mcpListServers().catch(function () { return null; });
       var tools = await api.mcpListTools({ fast: !deep, force: !!deep }).catch(function () { return null; });
       S.mcpInfo = Object.assign({}, info || {}, servers || {});
-      S.mcpTools = (tools && tools.tools) || [];
-      S.mcpStatus = "MCP OK · " + (S.mcpTools.length || 0) + " herramientas" + (deep ? "" : " (rapido)");
+      if (tools && (tools.canceled || tools.code === "CANCELED")) {
+        S.mcpTools = [];
+        S.mcpStatus = "MCP list CANCELED";
+      } else if (tools && (tools.timedOut || tools.code === "TIMEOUT")) {
+        S.mcpTools = (tools.tools) || [];
+        S.mcpStatus = "MCP list TIMEOUT" + (tools.error ? (": " + tools.error) : "");
+      } else if (tools && tools.ok === false) {
+        S.mcpTools = [];
+        S.mcpStatus = "MCP list error: " + (tools.error || "fallo");
+      } else {
+        S.mcpTools = (tools && tools.tools) || [];
+        S.mcpStatus = "MCP OK · " + (S.mcpTools.length || 0) + " herramientas" + (deep ? "" : " (rapido)");
+      }
     } catch (e) {
       S.mcpStatus = String(e.message || e);
     }
