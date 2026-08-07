@@ -8,6 +8,7 @@ const path = require("path");
 const {
   resolvePreferredModel,
   nextPreferredAfterCardSelect,
+  nextPreferredAfterProbe,
   describeLocalModelSelection
 } = require("../lib/local-model.js");
 
@@ -55,6 +56,18 @@ check("available[0] when preferred missing from list and card unavailable", () =
   assert.strictEqual(r.source, "available");
 });
 
+check("keepMissingPreferred retains temporarily absent preferred", () => {
+  const r = resolvePreferredModel({
+    preferred: "mistral",
+    cardDefault: "qwen2.5",
+    available: ["llama3.2", "qwen2.5"],
+    fallback: "llama3.2",
+    keepMissingPreferred: true
+  });
+  assert.strictEqual(r.model, "mistral");
+  assert.strictEqual(r.source, "preferred-missing");
+});
+
 check("fallback when nothing else", () => {
   const r = resolvePreferredModel({
     preferred: "",
@@ -77,6 +90,17 @@ check("card select keeps preferred", () => {
   );
 });
 
+check("card select keeps preferred even when missing from list", () => {
+  assert.strictEqual(
+    nextPreferredAfterCardSelect({
+      preferred: "mistral",
+      cardModel: "qwen2.5",
+      available: ["llama3.2", "qwen2.5"]
+    }),
+    "mistral"
+  );
+});
+
 check("card select seeds when preferred empty", () => {
   assert.strictEqual(
     nextPreferredAfterCardSelect({
@@ -86,6 +110,38 @@ check("card select seeds when preferred empty", () => {
     }),
     "qwen2.5"
   );
+});
+
+check("probe seeds when preferred empty", () => {
+  const r = nextPreferredAfterProbe({
+    preferred: "",
+    available: ["llama3.2", "mistral"]
+  });
+  assert.deepStrictEqual(r, { preferred: "llama3.2", missing: false, seeded: true });
+});
+
+check("probe keeps preferred when temporarily missing", () => {
+  const r = nextPreferredAfterProbe({
+    preferred: "mistral",
+    available: ["llama3.2", "qwen2.5"]
+  });
+  assert.deepStrictEqual(r, { preferred: "mistral", missing: true, seeded: false });
+});
+
+check("probe keeps preferred when present", () => {
+  const r = nextPreferredAfterProbe({
+    preferred: "mistral",
+    available: ["llama3.2", "mistral"]
+  });
+  assert.deepStrictEqual(r, { preferred: "mistral", missing: false, seeded: false });
+});
+
+check("probe keeps preferred when list empty", () => {
+  const r = nextPreferredAfterProbe({
+    preferred: "mistral",
+    available: []
+  });
+  assert.deepStrictEqual(r, { preferred: "mistral", missing: false, seeded: false });
 });
 
 check("describeLocalModelSelection is stable", () => {
@@ -105,16 +161,36 @@ check("describeLocalModelSelection is stable", () => {
   assert.match(line, /activeProvider=ollama/);
 });
 
+check("describeLocalModelSelection surfaces preferred-missing", () => {
+  const line = describeLocalModelSelection({
+    ollamaPreferred: "mistral",
+    ollamaReady: true,
+    ollamaModels: ["llama3.2"],
+    ollamaCard: "llama3.2",
+    lmPreferred: "gone-lm",
+    lmReady: true,
+    lmModels: ["other"],
+    lmCard: "other",
+    activeProvider: "ollama"
+  });
+  assert.match(line, /ollama:mistral \(ready, source=preferred-missing\)/);
+  assert.match(line, /lmstudio:gone-lm \(ready, source=preferred-missing\)/);
+});
+
 check("ORACLE.html wires preferred local model helpers", () => {
   const html = fs.readFileSync(path.join(__dirname, "..", "ORACLE.html"), "utf8");
   assert.match(html, /function\s+resolvePreferredModel\s*\(/);
   assert.match(html, /function\s+nextPreferredAfterCardSelect\s*\(/);
+  assert.match(html, /function\s+nextPreferredAfterProbe\s*\(/);
   assert.match(html, /function\s+describeLocalModelSelection\s*\(/);
   assert.match(html, /MODELO LOCAL PREFERIDO/);
   assert.match(html, /function\s+displayModelLabel\s*\(/);
   assert.match(html, /function\s+runWorkspaceGitCommit\s*\(/);
   assert.match(html, /data-act="git-commit/);
   assert.match(html, /Cancelado · provider\/exec abortados/);
+  assert.match(html, /localPreferredMissing/);
+  assert.match(html, /nextPreferredAfterProbe\s*\(/);
+  assert.match(html, /ollamaPreferredMissing/);
 });
 
 if (failed) {

@@ -114,6 +114,10 @@ if (!/function\s+resolvePreferredModel\s*\(/.test(html) || !/MODELO LOCAL PREFER
   console.error("MISSING preferred local-model helpers in ORACLE.html");
   failed += 1;
 }
+if (!/function\s+nextPreferredAfterProbe\s*\(/.test(html) || !/localPreferredMissing/.test(html) || !/ollamaPreferredMissing/.test(html)) {
+  console.error("MISSING soft preferred-model probe retention in ORACLE.html");
+  failed += 1;
+}
 if (!/function\s+runWorkspaceGitCommit\s*\(/.test(html) || !/data-act=\"git-commit-all\"/.test(html) || !/data-act=\"git-commit-staged\"/.test(html)) {
   console.error("MISSING workspace git commit message UI in ORACLE.html");
   failed += 1;
@@ -123,7 +127,7 @@ if (!/Cancelado · provider\/exec abortados/.test(html)) {
   failed += 1;
 }
 const localModelHelpers = fs.readFileSync(path.join(root, "lib", "local-model.js"), "utf8");
-if (!/function\s+resolvePreferredModel\s*\(/.test(localModelHelpers) || !/function\s+nextPreferredAfterCardSelect\s*\(/.test(localModelHelpers)) {
+if (!/function\s+resolvePreferredModel\s*\(/.test(localModelHelpers) || !/function\s+nextPreferredAfterCardSelect\s*\(/.test(localModelHelpers) || !/function\s+nextPreferredAfterProbe\s*\(/.test(localModelHelpers)) {
   console.error("MISSING helpers in lib/local-model.js");
   failed += 1;
 }

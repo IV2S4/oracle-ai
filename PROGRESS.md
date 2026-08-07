@@ -17,7 +17,7 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Project detect / build / test / parseErrors | Working |
 | Git status / diff / commit / log / branch / fetch / pull | Working (pull ff-only; typed sync errors; staged-only commit; no push) |
 | Workspace git panel | Branch list + Fetch/Pull + commit message (all/staged) + sync chips |
-| Preferred Ollama/LM model | Persists across model-card presets; shown in UI + agent prompts |
+| Preferred Ollama/LM model | Persists across model-card presets + soft probe retention when temporarily missing |
 | Agent cancel mid-run (`cancelExec` + Stop button) | Working |
 | Provider chat/stream abort (Stop cancels in-flight LLM calls) | Working (terminal/banner show abort status) |
 | Exec timeouts report `timedOut` / exit 124 (not fake success) | Working |
@@ -34,16 +34,16 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
 | Smoke tests | `npm run check` (HTML JS + preload API + git + desktop + local-model helpers) |
 
-## Done this run (v2.9.23)
-- Linux screenshot fallback when Electron capture is blank/denied: try `grim` (Wayland), then `gnome-screenshot`, then ImageMagick `import`.
-- Pure helpers in `lib/desktop-helpers.js`: `pickLinuxScreenshotCli`, `buildLinuxScreenshotArgs`, `pngFileLooksCaptureWorthy`; unit tests in `check:desktop`.
-- Shared path still `captureScreenshotWithFallback` (IPC + MCP); UI/agent hints mention installing `grim`.
-- Fixed missing `waylandScreenshotHint` import used by `system:envInfo`.
-- Version → 2.9.23.
+## Done this run (v2.9.24)
+- Soft preferred-model probe retention: `nextPreferredAfterProbe` keeps Ollama/LM Studio dropdown choices when temporarily absent from the installed list (no more silent reset to `available[0]`).
+- Card select also keeps a non-empty preference even if missing from the current list.
+- Settings UI shows a kept-missing option + amber hint (`localPreferredMissing` / `localPreferredMissingHint`).
+- `describeLocalModelSelection` / `keepMissingPreferred` surfaces `preferred-missing` in agent prompts.
+- Unit coverage in `check:local` + preload API asserts; version → 2.9.24.
 
 ## Next priorities
-1. Soften probe reset when a preferred local model is temporarily missing from the installed list.
-2. Optional commit amend / show staged file count in workspace panel.
-3. Keep abort status sticky in the terminal dock until the next successful generation.
-4. Extract more pure helpers from `main.js` (e.g. provider cancel/fetch) as unit-tested libs when touching those paths.
-5. Optional `spectacle` / `scrot` CLI candidates if present on more distros.
+1. Optional commit amend / show staged file count in workspace panel.
+2. Keep abort status sticky in the terminal dock until the next successful generation.
+3. Extract more pure helpers from `main.js` (e.g. provider cancel/fetch) as unit-tested libs when touching those paths.
+4. Optional `spectacle` / `scrot` CLI candidates if present on more distros.
+5. Soft-expire preferred-missing after N consecutive probes (optional UX polish).

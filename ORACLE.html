@@ -709,6 +709,8 @@ body{
       localKeysLoaded:"Loaded · seeds empty fields", localKeysMissing:"Not found · use Settings fields or create the file",
       localProviders:"Local providers", probeLocal:"Detect Ollama / LM Studio", probingLocal:"Checking local providers…",
       localReady:"Ready", localOffline:"Offline", localLastProbe:"Last check", localNoModels:"Server online but no models loaded",
+      localPreferredMissing:"not in current list (kept)",
+      localPreferredMissingHint:"Preferred model is temporarily missing from the server list; kept until you pick another.",
       shotWaylandHint:"Wayland may block screen capture until you allow screen sharing for ORACLE/Electron (xdg-desktop-portal). If still blank, install grim (or gnome-screenshot). Try an X11 session or ELECTRON_OZONE_PLATFORM_HINT=x11.",
       keySet:"Set", keyEmpty:"Empty", keyFromFile:"From file",
       modelReady:"Ready", modelNeedsKey:"Needs key", modelNeedsLocal:"Start local server",
@@ -767,6 +769,8 @@ body{
       localKeysLoaded:"Cargado · rellena campos vacíos", localKeysMissing:"No encontrado · usa los campos o crea el archivo",
       localProviders:"Proveedores locales", probeLocal:"Detectar Ollama / LM Studio", probingLocal:"Comprobando proveedores locales…",
       localReady:"Listo", localOffline:"Apagado", localLastProbe:"Última prueba", localNoModels:"Servidor online pero sin modelos cargados",
+      localPreferredMissing:"no está en la lista actual (se conserva)",
+      localPreferredMissingHint:"El modelo preferido falta temporalmente en la lista del servidor; se conserva hasta que elijas otro.",
       shotWaylandHint:"En Wayland la captura puede fallar hasta que autorices compartir pantalla para ORACLE/Electron (xdg-desktop-portal). Si sigue en negro, instala grim (o gnome-screenshot). Prueba sesion X11 o ELECTRON_OZONE_PLATFORM_HINT=x11.",
       keySet:"OK", keyEmpty:"Vacía", keyFromFile:"Desde archivo",
       modelReady:"Listo", modelNeedsKey:"Falta clave", modelNeedsLocal:"Arranca el servidor local",
@@ -883,9 +887,11 @@ body{
     var pref = String(opts.preferred || "").trim();
     var card = String(opts.cardDefault || "").trim();
     var fb = String(opts.fallback || "").trim();
+    var keepMissing = !!opts.keepMissingPreferred;
     function accept(name, source) {
       if (!name) return null;
       if (!avail.length || avail.indexOf(name) >= 0) return { model: name, source: source };
+      if (keepMissing && source === "preferred") return { model: name, source: "preferred-missing" };
       return null;
     }
     return accept(pref, "preferred") || accept(card, "card") || (avail[0] ? { model: avail[0], source: "available" } : null) || { model: fb || card || pref || "", source: "fallback" };
@@ -897,18 +903,23 @@ body{
     var avail = Array.isArray(opts.available)
       ? opts.available.map(function (x) { return String(x || "").trim(); }).filter(Boolean)
       : [];
-    if (pref) {
-      if (!avail.length || avail.indexOf(pref) >= 0) return pref;
-      if (card && avail.indexOf(card) >= 0) return card;
-      return pref;
-    }
+    if (pref) return pref;
     if (card) return card;
     return avail[0] || "";
   }
+  function nextPreferredAfterProbe(opts) {
+    opts = opts || {};
+    var pref = String(opts.preferred || "").trim();
+    var avail = Array.isArray(opts.available)
+      ? opts.available.map(function (x) { return String(x || "").trim(); }).filter(Boolean)
+      : [];
+    if (!pref) return { preferred: avail[0] || "", missing: false, seeded: !!avail[0] };
+    return { preferred: pref, missing: avail.length > 0 && avail.indexOf(pref) < 0, seeded: false };
+  }
   function describeLocalModelSelection(opts) {
     opts = opts || {};
-    var o = resolvePreferredModel({ preferred: opts.ollamaPreferred, cardDefault: opts.ollamaCard, available: opts.ollamaModels, fallback: "llama3.2" });
-    var l = resolvePreferredModel({ preferred: opts.lmPreferred, cardDefault: opts.lmCard, available: opts.lmModels, fallback: "local-model" });
+    var o = resolvePreferredModel({ preferred: opts.ollamaPreferred, cardDefault: opts.ollamaCard, available: opts.ollamaModels, fallback: "llama3.2", keepMissingPreferred: true });
+    var l = resolvePreferredModel({ preferred: opts.lmPreferred, cardDefault: opts.lmCard, available: opts.lmModels, fallback: "local-model", keepMissingPreferred: true });
     var parts = [
       "ollama:" + (o.model || "?") + " (" + (opts.ollamaReady ? "ready" : "offline") + ", source=" + o.source + ")",
       "lmstudio:" + (l.model || "?") + " (" + (opts.lmReady ? "ready" : "offline") + ", source=" + l.source + ")"
@@ -1000,7 +1011,7 @@ body{
     savedPrompts: [], newPrompt: { title: "", text: "" }, projects: DEFAULT_PROJECTS.slice(),
     agentTimeline: [], automations: [], newAutomation: { title: "", prompt: "", cron: "daily 09:00", kind: "chat" }, newProjectName: "", dispatchReady: false, automationTickReady: false,
     keys: { anthropic: "", openai: "", google: "", googleClientId: "", github: "", groq: "", openrouter: "" },
-    local: { ollamaBase: "http://127.0.0.1:11434", ollamaReady: false, ollamaModels: [], ollamaError: "", ollamaHint: "", ollamaModel: "", lmBase: "http://127.0.0.1:1234/v1", lmReady: false, lmModels: [], lmError: "", lmHint: "", lmModel: "", probing: false, lastProbeAt: 0 },
+    local: { ollamaBase: "http://127.0.0.1:11434", ollamaReady: false, ollamaModels: [], ollamaError: "", ollamaHint: "", ollamaModel: "", ollamaPreferredMissing: false, lmBase: "http://127.0.0.1:1234/v1", lmReady: false, lmModels: [], lmError: "", lmHint: "", lmModel: "", lmPreferredMissing: false, probing: false, lastProbeAt: 0 },
     google: { connected: false, email: "" }, skills: mergeDefaultSkills([]), newSkill: { name: "", instruction: "" }, attachments: [],
     mcpInfo: null, mcpTools: [], mcpStatus: "",
     workspace: { root: "", query: "", hits: [], filePath: "", fileText: "", status: "", fullAccess: false, command: "", commandOutput: "", newDir: "", commitMessage: "", commitStagedOnly: false },
@@ -2203,7 +2214,7 @@ body{
       if (d.skills) S.skills = mergeDefaultSkills(d.skills);
       if (typeof d.webSearch === "boolean") S.webSearch = d.webSearch;
       if (d.keys) S.keys = Object.assign({ anthropic: "", openai: "", google: "", googleClientId: "", github: "", groq: "", openrouter: "" }, d.keys);
-      if (d.local) S.local = Object.assign({ ollamaBase: "http://127.0.0.1:11434", ollamaReady: false, ollamaModels: [], ollamaError: "", ollamaHint: "", ollamaModel: "", lmBase: "http://127.0.0.1:1234/v1", lmReady: false, lmModels: [], lmError: "", lmHint: "", lmModel: "", probing: false, lastProbeAt: 0 }, d.local);
+      if (d.local) S.local = Object.assign({ ollamaBase: "http://127.0.0.1:11434", ollamaReady: false, ollamaModels: [], ollamaError: "", ollamaHint: "", ollamaModel: "", ollamaPreferredMissing: false, lmBase: "http://127.0.0.1:1234/v1", lmReady: false, lmModels: [], lmError: "", lmHint: "", lmModel: "", lmPreferredMissing: false, probing: false, lastProbeAt: 0 }, d.local);
       if (d.modelId) S.modelId = d.modelId;
       if (d.imgStyle) S.imgStyle = d.imgStyle;
       if (d.videoStyle) S.videoStyle = d.videoStyle;
@@ -3756,12 +3767,16 @@ body{
         S.local.ollamaReady = true;
         S.local.ollamaModels = o.models || [];
         S.local.ollamaError = "";
-        S.local.ollamaHint = (S.local.ollamaModels.length ? "" : t("localNoModels"));
-        if (!S.local.ollamaModel && S.local.ollamaModels[0]) S.local.ollamaModel = S.local.ollamaModels[0];
-        else if (S.local.ollamaModel && S.local.ollamaModels.length && S.local.ollamaModels.indexOf(S.local.ollamaModel) < 0) S.local.ollamaModel = S.local.ollamaModels[0];
+        var oPref = nextPreferredAfterProbe({ preferred: S.local.ollamaModel, available: S.local.ollamaModels });
+        S.local.ollamaModel = oPref.preferred;
+        S.local.ollamaPreferredMissing = !!oPref.missing;
+        S.local.ollamaHint = oPref.missing
+          ? t("localPreferredMissingHint")
+          : (S.local.ollamaModels.length ? "" : t("localNoModels"));
       } else {
         S.local.ollamaReady = false;
         S.local.ollamaModels = [];
+        S.local.ollamaPreferredMissing = false;
         S.local.ollamaError = (o && o.error) || "offline";
         S.local.ollamaHint = (o && o.hint) || "";
       }
@@ -3770,12 +3785,16 @@ body{
         S.local.lmReady = true;
         S.local.lmModels = l.models || [];
         S.local.lmError = "";
-        S.local.lmHint = (S.local.lmModels.length ? "" : t("localNoModels"));
-        if (!S.local.lmModel && S.local.lmModels[0]) S.local.lmModel = S.local.lmModels[0];
-        else if (S.local.lmModel && S.local.lmModels.length && S.local.lmModels.indexOf(S.local.lmModel) < 0) S.local.lmModel = S.local.lmModels[0];
+        var lPref = nextPreferredAfterProbe({ preferred: S.local.lmModel, available: S.local.lmModels });
+        S.local.lmModel = lPref.preferred;
+        S.local.lmPreferredMissing = !!lPref.missing;
+        S.local.lmHint = lPref.missing
+          ? t("localPreferredMissingHint")
+          : (S.local.lmModels.length ? "" : t("localNoModels"));
       } else {
         S.local.lmReady = false;
         S.local.lmModels = [];
+        S.local.lmPreferredMissing = false;
         S.local.lmError = (l && l.error) || "offline";
         S.local.lmHint = (l && l.hint) || "";
       }
@@ -5761,20 +5780,30 @@ body{
       h += '</div>';
       if (S.local.lastProbeAt) h += '<div class="note" style="margin-bottom:8px">' + esc(t("localLastProbe")) + ': ' + esc(new Date(S.local.lastProbeAt).toLocaleTimeString()) + '</div>';
       h += '<div class="field"><label>Ollama URL</label><input data-field="local.ollamaBase" type="text" placeholder="http://127.0.0.1:11434" value="' + esc(S.local.ollamaBase || "") + '"/></div>';
-      if (S.local.ollamaReady && (S.local.ollamaModels || []).length) {
+      if (S.local.ollamaReady && ((S.local.ollamaModels || []).length || S.local.ollamaModel)) {
+        var oMiss = !!S.local.ollamaPreferredMissing || ((S.local.ollamaModels || []).length > 0 && S.local.ollamaModel && S.local.ollamaModels.indexOf(S.local.ollamaModel) < 0);
         h += '<div class="field"><label>Ollama model</label><select data-sel="ollama-model">';
-        S.local.ollamaModels.forEach(function (name) {
-          h += '<option value="' + esc(name) + '"' + (S.local.ollamaModel === name ? " selected" : "") + '>' + esc(name) + '</option>';
+        if (oMiss && S.local.ollamaModel) {
+          h += '<option value="' + esc(S.local.ollamaModel) + '" selected>' + esc(S.local.ollamaModel) + ' — ' + esc(t("localPreferredMissing")) + '</option>';
+        }
+        (S.local.ollamaModels || []).forEach(function (name) {
+          h += '<option value="' + esc(name) + '"' + (!oMiss && S.local.ollamaModel === name ? " selected" : "") + '>' + esc(name) + '</option>';
         });
         h += '</select></div>';
+        if (oMiss) h += '<div class="note" style="margin-bottom:8px">' + icon("clock", 12, "var(--amber)") + ' ' + esc(t("localPreferredMissingHint")) + '</div>';
       }
       h += '<div class="field"><label>LM Studio URL</label><input data-field="local.lmBase" type="text" placeholder="http://127.0.0.1:1234/v1" value="' + esc(S.local.lmBase || "") + '"/></div>';
-      if (S.local.lmReady && (S.local.lmModels || []).length) {
+      if (S.local.lmReady && ((S.local.lmModels || []).length || S.local.lmModel)) {
+        var lMiss = !!S.local.lmPreferredMissing || ((S.local.lmModels || []).length > 0 && S.local.lmModel && S.local.lmModels.indexOf(S.local.lmModel) < 0);
         h += '<div class="field"><label>LM Studio model</label><select data-sel="lm-model">';
-        S.local.lmModels.forEach(function (name) {
-          h += '<option value="' + esc(name) + '"' + (S.local.lmModel === name ? " selected" : "") + '>' + esc(name) + '</option>';
+        if (lMiss && S.local.lmModel) {
+          h += '<option value="' + esc(S.local.lmModel) + '" selected>' + esc(S.local.lmModel) + ' — ' + esc(t("localPreferredMissing")) + '</option>';
+        }
+        (S.local.lmModels || []).forEach(function (name) {
+          h += '<option value="' + esc(name) + '"' + (!lMiss && S.local.lmModel === name ? " selected" : "") + '>' + esc(name) + '</option>';
         });
         h += '</select></div>';
+        if (lMiss) h += '<div class="note" style="margin-bottom:8px">' + icon("clock", 12, "var(--amber)") + ' ' + esc(t("localPreferredMissingHint")) + '</div>';
       }
       h += '<button class="mini-btn" data-act="probe-local" style="margin-bottom:12px"' + (S.local.probing ? " disabled" : "") + '>' + icon("refresh", 14) + ' ' + esc(S.local.probing ? t("probingLocal") : t("probeLocal")) + '</button>';
       h += '<div class="sec-label">Conexiones</div>';
@@ -6288,8 +6317,18 @@ body{
     else if (sel === "voice") { S.voiceURI = e.target.value; }
     else if (sel === "project-filter") { S.projectFilter = e.target.value; render(); }
     else if (sel === "auto-kind") { S.newAutomation.kind = e.target.value; }
-    else if (sel === "ollama-model") { S.local.ollamaModel = e.target.value; saveState(); }
-    else if (sel === "lm-model") { S.local.lmModel = e.target.value; saveState(); }
+    else if (sel === "ollama-model") {
+      S.local.ollamaModel = e.target.value;
+      S.local.ollamaPreferredMissing = !!(S.local.ollamaModels || []).length && (S.local.ollamaModels || []).indexOf(S.local.ollamaModel) < 0;
+      if (!S.local.ollamaPreferredMissing) S.local.ollamaHint = (S.local.ollamaModels || []).length ? "" : t("localNoModels");
+      saveState();
+    }
+    else if (sel === "lm-model") {
+      S.local.lmModel = e.target.value;
+      S.local.lmPreferredMissing = !!(S.local.lmModels || []).length && (S.local.lmModels || []).indexOf(S.local.lmModel) < 0;
+      if (!S.local.lmPreferredMissing) S.local.lmHint = (S.local.lmModels || []).length ? "" : t("localNoModels");
+      saveState();
+    }
   }
   function onKeydown(e) {
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && S.authed && (e.key === "P" || e.key === "p")) { e.preventDefault(); S.cmdPaletteOpen = !S.cmdPaletteOpen; S.cmdPaletteQuery = ""; S.cmdPaletteIdx = 0; render(); return; }
