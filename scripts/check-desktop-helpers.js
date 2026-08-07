@@ -29,11 +29,15 @@ const {
   parseDesktopHotkeyKeys,
   buildMacosHotkeyScript,
   normalizeMacosAxRole,
+  normalizeMacosAxMode,
+  sanitizeMacosAxValue,
   resolveMacosAxQuery,
   buildMacosAxScript,
   parseMacosAxScriptOutput,
   classifyMacosAxFailure,
+  describeMacosAxFailure,
   summarizeMacosAxResult,
+  MACOS_AX_VALUE_MAX,
   isMacosAccessibilityDeniedMessage,
   describeMacosAccessibilityDenied,
   summarizeMacosDesktopUiResult,
@@ -523,16 +527,27 @@ check("describeDesktopUiUnsupported darwin keeps Accessibility URL; linux is Win
 check("macosAccessibilityHint describes live mouse/keyboard automation", () => {
   assert.match(macosAccessibilityHint(), /Accessibility/i);
   assert.match(macosAccessibilityHint(), /Privacy_Accessibility/);
-  assert.match(macosAccessibilityHint(), /moveMouse|click|typeText|hotkey|clickAx|listAx/i);
+  assert.match(macosAccessibilityHint(), /moveMouse|click|typeText|hotkey|clickAx|listAx|focusAx|setValueAx/i);
   assert.doesNotMatch(macosAccessibilityHint(), /Windows-only/i);
 });
 
 check("normalizeMacosAxRole aliases and AX* passthrough", () => {
   assert.strictEqual(normalizeMacosAxRole("button").role, "AXButton");
   assert.strictEqual(normalizeMacosAxRole("textfield").role, "AXTextField");
+  assert.strictEqual(normalizeMacosAxRole("textarea").role, "AXTextArea");
+  assert.strictEqual(normalizeMacosAxRole("password").role, "AXSecureTextField");
   assert.strictEqual(normalizeMacosAxRole("AXLink").role, "AXLink");
   assert.strictEqual(normalizeMacosAxRole("").role, "");
   assert.strictEqual(normalizeMacosAxRole("not-a-role").error, "BAD_AX_ROLE");
+});
+
+check("normalizeMacosAxMode + sanitizeMacosAxValue", () => {
+  assert.strictEqual(normalizeMacosAxMode("focusAx"), "focus");
+  assert.strictEqual(normalizeMacosAxMode("setValueAx"), "setvalue");
+  assert.strictEqual(normalizeMacosAxMode("fill"), "setvalue");
+  assert.strictEqual(normalizeMacosAxMode("listAx"), "list");
+  assert.strictEqual(sanitizeMacosAxValue("a\u0000b\nc").includes("\u0000"), false);
+  assert.strictEqual(sanitizeMacosAxValue("x".repeat(MACOS_AX_VALUE_MAX + 50)).length, MACOS_AX_VALUE_MAX);
 });
 
 check("resolveMacosAxQuery requires role or title and accepts aliases", () => {
@@ -552,9 +567,36 @@ check("resolveMacosAxQuery requires role or title and accepts aliases", () => {
   assert.strictEqual(exact.match, "exact");
   assert.strictEqual(resolveMacosAxQuery({ role: "nope", title: "x" }).code, "BAD_AX_ROLE");
   assert.strictEqual(resolveMacosAxQuery({ title: "x", index: -1 }).code, "BAD_AX_INDEX");
+  const focus = resolveMacosAxQuery({ action: "focusAx", role: "textfield", title: "Name" });
+  assert.strictEqual(focus.ok, true);
+  assert.strictEqual(focus.mode, "focus");
+  const missingVal = resolveMacosAxQuery({ action: "setValueAx", role: "textfield", title: "Name" });
+  assert.strictEqual(missingVal.ok, false);
+  assert.strictEqual(missingVal.code, "BAD_AX_VALUE");
+  const setv = resolveMacosAxQuery({
+    action: "setValueAx",
+    role: "textfield",
+    title: "Name",
+    value: 'Hello "you"'
+  });
+  assert.strictEqual(setv.ok, true);
+  assert.strictEqual(setv.mode, "setvalue");
+  assert.strictEqual(setv.value, 'Hello "you"');
+  const textAsValue = resolveMacosAxQuery({
+    action: "setValueAx",
+    role: "textarea",
+    title: "Notes",
+    text: "body"
+  });
+  assert.strictEqual(textAsValue.ok, true);
+  assert.strictEqual(textAsValue.title, "Notes");
+  assert.strictEqual(textAsValue.value, "body");
+  const emptyClear = resolveMacosAxQuery({ action: "setValueAx", role: "textfield", title: "X", value: "" });
+  assert.strictEqual(emptyClear.ok, true);
+  assert.strictEqual(emptyClear.value, "");
 });
 
-check("buildMacosAxScript emits System Events AX search + click/list protocol", () => {
+check("buildMacosAxScript emits System Events AX search + click/list/focus/setvalue protocol", () => {
   const click = buildMacosAxScript("click", {
     role: "AXButton",
     title: 'Save "now"',
@@ -565,13 +607,28 @@ check("buildMacosAxScript emits System Events AX search + click/list protocol", 
   });
   assert.match(click, /System Events/);
   assert.match(click, /entire contents/);
-  assert.match(click, /set doClick to true/);
+  assert.match(click, /set axAction to "click"/);
   assert.match(click, /AX_CLICKED/);
   assert.match(click, /AX_HIT/);
   assert.match(click, /Save \\"now\\"/);
   const list = buildMacosAxScript("list", { role: "AXButton", title: "OK", limit: 5 });
-  assert.match(list, /set doClick to false/);
+  assert.match(list, /set axAction to "list"/);
   assert.match(list, /AX_DONE/);
+  const focus = buildMacosAxScript("focus", { role: "AXTextField", title: "Name" });
+  assert.match(focus, /set axAction to "focus"/);
+  assert.match(focus, /set focused of target to true/);
+  assert.match(focus, /AX_FOCUSED/);
+  assert.match(focus, /AX_FOCUS_FAILED/);
+  const setv = buildMacosAxScript("setvalue", {
+    role: "AXTextField",
+    title: "Name",
+    value: 'Ada "Lovelace"'
+  });
+  assert.match(setv, /set axAction to "setvalue"/);
+  assert.match(setv, /set value of target to/);
+  assert.match(setv, /AX_SET_VALUE/);
+  assert.match(setv, /AX_SET_VALUE_FAILED/);
+  assert.match(setv, /Ada \\"Lovelace\\"/);
   const cmd = buildMacosOsascriptCommand(click, "AppleScript");
   assert.match(cmd, /^osascript -e /);
 });
@@ -584,6 +641,9 @@ check("parseMacosAxScriptOutput + summarizeMacosAxResult", () => {
   assert.strictEqual(parsed.clicked.name, "Save");
   assert.strictEqual(parsed.total, 2);
   assert.strictEqual(classifyMacosAxFailure('error "AX_NOT_FOUND"'), "AX_NOT_FOUND");
+  assert.strictEqual(classifyMacosAxFailure('error "AX_FOCUS_FAILED"'), "AX_FOCUS_FAILED");
+  assert.strictEqual(classifyMacosAxFailure('error "AX_SET_VALUE_FAILED"'), "AX_SET_VALUE_FAILED");
+  assert.match(describeMacosAxFailure("AX_SET_VALUE_FAILED", "x"), /focusAx \+ typeText/);
   const ok = summarizeMacosAxResult(
     { code: 0, stdout: "AX_HIT\t0\tAXButton\tOK\t\nAX_CLICKED\t0\tAXButton\tOK\nAX_DONE\t1\n", stderr: "" },
     { type: "clickAx", role: "AXButton", title: "OK" }
@@ -591,12 +651,39 @@ check("parseMacosAxScriptOutput + summarizeMacosAxResult", () => {
   assert.strictEqual(ok.ok, true);
   assert.strictEqual(ok.clicked.role, "AXButton");
   assert.strictEqual(ok.total, 1);
+  const focused = summarizeMacosAxResult(
+    {
+      code: 0,
+      stdout: "AX_HIT\t0\tAXTextField\tName\t\nAX_FOCUSED\t0\tAXTextField\tName\nAX_DONE\t1\n",
+      stderr: ""
+    },
+    { type: "focusAx", role: "AXTextField", title: "Name" }
+  );
+  assert.strictEqual(focused.ok, true);
+  assert.strictEqual(focused.focused.name, "Name");
+  const filled = summarizeMacosAxResult(
+    {
+      code: 0,
+      stdout: "AX_HIT\t0\tAXTextField\tName\t\nAX_SET_VALUE\t0\tAXTextField\tName\thello\nAX_DONE\t1\n",
+      stderr: ""
+    },
+    { type: "setValueAx", role: "AXTextField", title: "Name", value: "hello" }
+  );
+  assert.strictEqual(filled.ok, true);
+  assert.strictEqual(filled.setValue.value, "hello");
+  assert.strictEqual(filled.chars, 5);
   const missing = summarizeMacosAxResult(
     { code: 1, stdout: "", stderr: "execution error: AX_NOT_FOUND (-2700)" },
     { type: "clickAx" }
   );
   assert.strictEqual(missing.ok, false);
   assert.strictEqual(missing.code, "AX_NOT_FOUND");
+  const setFail = summarizeMacosAxResult(
+    { code: 1, stdout: "", stderr: 'execution error: AX_SET_VALUE_FAILED (-2700)' },
+    { type: "setValueAx" }
+  );
+  assert.strictEqual(setFail.ok, false);
+  assert.strictEqual(setFail.code, "AX_SET_VALUE_FAILED");
   const canceled = summarizeMacosAxResult({ canceled: true, code: 130 }, { type: "listAx" });
   assert.strictEqual(canceled.code, "CANCELED");
 });
