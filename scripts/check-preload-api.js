@@ -165,12 +165,20 @@ if (!/function\s+assessAmendSafetyUi\s*\(/.test(html) || !/data-act=\"toggle-com
   console.error("MISSING amend safety UI in ORACLE.html");
   failed += 1;
 }
+if (!/function\s+formatAmendSafetyChip\s*\(/.test(html) || !/function\s+amendSafetyChipFromStatus\s*\(/.test(html) || !/git-amend-chip/.test(html)) {
+  console.error("MISSING amendSafety chip UI in ORACLE.html");
+  failed += 1;
+}
 if (!/function\s+formatGitStatusResult\s*\(/.test(html) || !/summarizeGitStatus/.test(main) || !/function\s+runGitStatus\s*\(/.test(main)) {
   console.error("MISSING formatGitStatusResult / summarizeGitStatus / runGitStatus wiring");
   failed += 1;
 }
 if (!/amendSafety/.test(gitHelpers) || !/function\s+summarizeGitStatus\s*\(/.test(gitHelpers)) {
   console.error("MISSING summarizeGitStatus helper in lib/git-helpers.js");
+  failed += 1;
+}
+if (!/function\s+formatAmendSafetyChip\s*\(/.test(gitHelpers)) {
+  console.error("MISSING formatAmendSafetyChip helper in lib/git-helpers.js");
   failed += 1;
 }
 if (!/resolveGitStashPlan/.test(main) || !/summarizeGitStashResult/.test(main) || !/function\s+runGitStash\s*\(/.test(main) || !/stash push/.test(main)) {

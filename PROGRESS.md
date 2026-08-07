@@ -17,7 +17,7 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Project detect / build / test / parseErrors | Working |
 | Git status / diff / commit / log / branch / fetch / pull / stash | Working (pull ff-only; stash for dirty worktrees; amend blocks published tips; no push) |
 | Agent gitStatus summary | Includes ahead/behind/upstream + `amend: OK\|AMEND_PUBLISHED` line |
-| Workspace git panel | Branch list + ahead/behind · Fetch/Pull + Stash/Pop/List + staged counts + commit/amend/force-amend + sync chips |
+| Workspace git panel | Branch list + ahead/behind · Fetch/Pull + Stash/Pop/List + staged counts + commit/amend/force-amend + sync chips + **always-visible amendSafety chip** |
 | Preferred Ollama/LM model | Persists across model-card presets + soft probe retention when temporarily missing |
 | Agent cancel mid-run (`cancelExec` + Stop button) | Working (sticky abort status until next successful generation) |
 | Provider chat/stream abort (Stop cancels in-flight LLM calls) | Working (terminal/banner show abort status) |
@@ -35,17 +35,16 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
 | Smoke tests | `npm run check` (HTML JS + preload API + git + desktop + local-model helpers) |
 
-## Done this run (v2.9.28)
-- Pure helper `summarizeGitStatus` in `lib/git-helpers.js`: enrich status with `amendSafety`, `branchName`, `summary` / `summaryLines` (ahead/behind/upstream + amend decision).
-- Shared `runGitStatus()` for IPC `git:status` and MCP `git_status` (same payload; no drift).
-- Agent `gitStatus` / `formatGitStatusResult` surfaces amend safety so models can avoid `AMEND_PUBLISHED` before committing.
-- Workspace panel prefers clean `branchName`; skill + MCP descriptions updated.
-- Unit tests + preload wiring asserts for the new helper.
-- Version → 2.9.28.
+## Done this run (v2.9.29)
+- Pure helper `formatAmendSafetyChip` in `lib/git-helpers.js` (states `ok` / `warn` / `err`; codes `OK` / `LOCAL_TIP` / `AMEND_PUBLISHED` / `FORCE`).
+- Workspace panel always shows an amend-safety chip under the Git status line (not only when Amend is toggled).
+- Force amend toggle flips the chip to `AMEND · FORCE` (warn) while keeping PUBLISHED visible until forced.
+- Unit tests + preload wiring asserts for the chip helper/UI; CSS `.git-sync-chip.warn` + `.git-amend-chip`.
+- Version → 2.9.29.
 
 ## Next priorities
 1. Extract more pure helpers from `main.js` (e.g. provider cancel/fetch) as unit-tested libs when touching those paths.
 2. Optional `spectacle` / `scrot` CLI candidates if present on more distros.
 3. Soft-expire preferred-missing after N consecutive probes (optional UX polish).
 4. Stash `show` preview in workspace UI / keepIndex toggle for advanced stash push.
-5. Surface amendSafety chip directly in workspace git panel (beyond Force amend warning).
+5. Click-to-toggle Force amend from the amendSafety chip (optional UX shortcut).

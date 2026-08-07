@@ -18,6 +18,7 @@ const {
   parseBranchStatusLine,
   assessAmendSafety,
   summarizeGitStatus,
+  formatAmendSafetyChip,
   sanitizeStashRef,
   resolveGitStashPlan,
   parseStashList,
@@ -244,6 +245,39 @@ check("summarizeGitStatus amendSafety + ahead/behind summary", () => {
   const noRepo = summarizeGitStatus({ isRepo: false, error: "NOT_GIT_REPO" });
   assert.strictEqual(noRepo.isRepo, false);
   assert.match(noRepo.summary, /No es repositorio git/);
+});
+
+check("formatAmendSafetyChip published / local tip / force", () => {
+  const published = formatAmendSafetyChip(
+    assessAmendSafety({ upstream: "origin/main", ahead: 0, behind: 0 })
+  );
+  assert.ok(published);
+  assert.strictEqual(published.state, "err");
+  assert.strictEqual(published.code, "AMEND_PUBLISHED");
+  assert.match(published.label, /PUBLISHED/);
+  assert.match(published.text, /origin\/main/);
+
+  const forced = formatAmendSafetyChip(
+    assessAmendSafety({ upstream: "origin/main", ahead: 0, behind: 0 }),
+    { forceAmend: true }
+  );
+  assert.strictEqual(forced.state, "warn");
+  assert.strictEqual(forced.code, "FORCE");
+  assert.match(forced.label, /FORCE/);
+
+  const localTip = formatAmendSafetyChip(
+    assessAmendSafety({ upstream: "origin/feat", ahead: 2, behind: 0 })
+  );
+  assert.strictEqual(localTip.state, "ok");
+  assert.strictEqual(localTip.code, "LOCAL_TIP");
+  assert.match(localTip.label, /local tip/i);
+  assert.match(localTip.text, /ahead 2/);
+
+  const noUp = formatAmendSafetyChip(assessAmendSafety({ upstream: null, ahead: null }));
+  assert.strictEqual(noUp.state, "ok");
+  assert.strictEqual(noUp.code, "OK");
+
+  assert.strictEqual(formatAmendSafetyChip(null), null);
 });
 
 check("parsePorcelainLine + summarizePorcelainFiles counts", () => {

@@ -265,7 +265,9 @@ body{
 .git-branch-row.cur{color:var(--cyan)}
 .git-sync-chip{font-size:11px;line-height:1.45;margin-top:4px;padding:10px 12px;border-radius:9px;border:1px solid var(--line);background:rgba(120,160,255,.04);color:var(--faint);font-family:'JetBrains Mono',monospace;white-space:pre-wrap}
 .git-sync-chip.ok{border-color:rgba(63,230,255,.35);color:var(--cyan);background:rgba(63,230,255,.07)}
+.git-sync-chip.warn{border-color:rgba(201,162,39,.45);color:var(--amber);background:rgba(201,162,39,.08)}
 .git-sync-chip.err{border-color:rgba(255,140,100,.4);color:var(--amber);background:rgba(255,140,100,.08)}
+.git-amend-chip{margin-top:6px}
 .cmd-output{max-height:180px;overflow:auto;white-space:pre-wrap;border:1px solid var(--line);border-radius:10px;background:rgba(8,12,28,.75);color:var(--muted);font-family:'JetBrains Mono',monospace;font-size:11.5px;line-height:1.45;padding:10px}
 .scrim{position:absolute;inset:0;z-index:40;background:rgba(3,5,12,.66);backdrop-filter:blur(4px);display:flex;justify-content:flex-end}
 .scrim.settings-mode{justify-content:center;align-items:center;padding:20px}
@@ -815,7 +817,7 @@ body{
 
   function detectLang() { try { var n = (navigator.language || "es").slice(0, 2).toLowerCase(); for (var i = 0; i < LANGS.length; i++) if (LANGS[i].code === n) return n; return "es"; } catch (e) { return "es"; } }
 
-  var ORACLE_FALLBACK_VERSION = "2.9.28";
+  var ORACLE_FALLBACK_VERSION = "2.9.29";
   var activeProviderAbort = null;
 
   function beginProviderRequest() {
@@ -1008,6 +1010,83 @@ body{
     if (sync.hint) line += "\n" + sync.hint;
     else if (sync.stderr) line += "\n" + String(sync.stderr).slice(0, 180);
     return line;
+  }
+  /** Mirror of lib/git-helpers formatAmendSafetyChip for workspace panel. */
+  function formatAmendSafetyChip(safety, opts) {
+    if (!safety || typeof safety !== "object") return null;
+    opts = opts || {};
+    var force = !!(opts.forceAmend || opts.force) || !!safety.force;
+    var upstream = safety.upstream ? String(safety.upstream) : null;
+    var ahead = safety.ahead == null || safety.ahead === "" ? null : Number(safety.ahead);
+    var behind = safety.behind == null || safety.behind === "" ? null : Number(safety.behind);
+    var published = !!safety.published || safety.error === "AMEND_PUBLISHED" || (!safety.safe && !force);
+    var trackBits = [];
+    if (upstream) trackBits.push(upstream);
+    if (ahead != null && isFinite(ahead)) trackBits.push("ahead " + ahead);
+    if (behind != null && isFinite(behind) && behind > 0) trackBits.push("behind " + behind);
+    var trackSuffix = trackBits.length ? (" · " + trackBits.join(" · ")) : "";
+    if (published) {
+      if (force) {
+        return {
+          state: "warn",
+          code: "FORCE",
+          label: "AMEND · FORCE",
+          text: "AMEND · FORCE" + trackSuffix + "\n" + String(safety.hint || ("Amend forzado sobre tip publicado" + (upstream ? (" (" + upstream + ")") : "") + ". Sin push automatico.")).slice(0, 220)
+        };
+      }
+      return {
+        state: "err",
+        code: "AMEND_PUBLISHED",
+        label: "AMEND · PUBLISHED",
+        text: "AMEND · PUBLISHED" + trackSuffix + "\n" + String(safety.hint || ("HEAD ya en upstream" + (upstream ? (" " + upstream) : "") + ". Activa Force amend solo si quieres reescribir (sin push).")).slice(0, 220)
+      };
+    }
+    if (force) {
+      return {
+        state: "warn",
+        code: "FORCE",
+        label: "AMEND · FORCE",
+        text: "AMEND · FORCE" + trackSuffix + "\n" + String(safety.hint || "Amend forzado. Sin push automatico.").slice(0, 220)
+      };
+    }
+    if (upstream && ahead != null && isFinite(ahead) && ahead > 0) {
+      return {
+        state: "ok",
+        code: "LOCAL_TIP",
+        label: "AMEND · OK (local tip)",
+        text: "AMEND · OK (local tip)" + trackSuffix + "\n" + String(safety.hint || ("Tip local no publicado (ahead " + ahead + "). Amend OK; sin push.")).slice(0, 220)
+      };
+    }
+    return {
+      state: "ok",
+      code: "OK",
+      label: "AMEND · OK",
+      text: "AMEND · OK" + trackSuffix + "\n" + String(safety.hint || "Amend local permitido; sin push.").slice(0, 220)
+    };
+  }
+  /** Build amend-safety chip from current gitStatus + Force amend toggle. */
+  function amendSafetyChipFromStatus(gs) {
+    gs = gs || S.gitStatus || {};
+    if (!gs || gs.isRepo === false) return null;
+    var safety = gs.amendSafety;
+    if (!safety || typeof safety !== "object") {
+      var t = gs.tracking || {};
+      var upstream = gs.upstream != null ? gs.upstream : t.upstream;
+      var ahead = gs.ahead != null ? gs.ahead : t.ahead;
+      var behind = gs.behind != null ? gs.behind : t.behind;
+      if (t.detached || !upstream) {
+        safety = { safe: true, published: false, force: false, upstream: upstream || null, ahead: ahead, behind: behind, hint: "Amend sin upstream / detached. Seguro localmente." };
+      } else if (t.gone) {
+        safety = { safe: true, published: false, force: false, upstream: upstream, ahead: ahead, behind: behind, hint: "Upstream [gone]. Amend local OK." };
+      } else if (ahead == null) {
+        safety = { safe: true, published: false, force: false, upstream: upstream, ahead: null, behind: behind, hint: "ahead/behind desconocido." };
+      } else if (Number(ahead) > 0) {
+        safety = { safe: true, published: false, force: false, upstream: upstream, ahead: Number(ahead), behind: behind, hint: "HEAD va " + Number(ahead) + " por delante de " + upstream + "." };
+      } else {
+        safety = { safe: false, published: true, force: false, error: "AMEND_PUBLISHED", upstream: upstream, ahead: Number(ahead) || 0, behind: behind, hint: "HEAD ya en " + upstream + ". Activa Force amend solo si quieres reescribir (sin push)." };
+      }
+    }
+    return formatAmendSafetyChip(safety, { forceAmend: !!(S.workspace && S.workspace.commitForceAmend) });
   }
   /** Preferred dropdown model wins over model-card presets (mirrors lib/local-model.js). */
   function resolvePreferredModel(opts) {
@@ -6194,6 +6273,10 @@ body{
         if (abBits.length) gscLine += " · " + abBits.join(" ");
         if (upName) gscLine += " · " + upName;
         h += '<div class="note" style="font-family:JetBrains Mono,monospace;font-size:11px">Git: ' + esc(curBr) + ' · ' + esc(gscLine) + '</div>';
+        var amendChip = amendSafetyChipFromStatus(S.gitStatus);
+        if (amendChip) {
+          h += '<div class="git-sync-chip git-amend-chip ' + esc(amendChip.state) + '" title="' + esc(amendChip.label) + '">' + esc(amendChip.text) + '</div>';
+        }
         if (S.gitBranches && (S.gitBranches.branches || []).length) {
           h += '<div class="git-branch-list">';
           (S.gitBranches.branches || []).filter(function (b) { return !b.remote; }).slice(0, 12).forEach(function (b) {
@@ -6232,7 +6315,9 @@ body{
           var amendSafe = assessAmendSafetyUi(S.gitStatus);
           h += '<button class="mini-btn' + (S.workspace.commitForceAmend ? ' on' : '') + '" data-act="toggle-commit-force-amend" style="margin:2px 0 2px">' + (S.workspace.commitForceAmend ? '●' : '○') + ' Force amend (published tip)</button>';
           if (amendSafe && amendSafe.published && !S.workspace.commitForceAmend) {
-            h += '<div class="note" style="font-size:10.5px;color:#c9a227;margin:2px 0 4px">' + esc(amendSafe.hint || "HEAD ya publicado en upstream.") + '</div>';
+            h += '<div class="note" style="font-size:10.5px;color:#c9a227;margin:2px 0 4px">Chip AMEND · PUBLISHED arriba — ' + esc(amendSafe.hint || "HEAD ya publicado en upstream.") + '</div>';
+          } else if (S.workspace.commitForceAmend) {
+            h += '<div class="note" style="font-size:10.5px;color:#c9a227;margin:2px 0 4px">Force amend ON — chip AMEND · FORCE; puede reescribir tip publicado (sin push).</div>';
           }
         }
         h += '<div class="workspace-actions">';
