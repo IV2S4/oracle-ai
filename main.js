@@ -77,13 +77,16 @@ const {
   mapGithubPulls,
   createCancellableTimedFetchText,
   createCancellableTimedFetchJson,
+  createCancellableTimedFetchBinary,
   summarizeApiSearchFailure,
+  summarizeMediaFetchFailure,
   runWebSearchCascade,
   MEDIA_MIN_IMAGE_BYTES,
   MEDIA_MIN_SAVE_BYTES,
   WEB_SEARCH_ENGINE_TIMEOUT_MS,
   WEB_FETCH_TIMEOUT_MS,
   WEB_API_TIMEOUT_MS,
+  WEB_MEDIA_TIMEOUT_MS,
   ORACLE_UA,
   SEARCH_UA,
   BING_UA
@@ -144,6 +147,12 @@ const fetchJsonCancellableTimed = createCancellableTimedFetchJson({
   fetchImpl: (...args) => fetch(...args),
   isAbortError,
   defaultTimeoutMs: WEB_API_TIMEOUT_MS
+});
+const fetchBinaryCancellableTimed = createCancellableTimedFetchBinary({
+  registry: webAbortRegistry,
+  fetchImpl: (...args) => fetch(...args),
+  isAbortError,
+  defaultTimeoutMs: WEB_MEDIA_TIMEOUT_MS
 });
 
 function killChildTree(child) {
@@ -1697,15 +1706,19 @@ ipcMain.handle("web:fetchPlain", async (_evt, url) => {
 ipcMain.handle("media:fetchBinary", async (_evt, url) => {
   try {
     const target = requireHttpUrl(url);
-    const res = await fetch(target, { headers: { "user-agent": ORACLE_UA }, redirect: "follow" });
-    const ct = String(res.headers.get("content-type") || "application/octet-stream");
+    const res = await fetchBinaryCancellableTimed(
+      target,
+      { headers: { "user-agent": ORACLE_UA }, redirect: "follow" },
+      WEB_MEDIA_TIMEOUT_MS
+    );
+    const ct = String(res.contentType || "application/octet-stream");
+    const buf = res.buffer;
     if (!/image\//i.test(ct) && !ct.includes("octet-stream")) {
-      const bodyText = await res.text().catch(() => "");
+      const bodyText = buf.toString("utf8").slice(0, 800);
       const classified = classifyMediaContentType(ct, bodyText);
       throw new Error(classified.error || "NOT_IMAGE");
     }
     const classified = classifyMediaContentType(ct);
-    const buf = Buffer.from(await res.arrayBuffer());
     if (mediaBytesTooSmall(buf.length, MEDIA_MIN_IMAGE_BYTES)) throw new Error("IMAGE_TOO_SMALL");
     return summarizeMediaBinarySuccess({
       mime: classified.mime,
@@ -1713,7 +1726,7 @@ ipcMain.handle("media:fetchBinary", async (_evt, url) => {
       bytes: buf.length
     });
   } catch (e) {
-    return { ok: false, error: String((e && e.message) || e) };
+    return summarizeMediaFetchFailure(e);
   }
 });
 
@@ -1725,9 +1738,14 @@ ipcMain.handle("media:saveToDownloads", async (_evt, opts) => {
     if (source.kind === "bad_data") throw new Error("BAD_DATA_URL");
 
     if (source.kind === "http") {
-      const res = await fetch(source.url, { headers: { "user-agent": ORACLE_UA }, redirect: "follow" });
-      const ct = String(res.headers.get("content-type") || "application/octet-stream");
-      const buf = Buffer.from(await res.arrayBuffer());
+      const res = await fetchBinaryCancellableTimed(
+        source.url,
+        { headers: { "user-agent": ORACLE_UA }, redirect: "follow" },
+        WEB_MEDIA_TIMEOUT_MS
+      );
+      if (!res.ok) throw new Error("DOWNLOAD_HTTP_" + res.status);
+      const ct = String(res.contentType || "application/octet-stream");
+      const buf = res.buffer;
       const mime = ct.split(";")[0].trim() || "image/png";
       const downloads = app.getPath("downloads");
       const dir = path.join(downloads, "ORACLE");
@@ -1736,7 +1754,7 @@ ipcMain.handle("media:saveToDownloads", async (_evt, opts) => {
       const name = sanitizeDownloadFilename(source.filename || ("oracle-" + Date.now() + "." + ext), ext);
       const full = path.join(dir, name);
       await fsp.writeFile(full, buf);
-      return { ok: true, path: full, mime };
+      return { ok: true, path: full, mime, bytes: buf.length };
     }
 
     const mime = source.mime || "image/png";
@@ -1749,9 +1767,9 @@ ipcMain.handle("media:saveToDownloads", async (_evt, opts) => {
     const name = sanitizeDownloadFilename(source.filename || ("oracle-" + Date.now() + "." + ext), ext);
     const full = path.join(dir, name);
     await fsp.writeFile(full, buf);
-    return { ok: true, path: full, mime };
+    return { ok: true, path: full, mime, bytes: buf.length };
   } catch (e) {
-    return { ok: false, error: String((e && e.message) || e) };
+    return summarizeMediaFetchFailure(e);
   }
 });
 
@@ -2366,7 +2384,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.47",
+          version: "2.9.48",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -2656,18 +2674,7 @@ async function executeBuiltinMcpTool(tool, args) {
     }
   }
   if (tool === "download_file") {
-    if (!workspaceRoot) throw new Error("NO_WORKSPACE");
-    if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
-    const url = String(args.url || "").trim();
-    if (!/^https?:\/\//i.test(url)) throw new Error("BAD_URL");
-    const destRel = String(args.path || args.dest || ("downloads/" + path.basename(new URL(url).pathname || "file.bin")));
-    const dest = normalizeInside(workspaceRoot, destRel);
-    await fsp.mkdir(path.dirname(dest), { recursive: true });
-    const res = await fetch(url, { headers: { "user-agent": "ORACLE-Desktop/2.9.13" }, redirect: "follow" });
-    if (!res.ok) throw new Error("DOWNLOAD_HTTP_" + res.status);
-    const buf = Buffer.from(await res.arrayBuffer());
-    await fsp.writeFile(dest, buf);
-    return { ok: true, path: relPath(workspaceRoot, dest), bytes: buf.length };
+    return await downloadUrlToWorkspace(args || {});
   }
   if (tool === "unzip") {
     if (!workspaceRoot) throw new Error("NO_WORKSPACE");
@@ -2722,7 +2729,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.47",
+      version: "2.9.48",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,
@@ -2948,19 +2955,28 @@ ipcMain.handle("workspace:httpRequest", async (_evt, opts = {}) => {
   }
 });
 
-ipcMain.handle("workspace:downloadFile", async (_evt, opts = {}) => {
+async function downloadUrlToWorkspace(opts = {}) {
   if (!workspaceRoot) throw new Error("NO_WORKSPACE");
   if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
   const url = requireHttpUrl(String(opts.url || "").trim());
   const destRel = String(opts.path || opts.dest || ("downloads/" + path.basename(new URL(url).pathname || "file.bin")));
   const dest = normalizeInside(workspaceRoot, destRel);
   await fsp.mkdir(path.dirname(dest), { recursive: true });
-  const res = await fetch(url, { headers: { "user-agent": "ORACLE-Desktop/2.9" }, redirect: "follow" });
-  if (!res.ok) throw new Error("DOWNLOAD_HTTP_" + res.status);
-  const buf = Buffer.from(await res.arrayBuffer());
-  await fsp.writeFile(dest, buf);
-  return { ok: true, path: relPath(workspaceRoot, dest), bytes: buf.length };
-});
+  try {
+    const res = await fetchBinaryCancellableTimed(
+      url,
+      { headers: { "user-agent": ORACLE_UA }, redirect: "follow" },
+      opts.timeout != null ? opts.timeout : WEB_MEDIA_TIMEOUT_MS
+    );
+    if (!res.ok) return { ok: false, error: "DOWNLOAD_HTTP_" + res.status, status: res.status };
+    await fsp.writeFile(dest, res.buffer);
+    return { ok: true, path: relPath(workspaceRoot, dest), bytes: res.buffer.length };
+  } catch (e) {
+    return summarizeMediaFetchFailure(e);
+  }
+}
+
+ipcMain.handle("workspace:downloadFile", async (_evt, opts = {}) => downloadUrlToWorkspace(opts || {}));
 
 ipcMain.handle("workspace:unzip", async (_evt, opts = {}) => {
   if (!workspaceRoot) throw new Error("NO_WORKSPACE");

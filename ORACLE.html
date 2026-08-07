@@ -856,7 +856,7 @@ body{
 
   function detectLang() { try { var n = (navigator.language || "es").slice(0, 2).toLowerCase(); for (var i = 0; i < LANGS.length; i++) if (LANGS[i].code === n) return n; return "es"; } catch (e) { return "es"; } }
 
-  var ORACLE_FALLBACK_VERSION = "2.9.47";
+  var ORACLE_FALLBACK_VERSION = "2.9.48";
   var activeProviderAbort = null;
   var LOCAL_PROBE_DEBOUNCE_MS = 450;
   var LOCAL_PROBE_AGE_TICK_MS = 1000;
@@ -4303,9 +4303,21 @@ body{
         } else if (ty === "downloadFile") {
           if (!api.downloadFile) lines.push("downloadFile no disponible");
           else {
-            var df = await api.downloadFile({ url: a.url, path: a.path || a.dest }).catch(function (e) { return { error: String(e.message || e) }; });
-            if (df.error) { lines.push("downloadFile error: " + df.error); lastExit = 1; buildFailed = true; }
-            else lines.push("downloadFile OK: " + df.path + " (" + df.bytes + " bytes)");
+            var df = await api.downloadFile({ url: a.url, path: a.path || a.dest, timeout: a.timeout }).catch(function (e) { return { error: String(e.message || e) }; });
+            if (df.canceled || df.code === "CANCELED" || isCancelError(df.error)) {
+              lines.push("downloadFile CANCELED");
+              S.stopRequested = true;
+            } else if (df.timedOut || df.code === "TIMEOUT" || /^timeout$/i.test(String(df.error || ""))) {
+              lines.push("downloadFile TIMEOUT" + (df.error ? (": " + df.error) : ""));
+              lastExit = 1;
+              buildFailed = true;
+            } else if (df.error || df.ok === false) {
+              lines.push("downloadFile error: " + (df.error || "fallo"));
+              lastExit = 1;
+              buildFailed = true;
+            } else {
+              lines.push("downloadFile OK: " + df.path + " (" + df.bytes + " bytes)");
+            }
           }
         } else if (ty === "unzip") {
           if (!api.unzip) lines.push("unzip no disponible");

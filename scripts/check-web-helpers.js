@@ -37,13 +37,17 @@ const {
   classifyWebFetchFailure,
   createCancellableTimedFetchText,
   createCancellableTimedFetchJson,
+  createCancellableTimedFetchBinary,
   summarizeApiSearchFailure,
+  summarizeMediaFetchFailure,
   runWebSearchCascade,
   MEDIA_MIN_IMAGE_BYTES,
   MEDIA_MIN_SAVE_BYTES,
   WEB_SEARCH_ENGINE_TIMEOUT_MS,
   WEB_FETCH_TIMEOUT_MS,
-  WEB_API_TIMEOUT_MS
+  WEB_API_TIMEOUT_MS,
+  WEB_MEDIA_TIMEOUT_MS,
+  WEB_MEDIA_TIMEOUT_MAX_MS
 } = require("../lib/web-helpers.js");
 
 let failed = 0;
@@ -323,6 +327,8 @@ check("clampWebTimeoutMs + classify cancel/timeout", () => {
   assert.strictEqual(clampWebTimeoutMs(1200, WEB_SEARCH_ENGINE_TIMEOUT_MS, 30000), 1200);
   assert.ok(WEB_FETCH_TIMEOUT_MS >= 1000);
   assert.ok(WEB_API_TIMEOUT_MS >= 1000);
+  assert.ok(WEB_MEDIA_TIMEOUT_MS >= WEB_FETCH_TIMEOUT_MS);
+  assert.ok(WEB_MEDIA_TIMEOUT_MAX_MS >= WEB_MEDIA_TIMEOUT_MS);
   const to = makeWebTimeoutError();
   const ca = makeWebCanceledError();
   assert.strictEqual(isWebTimeoutError(to), true);
@@ -540,6 +546,115 @@ check("clampWebTimeoutMs + classify cancel/timeout", () => {
     assert.ok(err);
     assert.strictEqual(err.code, "CANCELED");
     assert.strictEqual(isWebCanceledError(err), true);
+  });
+
+  await checkAsync("createCancellableTimedFetchBinary timeout + success", async () => {
+    const registry = {
+      active: new Set(),
+      track() {
+        const ctrl = new AbortController();
+        this.active.add(ctrl);
+        return ctrl;
+      },
+      release(ctrl) {
+        this.active.delete(ctrl);
+      }
+    };
+    const fetchBin = createCancellableTimedFetchBinary({
+      registry,
+      fetchImpl: (_url, opts) =>
+        new Promise((_resolve, reject) => {
+          const t = setTimeout(() => reject(new Error("should-have-timed-out")), 5000);
+          if (opts && opts.signal) {
+            opts.signal.addEventListener("abort", () => {
+              clearTimeout(t);
+              const err = new Error("aborted");
+              err.name = "AbortError";
+              reject(err);
+            });
+          }
+        }),
+      defaultTimeoutMs: 30,
+      maxTimeoutMs: 1000
+    });
+    let err = null;
+    try {
+      await fetchBin("https://cdn.example/a.png", {}, 40);
+    } catch (e) {
+      err = e;
+    }
+    assert.ok(err);
+    assert.strictEqual(err.code, "TIMEOUT");
+
+    const okFetch = createCancellableTimedFetchBinary({
+      registry,
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        headers: { get: () => "image/png" },
+        arrayBuffer: async () => Uint8Array.from([1, 2, 3, 4]).buffer
+      }),
+      defaultTimeoutMs: 2000,
+      maxTimeoutMs: 5000
+    });
+    const ok = await okFetch("https://cdn.example/a.png");
+    assert.strictEqual(ok.ok, true);
+    assert.strictEqual(ok.status, 200);
+    assert.strictEqual(ok.contentType, "image/png");
+    assert.strictEqual(ok.buffer.length, 4);
+    assert.strictEqual(ok.buffer[0], 1);
+  });
+
+  await checkAsync("createCancellableTimedFetchBinary cancel via registry", async () => {
+    const registry = {
+      active: new Set(),
+      track() {
+        const ctrl = new AbortController();
+        this.active.add(ctrl);
+        return ctrl;
+      },
+      release(ctrl) {
+        this.active.delete(ctrl);
+      },
+      cancelAll() {
+        let n = 0;
+        for (const c of Array.from(this.active)) {
+          try { c.abort(); n += 1; } catch (_) {}
+        }
+        this.active.clear();
+        return { ok: true, aborted: n };
+      }
+    };
+    const fetchBin = createCancellableTimedFetchBinary({
+      registry,
+      fetchImpl: (_url, opts) =>
+        new Promise((_resolve, reject) => {
+          if (opts && opts.signal) {
+            opts.signal.addEventListener("abort", () => {
+              const err = new Error("aborted");
+              err.name = "AbortError";
+              reject(err);
+            });
+          }
+        }),
+      defaultTimeoutMs: 5000,
+      maxTimeoutMs: 10000
+    });
+    const pending = fetchBin("https://cdn.example/big.bin");
+    setTimeout(() => registry.cancelAll(), 20);
+    let err = null;
+    try {
+      await pending;
+    } catch (e) {
+      err = e;
+    }
+    assert.ok(err);
+    assert.strictEqual(err.code, "CANCELED");
+    assert.strictEqual(isWebCanceledError(err), true);
+    const shaped = summarizeMediaFetchFailure(err);
+    assert.strictEqual(shaped.ok, false);
+    assert.strictEqual(shaped.canceled, true);
+    assert.strictEqual(shaped.code, "CANCELED");
   });
 
   await checkAsync("runWebSearchCascade continues after timeout, stops on cancel", async () => {
