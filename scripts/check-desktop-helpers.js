@@ -1,0 +1,724 @@
+#!/usr/bin/env node
+/**
+ * Unit smoke tests for lib/desktop-helpers.js (no Electron).
+ */
+const assert = require("assert");
+const {
+  summarizeExecError,
+  detectDisplayServer,
+  waylandScreenshotHint,
+  WAYLAND_PORTAL_BACKENDS,
+  listWaylandPortalBackendIds,
+  summarizeWaylandCaptureStack,
+  formatWaylandCaptureStackNote,
+  macosScreenshotHint,
+  MACOS_SCREEN_RECORDING_SETTINGS_URL,
+  macosScreenRecordingSettingsUrl,
+  MACOS_ACCESSIBILITY_SETTINGS_URL,
+  macosAccessibilitySettingsUrl,
+  macosAccessibilityHint,
+  isSafeDesktopExternalUrl,
+  describeScreenshotPermissionGuidance,
+  describeAccessibilityPermissionGuidance,
+  describeDesktopUiUnsupported,
+  pickLinuxScreenshotCli,
+  buildLinuxScreenshotArgs,
+  buildMacosScreenshotArgs,
+  pngFileLooksCaptureWorthy,
+  enrichScreenshotError,
+  extractScreenshotErrorCore,
+  extractEmbeddedWaylandStackNote,
+  resolveScreenshotWaylandStackNote,
+  describeScreenshotFailureToast,
+  shouldOfferWaylandPortalRecheck,
+  nextShotFailOffer,
+  describeWorkspaceShotFailActions,
+  refreshShotFailOfferFromEnv,
+  nextWorkspaceShotFailOffer,
+  resolveWorkspaceStatusUpdate,
+  summarizeScreenshotFailure,
+  bitmapBufferLooksBlank,
+  thumbnailLooksBlank
+} = require("../lib/desktop-helpers.js");
+
+let failed = 0;
+function check(name, fn) {
+  try {
+    fn();
+    console.log("ok -", name);
+  } catch (e) {
+    failed += 1;
+    console.error("FAIL -", name + ":", e && e.message ? e.message : e);
+  }
+}
+
+check("summarizeExecError success has code 0", () => {
+  const r = summarizeExecError(null, "hello", "");
+  assert.strictEqual(r.code, 0);
+  assert.strictEqual(r.stdout, "hello");
+  assert.strictEqual(r.timedOut, false);
+  assert.strictEqual(r.canceled, false);
+});
+
+check("summarizeExecError numeric exit code", () => {
+  const err = new Error("Command failed");
+  err.code = 7;
+  const r = summarizeExecError(err, "", "boom");
+  assert.strictEqual(r.code, 7);
+  assert.strictEqual(r.stderr, "boom");
+  assert.strictEqual(r.timedOut, false);
+});
+
+check("summarizeExecError timeout with null code becomes 124", () => {
+  const err = new Error("Command failed: timed out");
+  err.code = null;
+  err.killed = true;
+  const r = summarizeExecError(err, "partial", "");
+  assert.strictEqual(r.code, 124);
+  assert.strictEqual(r.timedOut, true);
+  assert.match(r.stderr, /TIMEOUT:/);
+  assert.match(r.stderr, /tiempo limite/i);
+});
+
+check("summarizeExecError ETIMEDOUT message", () => {
+  const err = new Error("ETIMEDOUT");
+  err.code = "ETIMEDOUT";
+  const r = summarizeExecError(err, "", "still running");
+  assert.strictEqual(r.code, 124);
+  assert.strictEqual(r.timedOut, true);
+  assert.match(r.stderr, /TIMEOUT:/);
+  assert.match(r.stderr, /still running/);
+});
+
+check("summarizeExecError non-timeout string code becomes 1", () => {
+  const err = new Error("spawn foo ENOENT");
+  err.code = "ENOENT";
+  const r = summarizeExecError(err, "", "");
+  assert.strictEqual(r.code, 1);
+  assert.strictEqual(r.timedOut, false);
+  assert.match(r.stderr, /ENOENT/);
+});
+
+check("summarizeExecError truncates stdout/stderr", () => {
+  const r = summarizeExecError(null, "x".repeat(50), "y".repeat(50), { stdout: 10, stderr: 8 });
+  assert.strictEqual(r.stdout.length, 10);
+  assert.strictEqual(r.stderr.length, 8);
+});
+
+check("detectDisplayServer win32 / darwin", () => {
+  const win = detectDisplayServer({}, "win32");
+  assert.strictEqual(win.sessionType, "windows");
+  assert.strictEqual(win.wayland, false);
+  const mac = detectDisplayServer({}, "darwin");
+  assert.strictEqual(mac.sessionType, "aqua");
+  assert.strictEqual(mac.x11, false);
+});
+
+check("detectDisplayServer wayland via session", () => {
+  const d = detectDisplayServer({
+    XDG_SESSION_TYPE: "wayland",
+    WAYLAND_DISPLAY: "wayland-0",
+    DISPLAY: ":0"
+  }, "linux");
+  assert.strictEqual(d.wayland, true);
+  assert.strictEqual(d.sessionType, "wayland");
+  assert.strictEqual(d.x11, false);
+});
+
+check("detectDisplayServer x11 session", () => {
+  const d = detectDisplayServer({
+    XDG_SESSION_TYPE: "x11",
+    DISPLAY: ":1",
+    WAYLAND_DISPLAY: ""
+  }, "linux");
+  assert.strictEqual(d.x11, true);
+  assert.strictEqual(d.wayland, false);
+  assert.strictEqual(d.sessionType, "x11");
+});
+
+check("detectDisplayServer wayland via WAYLAND_DISPLAY when session empty", () => {
+  const d = detectDisplayServer({
+    WAYLAND_DISPLAY: "wayland-1",
+    DISPLAY: ""
+  }, "linux");
+  assert.strictEqual(d.wayland, true);
+  assert.strictEqual(d.sessionType, "wayland");
+});
+
+check("enrichScreenshotError adds WAYLAND_SCREEN_CAPTURE on wayland", () => {
+  const err = enrichScreenshotError(
+    "BLANK_SCREEN_THUMBNAIL",
+    "empty",
+    { XDG_SESSION_TYPE: "wayland", WAYLAND_DISPLAY: "wayland-0" },
+    "linux"
+  );
+  assert.strictEqual(err.code, "BLANK_SCREEN_THUMBNAIL");
+  assert.match(err.message, /WAYLAND_SCREEN_CAPTURE/);
+  assert.match(err.message, /xdg-desktop-portal/i);
+  assert.strictEqual(err.displayServer.wayland, true);
+  assert.match(waylandScreenshotHint(), /PipeWire/);
+});
+
+check("enrichScreenshotError unknown linux session hint", () => {
+  const err = enrichScreenshotError("NO_SCREEN_SOURCE", "none", {}, "linux");
+  assert.match(err.message, /could not detect X11\/Wayland/i);
+  assert.strictEqual(err.displayServer.sessionType, "unknown");
+});
+
+check("enrichScreenshotError adds MACOS_SCREEN_CAPTURE on darwin", () => {
+  const err = enrichScreenshotError(
+    "BLANK_SCREEN_THUMBNAIL",
+    "empty",
+    {},
+    "darwin"
+  );
+  assert.strictEqual(err.code, "BLANK_SCREEN_THUMBNAIL");
+  assert.match(err.message, /MACOS_SCREEN_CAPTURE/);
+  assert.match(err.message, /Screen Recording/i);
+  assert.strictEqual(err.displayServer.sessionType, "aqua");
+  assert.match(macosScreenshotHint(), /screencapture/i);
+});
+
+check("buildMacosScreenshotArgs uses silent PNG dump", () => {
+  assert.deepStrictEqual(buildMacosScreenshotArgs("/tmp/mac.png"), {
+    tool: "screencapture",
+    bin: "screencapture",
+    args: ["-x", "-t", "png", "/tmp/mac.png"]
+  });
+  assert.deepStrictEqual(buildMacosScreenshotArgs("/tmp/mac2.png", "/usr/sbin/screencapture"), {
+    tool: "screencapture",
+    bin: "/usr/sbin/screencapture",
+    args: ["-x", "-t", "png", "/tmp/mac2.png"]
+  });
+  assert.strictEqual(buildMacosScreenshotArgs(""), null);
+});
+
+check("bitmapBufferLooksBlank detects black vs lit pixels", () => {
+  const black = Buffer.alloc(64, 0);
+  assert.strictEqual(bitmapBufferLooksBlank(black), true);
+  assert.strictEqual(bitmapBufferLooksBlank(null), true);
+
+  const lit = Buffer.alloc(256, 0);
+  for (let i = 0; i < 8; i++) {
+    const o = i * 16;
+    lit[o] = 40;
+    lit[o + 1] = 40;
+    lit[o + 2] = 40;
+    lit[o + 3] = 255;
+  }
+  assert.strictEqual(bitmapBufferLooksBlank(lit), false);
+});
+
+check("thumbnailLooksBlank duck-typed nativeImage", () => {
+  assert.strictEqual(thumbnailLooksBlank(null), true);
+  assert.strictEqual(thumbnailLooksBlank({
+    isEmpty: () => true,
+    getSize: () => ({ width: 100, height: 100 }),
+    toBitmap: () => Buffer.alloc(0)
+  }), true);
+  assert.strictEqual(thumbnailLooksBlank({
+    isEmpty: () => false,
+    getSize: () => ({ width: 1, height: 1 }),
+    toBitmap: () => Buffer.alloc(16, 255)
+  }), true);
+
+  const lit = Buffer.alloc(256, 0);
+  for (let i = 0; i < 8; i++) {
+    const o = i * 16;
+    lit[o] = 50;
+    lit[o + 1] = 50;
+    lit[o + 2] = 50;
+    lit[o + 3] = 255;
+  }
+  assert.strictEqual(thumbnailLooksBlank({
+    isEmpty: () => false,
+    getSize: () => ({ width: 8, height: 8 }),
+    toBitmap: () => lit
+  }), false);
+});
+
+check("pickLinuxScreenshotCli prefers grim on Wayland", () => {
+  assert.strictEqual(pickLinuxScreenshotCli({
+    grim: true,
+    "gnome-screenshot": true,
+    spectacle: true,
+    flameshot: true,
+    import: true,
+    scrot: true,
+    maim: true
+  }, { wayland: true }), "grim");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    "gnome-screenshot": true,
+    spectacle: true,
+    flameshot: true,
+    import: true
+  }, { wayland: true }), "gnome-screenshot");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    spectacle: true,
+    flameshot: true,
+    import: true,
+    scrot: true
+  }, { wayland: true }), "spectacle");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    flameshot: true,
+    import: true,
+    scrot: true,
+    maim: true
+  }, { wayland: true }), "flameshot");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    import: true,
+    scrot: true,
+    maim: true
+  }, { wayland: true }), "import");
+  assert.strictEqual(pickLinuxScreenshotCli({ scrot: true, maim: true }, { wayland: true }), "scrot");
+  assert.strictEqual(pickLinuxScreenshotCli({ maim: true }, { wayland: true }), "maim");
+  assert.strictEqual(pickLinuxScreenshotCli({}, { wayland: true }), null);
+});
+
+check("pickLinuxScreenshotCli prefers gnome-screenshot on X11", () => {
+  assert.strictEqual(pickLinuxScreenshotCli({
+    grim: true,
+    "gnome-screenshot": true,
+    spectacle: true,
+    flameshot: true,
+    import: true,
+    scrot: true,
+    maim: true
+  }, { wayland: false, x11: true }), "gnome-screenshot");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    grim: true,
+    import: true,
+    maim: true,
+    spectacle: true,
+    flameshot: true,
+    scrot: true
+  }, { wayland: false, x11: true }), "import");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    grim: true,
+    maim: true,
+    spectacle: true,
+    flameshot: true,
+    scrot: true
+  }, { wayland: false, x11: true }), "maim");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    grim: true,
+    spectacle: true,
+    flameshot: true,
+    scrot: true
+  }, { wayland: false, x11: true }), "spectacle");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    grim: true,
+    flameshot: true,
+    scrot: true
+  }, { wayland: false, x11: true }), "flameshot");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    grim: true,
+    scrot: true
+  }, { wayland: false, x11: true }), "scrot");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    grim: true
+  }, { wayland: false, x11: true }), "grim");
+});
+
+check("buildLinuxScreenshotArgs for grim/gnome/spectacle/flameshot/import/scrot/maim", () => {
+  assert.deepStrictEqual(buildLinuxScreenshotArgs("grim", "/tmp/a.png"), {
+    tool: "grim", bin: "grim", args: ["/tmp/a.png"]
+  });
+  assert.deepStrictEqual(buildLinuxScreenshotArgs("gnome-screenshot", "/tmp/b.png"), {
+    tool: "gnome-screenshot", bin: "gnome-screenshot", args: ["-f", "/tmp/b.png"]
+  });
+  assert.deepStrictEqual(buildLinuxScreenshotArgs("spectacle", "/tmp/s.png"), {
+    tool: "spectacle", bin: "spectacle", args: ["-b", "-n", "-o", "/tmp/s.png"]
+  });
+  assert.deepStrictEqual(buildLinuxScreenshotArgs("flameshot", "/tmp/f.png"), {
+    tool: "flameshot", bin: "flameshot", args: ["full", "-p", "/tmp/f.png"]
+  });
+  assert.deepStrictEqual(buildLinuxScreenshotArgs("import", "/tmp/c.png"), {
+    tool: "import", bin: "import", args: ["-window", "root", "/tmp/c.png"]
+  });
+  assert.deepStrictEqual(buildLinuxScreenshotArgs("scrot", "/tmp/d.png"), {
+    tool: "scrot", bin: "scrot", args: ["/tmp/d.png"]
+  });
+  assert.deepStrictEqual(buildLinuxScreenshotArgs("maim", "/tmp/m.png"), {
+    tool: "maim", bin: "maim", args: ["/tmp/m.png"]
+  });
+  assert.strictEqual(buildLinuxScreenshotArgs("grim", ""), null);
+  assert.strictEqual(buildLinuxScreenshotArgs("nope", "/tmp/x.png"), null);
+});
+
+check("pngFileLooksCaptureWorthy size heuristic", () => {
+  assert.strictEqual(pngFileLooksCaptureWorthy(0), false);
+  assert.strictEqual(pngFileLooksCaptureWorthy(120), false);
+  assert.strictEqual(pngFileLooksCaptureWorthy(800), true);
+  assert.strictEqual(pngFileLooksCaptureWorthy(2048, 1000), true);
+  assert.strictEqual(pngFileLooksCaptureWorthy(null), false);
+});
+
+check("waylandScreenshotHint mentions grim/flameshot/maim CLI fallback", () => {
+  assert.match(waylandScreenshotHint(), /grim/i);
+  assert.match(waylandScreenshotHint(), /spectacle/i);
+  assert.match(waylandScreenshotHint(), /scrot/i);
+  assert.match(waylandScreenshotHint(), /flameshot/i);
+  assert.match(waylandScreenshotHint(), /maim/i);
+});
+
+check("macosScreenshotHint mentions Screen Recording + screencapture", () => {
+  assert.match(macosScreenshotHint(), /Screen Recording/i);
+  assert.match(macosScreenshotHint(), /screencapture/i);
+  assert.match(macosScreenshotHint(), /Privacy & Security/i);
+  assert.match(macosScreenshotHint(), /Privacy_ScreenCapture/);
+});
+
+check("macosScreenRecordingSettingsUrl is x-apple privacy deep-link", () => {
+  assert.strictEqual(
+    macosScreenRecordingSettingsUrl(),
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+  );
+  assert.strictEqual(MACOS_SCREEN_RECORDING_SETTINGS_URL, macosScreenRecordingSettingsUrl());
+});
+
+check("isSafeDesktopExternalUrl allows http(s) and Screen Recording / Accessibility deep-links only", () => {
+  assert.strictEqual(isSafeDesktopExternalUrl("https://example.com/a"), true);
+  assert.strictEqual(isSafeDesktopExternalUrl("http://127.0.0.1:3000"), true);
+  assert.strictEqual(isSafeDesktopExternalUrl(MACOS_SCREEN_RECORDING_SETTINGS_URL), true);
+  assert.strictEqual(isSafeDesktopExternalUrl(MACOS_ACCESSIBILITY_SETTINGS_URL), true);
+  assert.strictEqual(
+    isSafeDesktopExternalUrl("x-apple.systempreferences:com.apple.Settings.extension?Privacy_ScreenCapture"),
+    true
+  );
+  assert.strictEqual(
+    isSafeDesktopExternalUrl("x-apple.systempreferences:com.apple.Settings.extension?Privacy_Accessibility"),
+    true
+  );
+  assert.strictEqual(isSafeDesktopExternalUrl("file:///etc/passwd"), false);
+  assert.strictEqual(isSafeDesktopExternalUrl("javascript:alert(1)"), false);
+  assert.strictEqual(isSafeDesktopExternalUrl("x-apple.systempreferences:com.apple.preference.security"), false);
+  assert.strictEqual(isSafeDesktopExternalUrl(""), false);
+});
+
+check("macosAccessibilitySettingsUrl is x-apple privacy deep-link", () => {
+  assert.strictEqual(
+    macosAccessibilitySettingsUrl(),
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+  );
+  assert.strictEqual(MACOS_ACCESSIBILITY_SETTINGS_URL, macosAccessibilitySettingsUrl());
+  assert.match(macosAccessibilityHint(), /Accessibility/i);
+  assert.match(macosAccessibilityHint(), /Privacy_Accessibility/);
+  assert.match(macosAccessibilityHint(), /Windows-only/i);
+});
+
+check("describeAccessibilityPermissionGuidance darwin opens Accessibility", () => {
+  const g = describeAccessibilityPermissionGuidance({}, "darwin");
+  assert.strictEqual(g.kind, "macos-accessibility");
+  assert.strictEqual(g.canOpenSettings, true);
+  assert.strictEqual(g.settingsUrl, MACOS_ACCESSIBILITY_SETTINGS_URL);
+  assert.match(g.hint, /Accessibility/i);
+});
+
+check("describeAccessibilityPermissionGuidance win32 has no deep-link", () => {
+  const g = describeAccessibilityPermissionGuidance({}, "win32");
+  assert.strictEqual(g.kind, "windows-ui");
+  assert.strictEqual(g.canOpenSettings, false);
+  assert.strictEqual(g.settingsUrl, "");
+});
+
+check("describeDesktopUiUnsupported enriches darwin with Accessibility URL", () => {
+  const d = describeDesktopUiUnsupported("darwin");
+  assert.strictEqual(d.ok, false);
+  assert.strictEqual(d.code, "DESKTOP_UI_UNSUPPORTED");
+  assert.match(d.error, /DESKTOP_UI_UNSUPPORTED/);
+  assert.match(d.error, /MACOS_ACCESSIBILITY/);
+  assert.strictEqual(d.accessibilitySettingsUrl, MACOS_ACCESSIBILITY_SETTINGS_URL);
+  assert.match(d.hint, /openAccessibilitySettings/);
+  const linux = describeDesktopUiUnsupported("linux");
+  assert.strictEqual(linux.ok, false);
+  assert.strictEqual(linux.code, "DESKTOP_UI_UNSUPPORTED");
+  assert.strictEqual(linux.accessibilitySettingsUrl, undefined);
+});
+
+check("describeScreenshotPermissionGuidance darwin opens Screen Recording", () => {
+  const g = describeScreenshotPermissionGuidance({}, "darwin");
+  assert.strictEqual(g.kind, "macos-screen-recording");
+  assert.strictEqual(g.canOpenSettings, true);
+  assert.strictEqual(g.settingsUrl, MACOS_SCREEN_RECORDING_SETTINGS_URL);
+  assert.match(g.hint, /Screen Recording/i);
+});
+
+check("describeScreenshotPermissionGuidance wayland portal guidance", () => {
+  const g = describeScreenshotPermissionGuidance(
+    { XDG_SESSION_TYPE: "wayland", WAYLAND_DISPLAY: "wayland-0" },
+    "linux"
+  );
+  assert.strictEqual(g.kind, "wayland-portal");
+  assert.strictEqual(g.canOpenSettings, false);
+  assert.strictEqual(g.settingsUrl, "");
+  assert.match(g.hint, /xdg-desktop-portal/i);
+  assert.strictEqual(g.waylandStack, null);
+});
+
+check("summarizeWaylandCaptureStack n/a off Wayland", () => {
+  const s = summarizeWaylandCaptureStack({ wayland: false, sessionType: "x11" });
+  assert.strictEqual(s.applicable, false);
+  assert.strictEqual(s.ready, "n/a");
+  assert.match(s.summary, /X11/i);
+  assert.strictEqual(formatWaylandCaptureStackNote(s), "");
+});
+
+check("summarizeWaylandCaptureStack ready when portal+backend+pipewire", () => {
+  const s = summarizeWaylandCaptureStack({
+    wayland: true,
+    sessionType: "wayland",
+    portal: true,
+    backends: { gnome: true },
+    pipewireSocket: true
+  });
+  assert.strictEqual(s.applicable, true);
+  assert.strictEqual(s.ready, "ok");
+  assert.deepStrictEqual(s.backendsFound, ["gnome"]);
+  assert.strictEqual(s.pipewireOk, true);
+  assert.strictEqual(s.missing.length, 0);
+  assert.match(s.summary, /ready/i);
+  assert.strictEqual(s.chips.length, 3);
+  assert.ok(s.chips.every((c) => c.ok));
+});
+
+check("summarizeWaylandCaptureStack partial missing PipeWire", () => {
+  const s = summarizeWaylandCaptureStack({
+    wayland: true,
+    portal: true,
+    backends: ["wlr", "gtk"],
+    pipewire: false,
+    pipewireSocket: false
+  });
+  assert.strictEqual(s.ready, "partial");
+  assert.deepStrictEqual(s.backendsFound, ["wlr", "gtk"]);
+  assert.deepStrictEqual(s.missing, ["pipewire"]);
+  assert.match(formatWaylandCaptureStackNote(s), /PipeWire/i);
+});
+
+check("summarizeWaylandCaptureStack missing everything", () => {
+  const s = summarizeWaylandCaptureStack({ wayland: true });
+  assert.strictEqual(s.ready, "missing");
+  assert.ok(s.missing.includes("xdg-desktop-portal"));
+  assert.ok(s.missing.includes("portal-backend"));
+  assert.ok(s.missing.includes("pipewire"));
+});
+
+check("describeScreenshotPermissionGuidance includes probed stack note", () => {
+  const stack = summarizeWaylandCaptureStack({
+    wayland: true,
+    portal: true,
+    backends: { kde: true },
+    pipewireCli: true
+  });
+  const g = describeScreenshotPermissionGuidance(
+    { XDG_SESSION_TYPE: "wayland", WAYLAND_DISPLAY: "wayland-0" },
+    "linux",
+    { waylandStack: stack }
+  );
+  assert.strictEqual(g.waylandStack.ready, "ok");
+  assert.match(g.hint, /Stack:/);
+  assert.match(g.hint, /KDE/i);
+});
+
+check("listWaylandPortalBackendIds covers known backends", () => {
+  const ids = listWaylandPortalBackendIds();
+  assert.ok(ids.includes("gnome"));
+  assert.ok(ids.includes("kde"));
+  assert.ok(ids.includes("wlr"));
+  assert.ok(ids.includes("hyprland"));
+  assert.ok(ids.includes("gtk"));
+  assert.strictEqual(WAYLAND_PORTAL_BACKENDS.length, ids.length);
+});
+
+check("enrichScreenshotError appends stack note when provided", () => {
+  const stack = summarizeWaylandCaptureStack({
+    wayland: true,
+    portal: false,
+    backends: {},
+    pipewireSocket: true
+  });
+  const err = enrichScreenshotError(
+    "BLANK_SCREEN",
+    "denied",
+    { XDG_SESSION_TYPE: "wayland", WAYLAND_DISPLAY: "wayland-0" },
+    "linux",
+    { waylandStack: stack }
+  );
+  assert.match(err.message, /WAYLAND_SCREEN_CAPTURE/);
+  assert.match(err.message, /Stack:/);
+  assert.match(err.message, /xdg-desktop-portal/);
+  assert.strictEqual(err.waylandStack.ready, "partial");
+});
+
+check("extractScreenshotErrorCore strips enrichment suffixes", () => {
+  const core = extractScreenshotErrorCore(
+    "BLANK_SCREEN | denied | session=wayland | WAYLAND_SCREEN_CAPTURE: long hint Stack: missing portal"
+  );
+  assert.strictEqual(core, "BLANK_SCREEN | denied | session=wayland");
+  assert.strictEqual(extractScreenshotErrorCore("plain failure"), "plain failure");
+});
+
+check("extractEmbeddedWaylandStackNote reads Stack segment", () => {
+  const note = extractEmbeddedWaylandStackNote(
+    "BLANK_SCREEN | session=wayland | WAYLAND_SCREEN_CAPTURE: grant portal. Stack: Wayland capture incomplete — missing xdg-desktop-portal"
+  );
+  assert.match(note, /missing xdg-desktop-portal/);
+  assert.strictEqual(extractEmbeddedWaylandStackNote("no stack here"), "");
+});
+
+check("resolveScreenshotWaylandStackNote prefers embedded then live stack", () => {
+  const embedded = resolveScreenshotWaylandStackNote(
+    "ERR | WAYLAND_SCREEN_CAPTURE: hint Stack: from-error",
+    { waylandStack: summarizeWaylandCaptureStack({ wayland: true, portal: true, backends: ["gnome"], pipewireSocket: true }) }
+  );
+  assert.strictEqual(embedded, "from-error");
+
+  const live = resolveScreenshotWaylandStackNote("BLANK_SCREEN | DENIED", {
+    waylandStack: summarizeWaylandCaptureStack({
+      wayland: true,
+      portal: true,
+      backends: {},
+      pipewireSocket: false
+    })
+  });
+  assert.match(live, /missing/);
+  assert.match(live, /portal-backend|pipewire/i);
+
+  const summaryOnly = resolveScreenshotWaylandStackNote("BLANK_SCREEN", {
+    waylandCaptureSummary: "summary-from-env"
+  });
+  assert.strictEqual(summaryOnly, "summary-from-env");
+});
+
+check("describeScreenshotFailureToast surfaces stack in wayland toast", () => {
+  const stack = summarizeWaylandCaptureStack({
+    wayland: true,
+    portal: false,
+    backends: {},
+    pipewireSocket: false
+  });
+  const toast = describeScreenshotFailureToast(
+    "BLANK_SCREEN | session=wayland | WAYLAND_SCREEN_CAPTURE: allow share",
+    { waylandHint: "HINT", waylandStack: stack }
+  );
+  assert.strictEqual(toast.kind, "wayland");
+  assert.match(toast.toast, /^BLANK_SCREEN \| session=wayland — HINT · Stack:/);
+  assert.match(toast.stackNote, /missing/);
+  assert.match(toast.toast, /Stack:/);
+  assert.strictEqual(toast.offerRecheck, true);
+
+  const mac = describeScreenshotFailureToast("MACOS_CLI_FAILED | MACOS_SCREEN_CAPTURE: grant", {
+    macosHint: "MAC_HINT"
+  });
+  assert.strictEqual(mac.kind, "macos");
+  assert.match(mac.toast, /MAC_HINT/);
+  assert.strictEqual(mac.stackNote, "");
+  assert.strictEqual(mac.offerRecheck, false);
+});
+
+check("summarizeScreenshotFailure returns IPC-shaped payload with stack", () => {
+  const stack = summarizeWaylandCaptureStack({
+    wayland: true,
+    portal: true,
+    backends: ["wlr"],
+    pipewireSocket: true
+  });
+  const err = enrichScreenshotError(
+    "NO_SCREEN_SOURCE",
+    "none",
+    { XDG_SESSION_TYPE: "wayland", WAYLAND_DISPLAY: "wayland-0" },
+    "linux",
+    { waylandStack: stack }
+  );
+  const payload = summarizeScreenshotFailure(err);
+  assert.strictEqual(payload.ok, false);
+  assert.strictEqual(payload.code, "NO_SCREEN_SOURCE");
+  assert.ok(payload.error);
+  assert.strictEqual(payload.kind, "wayland");
+  assert.strictEqual(payload.offerRecheck, true);
+  assert.ok(payload.waylandStack);
+  assert.strictEqual(payload.waylandStack.ready, "ok");
+  assert.match(payload.stackNote, /ready/i);
+});
+
+check("shouldOfferWaylandPortalRecheck / nextShotFailOffer gate workspace actions", () => {
+  assert.strictEqual(shouldOfferWaylandPortalRecheck(null), false);
+  assert.strictEqual(shouldOfferWaylandPortalRecheck("macos"), false);
+  assert.strictEqual(shouldOfferWaylandPortalRecheck("wayland"), true);
+  assert.strictEqual(shouldOfferWaylandPortalRecheck({ kind: "other" }), false);
+  assert.strictEqual(shouldOfferWaylandPortalRecheck({ kind: "wayland" }), true);
+  assert.strictEqual(shouldOfferWaylandPortalRecheck({ offerRecheck: true }), true);
+
+  assert.strictEqual(nextShotFailOffer({ kind: "macos" }), null);
+  const offer = nextShotFailOffer({ kind: "wayland", stackNote: "missing portal", offerRecheck: true });
+  assert.deepStrictEqual(offer, {
+    kind: "wayland",
+    stackNote: "missing portal",
+    offerRecheck: true
+  });
+
+  const actions = describeWorkspaceShotFailActions(offer, {
+    recheckLabel: "RECHECK",
+    retryLabel: "RETRY"
+  });
+  assert.strictEqual(actions.show, true);
+  assert.strictEqual(actions.kind, "wayland");
+  assert.strictEqual(actions.recheckLabel, "RECHECK");
+  assert.strictEqual(actions.retryLabel, "RETRY");
+  assert.strictEqual(actions.stackNote, "missing portal");
+
+  assert.strictEqual(describeWorkspaceShotFailActions(null).show, false);
+});
+
+check("refreshShotFailOfferFromEnv updates sticky stackNote from envInfo", () => {
+  const before = nextShotFailOffer({ kind: "wayland", stackNote: "old", offerRecheck: true });
+  const stack = summarizeWaylandCaptureStack({
+    wayland: true,
+    portal: true,
+    backends: ["gnome"],
+    pipewireSocket: true
+  });
+  const refreshed = refreshShotFailOfferFromEnv(before, {
+    waylandCapture: stack,
+    waylandCaptureSummary: stack.summary
+  });
+  assert.ok(refreshed);
+  assert.strictEqual(refreshed.kind, "wayland");
+  assert.strictEqual(refreshed.offerRecheck, true);
+  assert.match(refreshed.stackNote, /ready/i);
+  assert.strictEqual(refreshShotFailOfferFromEnv(null, { waylandCapture: stack }), null);
+});
+
+check("resolveWorkspaceStatusUpdate clears sticky offer on unrelated status", () => {
+  const offer = nextShotFailOffer({ kind: "wayland", stackNote: "missing portal", offerRecheck: true });
+  const cleared = resolveWorkspaceStatusUpdate(offer, "Archivo abierto");
+  assert.strictEqual(cleared.status, "Archivo abierto");
+  assert.strictEqual(cleared.shotFailOffer, null);
+  assert.strictEqual(nextWorkspaceShotFailOffer(offer, {}), null);
+  assert.strictEqual(nextWorkspaceShotFailOffer(offer, { clearShotFailOffer: true }), null);
+
+  const kept = resolveWorkspaceStatusUpdate(offer, "Recheck…", { keepShotFailOffer: true });
+  assert.strictEqual(kept.status, "Recheck…");
+  assert.deepStrictEqual(kept.shotFailOffer, offer);
+
+  const setOffer = resolveWorkspaceStatusUpdate(null, "WAYLAND fail toast", {
+    shotFailOffer: { kind: "wayland", stackNote: "partial", offerRecheck: true }
+  });
+  assert.strictEqual(setOffer.status, "WAYLAND fail toast");
+  assert.deepStrictEqual(setOffer.shotFailOffer, {
+    kind: "wayland",
+    stackNote: "partial",
+    offerRecheck: true
+  });
+
+  const explicitNull = resolveWorkspaceStatusUpdate(offer, "Captura lista", { shotFailOffer: null });
+  assert.strictEqual(explicitNull.shotFailOffer, null);
+  assert.strictEqual(resolveWorkspaceStatusUpdate(offer, null).status, "");
+});
+
+if (failed) {
+  console.error("desktop helpers check FAILED (" + failed + ")");
+  process.exit(1);
+}
+console.log("desktop helpers OK");
