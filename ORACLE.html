@@ -237,6 +237,18 @@ body{
 .model-health{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:8px}
 .health{display:flex;align-items:center;gap:7px;padding:8px 9px;border-radius:9px;border:1px solid var(--line);background:rgba(8,12,28,.5);font-size:11.5px;color:var(--muted)}
 .health.ok{color:var(--cyan);border-color:rgba(63,230,255,.35)}.health.miss{color:var(--amber);border-color:rgba(255,180,92,.28)}
+.health.warn{color:var(--amber);border-color:rgba(255,180,92,.28)}
+.provider-status{display:flex;flex-direction:column;gap:8px;margin:10px 0 14px}
+.provider-card{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:rgba(8,12,28,.55)}
+.provider-card.ok{border-color:rgba(63,230,255,.35)}.provider-card.miss{border-color:rgba(255,180,92,.28)}.provider-card.busy{border-color:rgba(120,160,255,.35)}
+.provider-card .pc-head{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;color:var(--text)}
+.provider-card .pc-meta{margin-top:4px;font-size:11px;color:var(--muted);line-height:1.4;word-break:break-word}
+.provider-card .pc-hint{margin-top:5px;font-size:11px;color:var(--cyan);line-height:1.4}
+.key-row{display:flex;align-items:center;gap:8px}.key-row input{flex:1}
+.key-badge{flex:0 0 auto;font-size:10px;padding:3px 7px;border-radius:999px;border:1px solid var(--line);color:var(--muted);letter-spacing:.2px}
+.key-badge.on{color:var(--cyan);border-color:rgba(63,230,255,.35);background:rgba(63,230,255,.08)}
+.key-badge.file{color:var(--violet);border-color:rgba(160,140,255,.4);background:rgba(140,120,255,.1)}
+.model-card .mc-ready{margin-top:4px;font-size:10px;color:var(--cyan)}.model-card .mc-miss{margin-top:4px;font-size:10px;color:var(--amber)}
 .msg-files{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.msg-file{font-size:11px;color:var(--cyan);border:1px solid var(--line);background:rgba(63,230,255,.06);border-radius:8px;padding:4px 8px}
 .workspace-tools{display:flex;flex-direction:column;gap:10px}
 .workspace-row{display:flex;gap:8px;align-items:center}.workspace-row input{flex:1}
@@ -247,7 +259,18 @@ body{
 .workspace-editor{width:100%;height:220px;resize:vertical;border:1px solid var(--line);border-radius:10px;background:rgba(8,12,28,.75);color:var(--text);font-family:'JetBrains Mono',monospace;font-size:12px;line-height:1.5;padding:10px;outline:none}
 .memory-editor{width:100%;min-height:130px;resize:vertical;border:1px solid var(--line);border-radius:10px;background:rgba(8,12,28,.75);color:var(--text);font-family:'Inter',sans-serif;font-size:13.5px;line-height:1.55;padding:11px 12px;outline:none}
 .memory-editor:focus{border-color:var(--cyan);box-shadow:0 0 0 3px rgba(63,230,255,.1)}
-.workspace-actions{display:flex;gap:8px}.workspace-actions .mini-btn{min-height:36px}
+.workspace-actions{display:flex;gap:8px;flex-wrap:wrap}.workspace-actions .mini-btn{min-height:36px}
+.git-branch-list{display:flex;flex-direction:column;gap:4px;max-height:120px;overflow:auto;font-family:'JetBrains Mono',monospace;font-size:10.5px}
+.git-branch-row{display:flex;gap:6px;align-items:center;color:var(--muted);padding:3px 0}
+.git-branch-row.cur{color:var(--cyan)}
+.git-sync-chip{font-size:11px;line-height:1.45;margin-top:4px;padding:10px 12px;border-radius:9px;border:1px solid var(--line);background:rgba(120,160,255,.04);color:var(--faint);font-family:'JetBrains Mono',monospace;white-space:pre-wrap}
+.git-sync-chip.ok{border-color:rgba(63,230,255,.35);color:var(--cyan);background:rgba(63,230,255,.07)}
+.git-sync-chip.warn{border-color:rgba(201,162,39,.45);color:var(--amber);background:rgba(201,162,39,.08)}
+.git-sync-chip.err{border-color:rgba(255,140,100,.4);color:var(--amber);background:rgba(255,140,100,.08)}
+.git-amend-chip{margin-top:6px;cursor:pointer}
+.git-amend-chip:hover{filter:brightness(1.08)}
+.git-stash-row{display:block;width:100%;text-align:left;margin:2px 0;padding:4px 8px;border-radius:6px;border:1px solid transparent;background:transparent;color:var(--muted);font-family:'JetBrains Mono',monospace;font-size:10.5px;cursor:pointer}
+.git-stash-row:hover,.git-stash-row.on{border-color:var(--line);background:rgba(120,160,255,.06);color:var(--cyan)}
 .cmd-output{max-height:180px;overflow:auto;white-space:pre-wrap;border:1px solid var(--line);border-radius:10px;background:rgba(8,12,28,.75);color:var(--muted);font-family:'JetBrains Mono',monospace;font-size:11.5px;line-height:1.45;padding:10px}
 .scrim{position:absolute;inset:0;z-index:40;background:rgba(3,5,12,.66);backdrop-filter:blur(4px);display:flex;justify-content:flex-end}
 .scrim.settings-mode{justify-content:center;align-items:center;padding:20px}
@@ -581,7 +604,7 @@ body{
     { id: 122, name: "Arquitecto IA local/offline", instruction: "Cuando el usuario quiera capacidades sin API keys ni pagos, prioriza opciones locales o browser-native: WebLLM para LLM con WebGPU, Transformers.js para vision/audio/NLP en navegador, Canvas/WebCodecs/MediaRecorder para video local, y modelos open-weight cuando el equipo lo soporte. Explica limites de GPU/RAM y propone integraciones incrementales y reversibles.", on: true, builtIn: true },
     { id: 123, name: "Director de video AI", instruction: "Para video, convierte prompts en direccion cinematografica: duracion, plano, camara, movimiento, lente, iluminacion, ritmo, escena, estilo, resolucion y formato. Si hay modo local, genera escenas procedural/canvas exportables; si hay modo AI, prepara prompts compatibles con Puter txt2vid/Veo/Sora.", on: true, builtIn: true },
     { id: 124, name: "Cursor Code Surgeon", instruction: "Edita codigo como Cursor/Claude Code: siempre lee readFile antes de cambiar; prefiere patchFile/editFile con oldText/newText exactos en lugar de reescribir archivos enteros; usa grep para localizar simbolos; despues de cada cambio ejecuta runBuild o runTest; si falla, analiza stderr, corrige y reintenta hasta exit 0.", on: true, builtIn: true },
-    { id: 125, name: "Git workflow local", instruction: "Antes de cambios grandes usa gitStatus; tras editar muestra gitDiff mentalmente; solo gitCommit si el usuario lo pide o la tarea lo requiere explicitamente. Nunca hagas commit sin mensaje claro.", on: true, builtIn: true },
+    { id: 125, name: "Git workflow local", instruction: "Antes de cambios grandes usa gitStatus/gitBranch/gitLog; tras editar revisa gitDiff; si el usuario pide actualizar: primero gitFetch para inspeccionar remotos, luego gitPull (ff-only, sin push). Si gitPull falla con DIRTY_WORKTREE: gitStash action:push (includeUntracked si hace falta), luego gitPull, luego pop/apply. Si NON_FF/CONFLICT, explica el hint y no fuerces merge/rebase/push. gitStatus ya incluye ahead/behind/upstream y una linea amend: OK|AMEND_PUBLISHED — usala antes de gitCommit amend. gitCommit solo si el usuario lo pide: add -A por defecto; stagedOnly/amend tipados. Si amend falla con AMEND_PUBLISHED (HEAD ya en upstream), NO uses forceAmend salvo que el usuario lo pida explicitamente. gitStash: list/show (lectura) o push/pop/apply/drop (Full Access). Nunca hagas commit sin mensaje claro ni push remoto.", on: true, builtIn: true },
     { id: 126, name: "Brand & Visual Designer", instruction: "Para webs/apps: define marca, tipografias expresivas (no Inter/Roboto/Arial), paleta cromatica con 2+ acentos saturados, atmosfera (gradientes/imagen), hero full-bleed y jerarquia clara. PROHIBIDO monocromo blanco/negro/gris salvo pedido explicito. Evita cards innecesarias, pills genericos y layouts plantilla.", on: true, builtIn: true },
     { id: 127, name: "Frontend Performance", instruction: "Optimiza Core Web Vitals: reduce JS/CSS, lazy-load imagenes, tipografia eficiente, evitar layout shift, estados de carga, y entrega HTML usable sin frameworks pesados salvo que el brief lo pida.", on: true, builtIn: true },
     { id: 128, name: "Security Reviewer", instruction: "Revisa XSS, inyeccion, secretos en cliente, auth/CORS debil, path traversal, comandos peligrosos y dependencias dudosas. Prioriza hallazgos criticos con remediacion concreta antes del resumen.", on: true, builtIn: true },
@@ -687,6 +710,19 @@ body{
       memoryPlaceholder:"Example: I am building ORACLE as my personal AI. Prefer Spanish. Help me code proactively. My main projects are...",
       models:"Models & keys", anthropicKey:"Anthropic key (Claude) — required", openaiKey:"OpenAI key (GPT-4o · DALL·E)", googleKey:"Google key (Gemini)",
       keysNote:"Keys stay only on this device. Claude needs an Anthropic key here (standalone app outside claude.ai).",
+      localKeysFile:"Local keys file", localKeysFileD:"Optional: copy oracle-local-keys.example.js → oracle-local-keys.js (never commit). Fills empty key fields on launch.",
+      localKeysLoaded:"Loaded · seeds empty fields", localKeysMissing:"Not found · use Settings fields or create the file",
+      localProviders:"Local providers", probeLocal:"Detect Ollama / LM Studio", probingLocal:"Checking local providers…",
+      localReady:"Ready", localOffline:"Offline", localLastProbe:"Last check", localLastProbeAge:"Last check: {age}", localLastErrorAge:"Last error: {age}", localRetryIn:"Retry in {n}s",
+      localAgeJustNow:"just now", localAgeSeconds:"{n}s ago", localAgeMinutes:"{n}m ago", localAgeHours:"{n}h ago",
+      localNoModels:"Server online but no models loaded",
+      localPreferredMissing:"not in current list (kept)",
+      localPreferredMissingHint:"Preferred model is temporarily missing from the server list; kept for a few probes, then cleared.",
+      localPreferredMissingStreakHint:"Preferred model missing ({n}/{max} probes). Will switch to an installed model if still absent.",
+      localPreferredExpiredHint:"Preferred model cleared after repeated probes; now using {model}.",
+      shotWaylandHint:"Wayland may block screen capture until you allow screen sharing for ORACLE/Electron (xdg-desktop-portal). If still blank, install grim, gnome-screenshot, spectacle, or scrot. Try an X11 session or ELECTRON_OZONE_PLATFORM_HINT=x11.",
+      keySet:"Set", keyEmpty:"Empty", keyFromFile:"From file",
+      modelReady:"Ready", modelNeedsKey:"Needs key", modelNeedsLocal:"Start local server",
       voiceSec:"Language & voice", language:"Language", autoOpt:"Auto (PC language)", readVoice:"Reading voice", readReplies:"Read replies", readRepliesD:"The AI also answers out loud.",
       privacy:"Privacy", memPersist:"Persistent memory", memPersistD:"Saves sessions on this device.", incognito:"Incognito mode", incognitoD:"Stores nothing this session.",
       saveNow:"Save now", saved:"Saved", wipeData:"Delete all my data", rlsNote:"For multi-user privacy (RLS) use the Supabase backend in the guide.",
@@ -738,6 +774,19 @@ body{
       memoryPlaceholder:"Ejemplo: Estoy construyendo ORACLE como mi AI personal. Prefiero español. Ayúdame a programar de forma proactiva. Mis proyectos principales son...",
       models:"Modelos y claves", anthropicKey:"Clave Anthropic (Claude) — necesaria", openaiKey:"Clave OpenAI (GPT-4o · DALL·E)", googleKey:"Clave Google (Gemini)",
       keysNote:"Las claves se guardan solo en este dispositivo. Aquí Claude necesita clave de Anthropic (app independiente fuera de claude.ai).",
+      localKeysFile:"Archivo de claves locales", localKeysFileD:"Opcional: copia oracle-local-keys.example.js → oracle-local-keys.js (nunca lo subas). Rellena campos vacíos al iniciar.",
+      localKeysLoaded:"Cargado · rellena campos vacíos", localKeysMissing:"No encontrado · usa los campos o crea el archivo",
+      localProviders:"Proveedores locales", probeLocal:"Detectar Ollama / LM Studio", probingLocal:"Comprobando proveedores locales…",
+      localReady:"Listo", localOffline:"Apagado", localLastProbe:"Última prueba", localLastProbeAge:"Última prueba: {age}", localLastErrorAge:"Último error: {age}", localRetryIn:"Reintento en {n}s",
+      localAgeJustNow:"ahora", localAgeSeconds:"hace {n}s", localAgeMinutes:"hace {n}m", localAgeHours:"hace {n}h",
+      localNoModels:"Servidor online pero sin modelos cargados",
+      localPreferredMissing:"no está en la lista actual (se conserva)",
+      localPreferredMissingHint:"El modelo preferido falta temporalmente en la lista del servidor; se conserva unos intentos y luego se limpia.",
+      localPreferredMissingStreakHint:"Modelo preferido ausente ({n}/{max} pruebas). Se cambiará a un modelo instalado si sigue faltando.",
+      localPreferredExpiredHint:"Modelo preferido limpiado tras varias pruebas; ahora se usa {model}.",
+      shotWaylandHint:"En Wayland la captura puede fallar hasta que autorices compartir pantalla para ORACLE/Electron (xdg-desktop-portal). Si sigue en negro, instala grim, gnome-screenshot, spectacle o scrot. Prueba sesion X11 o ELECTRON_OZONE_PLATFORM_HINT=x11.",
+      keySet:"OK", keyEmpty:"Vacía", keyFromFile:"Desde archivo",
+      modelReady:"Listo", modelNeedsKey:"Falta clave", modelNeedsLocal:"Arranca el servidor local",
       voiceSec:"Idioma y voz", language:"Idioma", autoOpt:"Auto (idioma del PC)", readVoice:"Voz de lectura", readReplies:"Leer respuestas", readRepliesD:"La IA responde también en voz alta.",
       privacy:"Privacidad", memPersist:"Memoria persistente", memPersistD:"Guarda sesiones en este dispositivo.", incognito:"Modo incógnito", incognitoD:"No guarda nada de esta sesión.",
       saveNow:"Guardar ahora", saved:"Guardado", wipeData:"Borrar todos mis datos", rlsNote:"Para privacidad multiusuario (RLS) usa el backend de Supabase de la guía.",
@@ -779,7 +828,483 @@ body{
 
   function detectLang() { try { var n = (navigator.language || "es").slice(0, 2).toLowerCase(); for (var i = 0; i < LANGS.length; i++) if (LANGS[i].code === n) return n; return "es"; } catch (e) { return "es"; } }
 
-  var ORACLE_FALLBACK_VERSION = "2.9.13";
+  var ORACLE_FALLBACK_VERSION = "2.9.34";
+  var activeProviderAbort = null;
+  var LOCAL_PROBE_DEBOUNCE_MS = 450;
+
+  function beginProviderRequest() {
+    if (activeProviderAbort) {
+      try { activeProviderAbort.abort(); } catch (e) {}
+    }
+    activeProviderAbort = new AbortController();
+    return activeProviderAbort.signal;
+  }
+  function providerSignal() {
+    if (!activeProviderAbort || activeProviderAbort.signal.aborted) {
+      activeProviderAbort = new AbortController();
+    }
+    return activeProviderAbort.signal;
+  }
+  function abortProviderRequest() {
+    if (activeProviderAbort) {
+      try { activeProviderAbort.abort(); } catch (e) {}
+    }
+  }
+  function isCancelError(e) {
+    if (e && e.name === "AbortError") return true;
+    if (e && e.code === "CANCELED") return true;
+    var msg = String((e && e.message) || e || "");
+    return /^(Cancelado|CANCELED)\b/i.test(msg) || /aborted|The user aborted|provider chat aborted/i.test(msg);
+  }
+  function formatRelativeAge(ts, now, labels) {
+    var t = Number(ts) || 0;
+    if (!t) return "";
+    var n = Number(now);
+    var at = isFinite(n) ? n : Date.now();
+    var L = labels || {};
+    var diff = Math.max(0, at - t);
+    var sec = Math.floor(diff / 1000);
+    if (sec < 5) return L.justNow || "just now";
+    if (sec < 60) return String(L.secondsAgo || "{n}s ago").replace(/\{n\}/g, String(sec));
+    var min = Math.floor(sec / 60);
+    if (min < 60) return String(L.minutesAgo || "{n}m ago").replace(/\{n\}/g, String(min));
+    var hr = Math.floor(min / 60);
+    return String(L.hoursAgo || "{n}h ago").replace(/\{n\}/g, String(hr));
+  }
+  function formatRetryCountdown(scheduledAt, now, debounceMs) {
+    var start = Number(scheduledAt) || 0;
+    if (!start) return 0;
+    var n = Number(now);
+    var at = isFinite(n) ? n : Date.now();
+    var wait = Math.max(0, Number(debounceMs) || LOCAL_PROBE_DEBOUNCE_MS);
+    var remainingMs = Math.max(0, start + wait - at);
+    return Math.ceil(remainingMs / 1000);
+  }
+  function describeProviderProbeTiming(opts) {
+    opts = opts || {};
+    var now = isFinite(Number(opts.now)) ? Number(opts.now) : Date.now();
+    var labels = opts.labels || {};
+    var ageLabels = {
+      justNow: labels.justNow,
+      secondsAgo: labels.secondsAgo,
+      minutesAgo: labels.minutesAgo,
+      hoursAgo: labels.hoursAgo
+    };
+    var probeAge = formatRelativeAge(opts.lastProbeAt, now, ageLabels);
+    var errorAge = formatRelativeAge(opts.lastErrorAt, now, ageLabels);
+    var retrySeconds = formatRetryCountdown(opts.probeScheduledAt, now, opts.debounceMs);
+    return {
+      lastProbeText: probeAge ? String(labels.lastProbe || "Last check: {age}").replace(/\{age\}/g, probeAge) : "",
+      lastErrorText: errorAge ? String(labels.lastError || "Last error: {age}").replace(/\{age\}/g, errorAge) : "",
+      retryText: retrySeconds > 0 ? String(labels.retryIn || "Retry in {n}s").replace(/\{n\}/g, String(retrySeconds)) : "",
+      retrySeconds: retrySeconds
+    };
+  }
+  function localProbeTimingLabels() {
+    return {
+      justNow: t("localAgeJustNow"),
+      secondsAgo: t("localAgeSeconds"),
+      minutesAgo: t("localAgeMinutes"),
+      hoursAgo: t("localAgeHours"),
+      lastProbe: t("localLastProbeAge"),
+      lastError: t("localLastErrorAge"),
+      retryIn: t("localRetryIn")
+    };
+  }
+  function formatGitSyncResult(label, r) {
+    r = r || {};
+    if (r.error && !r.code && r.ok !== false && r.timedOut == null && r.canceled == null && !r.stderr && !r.stdout) {
+      return label + " error: " + r.error;
+    }
+    var code = r.error || (r.timedOut ? "TIMEOUT" : (r.canceled ? "CANCELED" : null));
+    var head = label + (r.ok ? " OK" : (" FAIL" + (code ? " [" + code + "]" : "")));
+    var parts = [head + " (exit " + (r.code != null ? r.code : "?") + ")"];
+    if (r.hint) parts.push("hint: " + r.hint);
+    if (r.stdout) parts.push(String(r.stdout).slice(0, 2000));
+    if (r.stderr) parts.push("[stderr]\n" + String(r.stderr).slice(0, 1000));
+    return parts.join("\n");
+  }
+  function formatGitCommitResult(r) {
+    r = r || {};
+    if (r.error && r.ok == null && r.code == null && r.timedOut == null && r.canceled == null && !r.stderr && !r.stdout) {
+      return "gitCommit error: " + r.error;
+    }
+    var code = r.error || (r.timedOut ? "TIMEOUT" : (r.canceled ? "CANCELED" : null));
+    var mode = r.mode || (r.stagedOnly ? "staged" : (r.addAll === false ? "staged" : "all"));
+    var amendTag = r.amend ? "+amend" : "";
+    var head = "gitCommit" + (r.ok ? " OK" : (" FAIL" + (code ? " [" + code + "]" : ""))) + " [" + mode + amendTag + "]";
+    var parts = [head + " (exit " + (r.code != null ? r.code : "?") + ")"];
+    if (r.hint) parts.push("hint: " + r.hint);
+    if (r.stdout) parts.push(String(r.stdout).slice(0, 2000));
+    if (r.stderr && r.stderr !== "NO_STAGED" && r.stderr !== "AMEND_NOOP" && r.stderr !== "AMEND_PUBLISHED") parts.push("[stderr]\n" + String(r.stderr).slice(0, 1000));
+    if (r.error === "AMEND_PUBLISHED" && r.upstream) parts.push("upstream: " + r.upstream + (r.ahead != null ? (" ahead=" + r.ahead) : "") + (r.behind != null ? (" behind=" + r.behind) : ""));
+    return parts.join("\n");
+  }
+  /** Agent-facing gitStatus lines (mirrors lib/git-helpers summarizeGitStatus). */
+  function formatGitStatusResult(gs) {
+    gs = gs || {};
+    if (gs.error === "NOT_GIT_REPO" || gs.isRepo === false) return "No es repositorio git";
+    if (gs.error) return "gitStatus error: " + gs.error;
+    if (Array.isArray(gs.summaryLines) && gs.summaryLines.length) return gs.summaryLines.join("\n");
+    if (gs.summary) return String(gs.summary);
+    var gc = gitStatusCounts(gs);
+    var track = gs.tracking || {};
+    var branchName = gs.branchName || track.branch || gs.branch || "?";
+    var upstream = gs.upstream != null ? gs.upstream : track.upstream;
+    var ahead = gs.ahead != null ? gs.ahead : track.ahead;
+    var behind = gs.behind != null ? gs.behind : track.behind;
+    var bits = [];
+    if (upstream) bits.push("upstream " + upstream);
+    else if (track.detached) bits.push("detached");
+    else bits.push("no upstream");
+    if (ahead != null) bits.push("ahead " + ahead);
+    if (behind != null) bits.push("behind " + behind);
+    var lines = [
+      "Git branch: " + branchName + " · " + bits.join(" · ") +
+      " · staged " + gc.staged + " · unstaged " + gc.unstaged + " · untracked " + gc.untracked
+    ];
+    var safety = gs.amendSafety || assessAmendSafetyUi(gs);
+    if (safety && safety.published) {
+      lines.push("amend: AMEND_PUBLISHED — " + (safety.hint || "HEAD ya en upstream; necesita forceAmend."));
+    } else if (safety && safety.hint) {
+      lines.push("amend: OK — " + safety.hint);
+    } else if (upstream && ahead != null && Number(ahead) > 0) {
+      lines.push("amend: OK (local tip) — ahead " + ahead + "; tip local no publicado.");
+    } else {
+      lines.push("amend: OK — amend local permitido; sin push.");
+    }
+    (gs.files || []).slice(0, 40).forEach(function (f) {
+      lines.push(" " + (f.xy || f.status || "??") + " " + (f.path || ""));
+    });
+    if (!(gs.files || []).length) lines.push("(working tree clean)");
+    return lines.join("\n");
+  }
+  function formatGitStashResult(r) {
+    r = r || {};
+    if (r.error && r.ok == null && r.code == null && r.timedOut == null && r.canceled == null && !r.stderr && !r.stdout && !(r.entries || []).length) {
+      return "gitStash error: " + r.error;
+    }
+    var code = r.error || (r.timedOut ? "TIMEOUT" : (r.canceled ? "CANCELED" : null));
+    var act = r.action || "stash";
+    var head = "gitStash " + act + (r.ok ? " OK" : (" FAIL" + (code ? " [" + code + "]" : "")));
+    var parts = [head + " (exit " + (r.code != null ? r.code : "?") + ")"];
+    if (r.ref) parts.push("ref: " + r.ref);
+    if (r.hint) parts.push("hint: " + r.hint);
+    if ((r.entries || []).length) {
+      (r.entries || []).slice(0, 20).forEach(function (e) {
+        parts.push("- " + (e.ref || "?") + " " + (e.subject || e.short || ""));
+      });
+    } else if (r.diff) {
+      parts.push(String(r.diff).slice(0, 4000));
+    } else if (r.stdout && act !== "list") {
+      parts.push(String(r.stdout).slice(0, 2000));
+    }
+    if (r.stderr && r.stderr !== "NOTHING_TO_STASH" && r.stderr !== "NO_STASH") {
+      parts.push("[stderr]\n" + String(r.stderr).slice(0, 1000));
+    }
+    return parts.join("\n");
+  }
+  function displayAgentStatus() {
+    if (S.busy && S.agentStatus) return S.agentStatus;
+    if (S.agentAbortSticky) return "Cancelado · provider/exec abortados";
+    return S.agentStatus || "";
+  }
+  function clearAgentAbortSticky() {
+    S.agentAbortSticky = false;
+  }
+  function gitStatusCounts(gs) {
+    gs = gs || S.gitStatus || {};
+    if (gs.counts) return gs.counts;
+    var staged = typeof gs.stagedCount === "number" ? gs.stagedCount : 0;
+    var unstaged = typeof gs.unstagedCount === "number" ? gs.unstagedCount : 0;
+    var untracked = typeof gs.untrackedCount === "number" ? gs.untrackedCount : 0;
+    if (!gs.counts && (gs.files || []).length && !staged && !unstaged && !untracked) {
+      // Fallback for older status payloads without xy
+      (gs.files || []).forEach(function (f) {
+        var st = String((f && f.status) || "");
+        if (st === "??" || st === "!") untracked += 1;
+        else if (st) staged += 1;
+      });
+    }
+    return { staged: staged, unstaged: unstaged, untracked: untracked, total: (gs.files || []).length, dirty: staged + unstaged + untracked > 0 };
+  }
+  /** Mirror of lib/git-helpers assessAmendSafety for workspace UI. */
+  function assessAmendSafetyUi(gs) {
+    gs = gs || S.gitStatus || {};
+    var force = S.workspace && S.workspace.commitForceAmend === true;
+    if (!force && gs.amendSafety && typeof gs.amendSafety === "object") {
+      var as = gs.amendSafety;
+      return {
+        safe: !!as.safe,
+        published: !!as.published,
+        force: !!as.force,
+        ahead: as.ahead,
+        behind: as.behind,
+        upstream: as.upstream,
+        error: as.error || null,
+        hint: as.hint || (as.published
+          ? ("HEAD ya en " + (as.upstream || "upstream") + ". Activa Force amend solo si quieres reescribir un commit publicado (sin push).")
+          : "")
+      };
+    }
+    var t = gs.tracking || {};
+    var upstream = gs.upstream != null ? gs.upstream : t.upstream;
+    var ahead = gs.ahead != null ? gs.ahead : t.ahead;
+    var behind = gs.behind != null ? gs.behind : t.behind;
+    var gone = !!(t.gone);
+    var detached = !!(t.detached);
+    if (force) return { safe: true, published: false, force: true, hint: "Amend forzado (puede reescribir publicado)." };
+    if (detached || !upstream) return { safe: true, published: false, force: false, hint: "" };
+    if (gone) return { safe: true, published: false, force: false, hint: "" };
+    if (ahead == null) return { safe: true, published: false, force: false, hint: "" };
+    if (Number(ahead) > 0) return { safe: true, published: false, force: false, ahead: Number(ahead), upstream: upstream, hint: "" };
+    return {
+      safe: false,
+      published: true,
+      force: false,
+      ahead: Number(ahead) || 0,
+      behind: behind == null ? null : Number(behind),
+      upstream: upstream,
+      error: "AMEND_PUBLISHED",
+      hint: "HEAD ya en " + upstream + ". Activa Force amend solo si quieres reescribir un commit publicado (sin push)."
+    };
+  }
+  function formatGitSyncChip(sync) {
+    if (!sync) return "";
+    var op = sync.op || "sync";
+    var code = sync.error || (sync.ok ? "OK" : "FAIL");
+    var line = op.toUpperCase() + " · " + code;
+    if (sync.hint) line += "\n" + sync.hint;
+    else if (sync.stderr) line += "\n" + String(sync.stderr).slice(0, 180);
+    return line;
+  }
+  /** Mirror of lib/git-helpers formatAmendSafetyChip for workspace panel. */
+  function formatAmendSafetyChip(safety, opts) {
+    if (!safety || typeof safety !== "object") return null;
+    opts = opts || {};
+    var force = !!(opts.forceAmend || opts.force) || !!safety.force;
+    var upstream = safety.upstream ? String(safety.upstream) : null;
+    var ahead = safety.ahead == null || safety.ahead === "" ? null : Number(safety.ahead);
+    var behind = safety.behind == null || safety.behind === "" ? null : Number(safety.behind);
+    var published = !!safety.published || safety.error === "AMEND_PUBLISHED" || (!safety.safe && !force);
+    var trackBits = [];
+    if (upstream) trackBits.push(upstream);
+    if (ahead != null && isFinite(ahead)) trackBits.push("ahead " + ahead);
+    if (behind != null && isFinite(behind) && behind > 0) trackBits.push("behind " + behind);
+    var trackSuffix = trackBits.length ? (" · " + trackBits.join(" · ")) : "";
+    if (published) {
+      if (force) {
+        return {
+          state: "warn",
+          code: "FORCE",
+          label: "AMEND · FORCE",
+          text: "AMEND · FORCE" + trackSuffix + "\n" + String(safety.hint || ("Amend forzado sobre tip publicado" + (upstream ? (" (" + upstream + ")") : "") + ". Sin push automatico.")).slice(0, 220)
+        };
+      }
+      return {
+        state: "err",
+        code: "AMEND_PUBLISHED",
+        label: "AMEND · PUBLISHED",
+        text: "AMEND · PUBLISHED" + trackSuffix + "\n" + String(safety.hint || ("HEAD ya en upstream" + (upstream ? (" " + upstream) : "") + ". Activa Force amend solo si quieres reescribir (sin push).")).slice(0, 220)
+      };
+    }
+    if (force) {
+      return {
+        state: "warn",
+        code: "FORCE",
+        label: "AMEND · FORCE",
+        text: "AMEND · FORCE" + trackSuffix + "\n" + String(safety.hint || "Amend forzado. Sin push automatico.").slice(0, 220)
+      };
+    }
+    if (upstream && ahead != null && isFinite(ahead) && ahead > 0) {
+      return {
+        state: "ok",
+        code: "LOCAL_TIP",
+        label: "AMEND · OK (local tip)",
+        text: "AMEND · OK (local tip)" + trackSuffix + "\n" + String(safety.hint || ("Tip local no publicado (ahead " + ahead + "). Amend OK; sin push.")).slice(0, 220)
+      };
+    }
+    return {
+      state: "ok",
+      code: "OK",
+      label: "AMEND · OK",
+      text: "AMEND · OK" + trackSuffix + "\n" + String(safety.hint || "Amend local permitido; sin push.").slice(0, 220)
+    };
+  }
+  /** Build amend-safety chip from current gitStatus + Force amend toggle. */
+  function amendSafetyChipFromStatus(gs) {
+    gs = gs || S.gitStatus || {};
+    if (!gs || gs.isRepo === false) return null;
+    var safety = gs.amendSafety;
+    if (!safety || typeof safety !== "object") {
+      var t = gs.tracking || {};
+      var upstream = gs.upstream != null ? gs.upstream : t.upstream;
+      var ahead = gs.ahead != null ? gs.ahead : t.ahead;
+      var behind = gs.behind != null ? gs.behind : t.behind;
+      if (t.detached || !upstream) {
+        safety = { safe: true, published: false, force: false, upstream: upstream || null, ahead: ahead, behind: behind, hint: "Amend sin upstream / detached. Seguro localmente." };
+      } else if (t.gone) {
+        safety = { safe: true, published: false, force: false, upstream: upstream, ahead: ahead, behind: behind, hint: "Upstream [gone]. Amend local OK." };
+      } else if (ahead == null) {
+        safety = { safe: true, published: false, force: false, upstream: upstream, ahead: null, behind: behind, hint: "ahead/behind desconocido." };
+      } else if (Number(ahead) > 0) {
+        safety = { safe: true, published: false, force: false, upstream: upstream, ahead: Number(ahead), behind: behind, hint: "HEAD va " + Number(ahead) + " por delante de " + upstream + "." };
+      } else {
+        safety = { safe: false, published: true, force: false, error: "AMEND_PUBLISHED", upstream: upstream, ahead: Number(ahead) || 0, behind: behind, hint: "HEAD ya en " + upstream + ". Activa Force amend solo si quieres reescribir (sin push)." };
+      }
+    }
+    return formatAmendSafetyChip(safety, { forceAmend: !!(S.workspace && S.workspace.commitForceAmend) });
+  }
+  /** Preferred dropdown model wins over model-card presets (mirrors lib/local-model.js). */
+  function resolvePreferredModel(opts) {
+    opts = opts || {};
+    var avail = Array.isArray(opts.available)
+      ? opts.available.map(function (x) { return String(x || "").trim(); }).filter(Boolean)
+      : [];
+    var pref = String(opts.preferred || "").trim();
+    var card = String(opts.cardDefault || "").trim();
+    var fb = String(opts.fallback || "").trim();
+    var keepMissing = !!opts.keepMissingPreferred;
+    function accept(name, source) {
+      if (!name) return null;
+      if (!avail.length || avail.indexOf(name) >= 0) return { model: name, source: source };
+      if (keepMissing && source === "preferred") return { model: name, source: "preferred-missing" };
+      return null;
+    }
+    return accept(pref, "preferred") || accept(card, "card") || (avail[0] ? { model: avail[0], source: "available" } : null) || { model: fb || card || pref || "", source: "fallback" };
+  }
+  function nextPreferredAfterCardSelect(opts) {
+    opts = opts || {};
+    var pref = String(opts.preferred || "").trim();
+    var card = String(opts.cardModel || "").trim();
+    var avail = Array.isArray(opts.available)
+      ? opts.available.map(function (x) { return String(x || "").trim(); }).filter(Boolean)
+      : [];
+    if (pref) return pref;
+    if (card) return card;
+    return avail[0] || "";
+  }
+  var PREFERRED_MISSING_MAX_STREAK = 3;
+  function nextPreferredAfterProbe(opts) {
+    opts = opts || {};
+    var pref = String(opts.preferred || "").trim();
+    var avail = Array.isArray(opts.available)
+      ? opts.available.map(function (x) { return String(x || "").trim(); }).filter(Boolean)
+      : [];
+    var maxMiss = Number(opts.maxMissStreak);
+    if (!isFinite(maxMiss) || maxMiss < 1) maxMiss = PREFERRED_MISSING_MAX_STREAK;
+    maxMiss = Math.floor(maxMiss);
+    var streak = Number(opts.missStreak);
+    if (!isFinite(streak) || streak < 0) streak = 0;
+    streak = Math.floor(streak);
+    if (!pref) {
+      return { preferred: avail[0] || "", missing: false, seeded: !!avail[0], expired: false, missStreak: 0, maxMissStreak: maxMiss, expiredPreferred: "" };
+    }
+    if (!avail.length) {
+      return { preferred: pref, missing: false, seeded: false, expired: false, missStreak: streak, maxMissStreak: maxMiss, expiredPreferred: "" };
+    }
+    if (avail.indexOf(pref) >= 0) {
+      return { preferred: pref, missing: false, seeded: false, expired: false, missStreak: 0, maxMissStreak: maxMiss, expiredPreferred: "" };
+    }
+    streak += 1;
+    if (streak >= maxMiss) {
+      return { preferred: avail[0], missing: false, seeded: true, expired: true, missStreak: 0, maxMissStreak: maxMiss, expiredPreferred: pref };
+    }
+    return { preferred: pref, missing: true, seeded: false, expired: false, missStreak: streak, maxMissStreak: maxMiss, expiredPreferred: "" };
+  }
+  function describePreferredMissingState(opts) {
+    opts = opts || {};
+    var maxMiss = Number(opts.maxMissStreak);
+    if (!isFinite(maxMiss) || maxMiss < 1) maxMiss = PREFERRED_MISSING_MAX_STREAK;
+    maxMiss = Math.floor(maxMiss);
+    var streak = Number(opts.missStreak);
+    if (!isFinite(streak) || streak < 0) streak = 0;
+    streak = Math.floor(streak);
+    var preferred = String(opts.preferred || "").trim();
+    var expiredPreferred = String(opts.expiredPreferred || "").trim();
+    if (opts.expired) {
+      return { kind: "expired", remaining: 0, missStreak: 0, maxMissStreak: maxMiss, expiredPreferred: expiredPreferred, preferred: preferred };
+    }
+    if (opts.missing) {
+      return { kind: "missing", remaining: Math.max(0, maxMiss - streak), missStreak: streak, maxMissStreak: maxMiss, expiredPreferred: "", preferred: preferred };
+    }
+    return { kind: "ok", remaining: 0, missStreak: 0, maxMissStreak: maxMiss, expiredPreferred: "", preferred: preferred };
+  }
+  function preferredMissingHintText(probeResult) {
+    var state = describePreferredMissingState(probeResult || {});
+    if (state.kind === "expired") {
+      return String(t("localPreferredExpiredHint") || "")
+        .replace(/\{model\}/g, state.preferred || state.expiredPreferred || "?");
+    }
+    if (state.kind === "missing") {
+      return String(t("localPreferredMissingStreakHint") || t("localPreferredMissingHint") || "")
+        .replace(/\{n\}/g, String(state.missStreak))
+        .replace(/\{max\}/g, String(state.maxMissStreak));
+    }
+    return "";
+  }
+  function describeLocalModelSelection(opts) {
+    opts = opts || {};
+    var o = resolvePreferredModel({ preferred: opts.ollamaPreferred, cardDefault: opts.ollamaCard, available: opts.ollamaModels, fallback: "llama3.2", keepMissingPreferred: true });
+    var l = resolvePreferredModel({ preferred: opts.lmPreferred, cardDefault: opts.lmCard, available: opts.lmModels, fallback: "local-model", keepMissingPreferred: true });
+    var parts = [
+      "ollama:" + (o.model || "?") + " (" + (opts.ollamaReady ? "ready" : "offline") + ", source=" + o.source + ")",
+      "lmstudio:" + (l.model || "?") + " (" + (opts.lmReady ? "ready" : "offline") + ", source=" + l.source + ")"
+    ];
+    var active = String(opts.activeProvider || "").toLowerCase();
+    if (active === "ollama" || active === "lmstudio") parts.push("activeProvider=" + active);
+    return parts.join(" · ");
+  }
+  function activeLocalModelSelection() {
+    var m = getModel();
+    return describeLocalModelSelection({
+      ollamaPreferred: S.local.ollamaModel,
+      ollamaReady: S.local.ollamaReady,
+      ollamaModels: S.local.ollamaModels,
+      ollamaCard: m && m.provider === "ollama" ? m.ollamaModel : "",
+      lmPreferred: S.local.lmModel,
+      lmReady: S.local.lmReady,
+      lmModels: S.local.lmModels,
+      lmCard: m && m.provider === "lmstudio" ? m.lmModel : "",
+      activeProvider: (m && m.provider) || S.activeProvider || ""
+    });
+  }
+  function resolveOllamaChatModel(m) {
+    m = m || getModel();
+    return resolvePreferredModel({
+      preferred: S.local.ollamaModel,
+      cardDefault: m && m.ollamaModel,
+      available: S.local.ollamaModels,
+      fallback: "llama3.2"
+    }).model;
+  }
+  function resolveLmChatModel(m) {
+    m = m || getModel();
+    return resolvePreferredModel({
+      preferred: S.local.lmModel,
+      cardDefault: m && m.lmModel,
+      available: S.local.lmModels,
+      fallback: "local-model"
+    }).model;
+  }
+  function displayModelLabel(m) {
+    m = m || getModel();
+    if (m.provider === "ollama") {
+      var om = resolveOllamaChatModel(m);
+      return om ? (m.label + " · " + om) : m.label;
+    }
+    if (m.provider === "lmstudio") {
+      var lm = resolveLmChatModel(m);
+      return lm ? (m.label + " · " + lm) : m.label;
+    }
+    return m.label;
+  }
+  function cancelError() {
+    var err = new Error("Cancelado");
+    err.code = "CANCELED";
+    err.name = "AbortError";
+    return err;
+  }
   var FOCUS_MODES = [
     { id: "balanced", labelEs: "Equilibrado", labelEn: "Balanced", temp: 0.7 },
     { id: "research", labelEs: "Investigación", labelEn: "Research", temp: 0.35, webSearch: true },
@@ -803,7 +1328,7 @@ body{
     authed: false, user: null, authMode: "login", af: { u: "", p: "", email: "" }, authErr: "",
     convs: [{ id: 1, title: "", msgs: [], project: "General" }], activeId: 1, input: "", convSearch: "", projectFilter: "",
     busy: false, stopRequested: false, mode: "chat", agentEnabled: false, autoSkills: true, lastAutoSkills: [], imgStyle: "vector", videoStyle: "real", modelId: "auto", modelOpen: false, coreId: "general",
-    sbOpen: false, panel: null, settingsTab: "general", preview: null, canvasOpen: false, lastBuildIndexPath: "", activeProjectDir: "", activeSiteTheme: null, streaming: true, agentStep: 0, agentTools: [], agentStatus: "", agentEditedFiles: [], agentDiffs: [], agentLastExit: 0, agentTerminal: "", agentAutoBuild: true, agentPlanMode: false, gitStatus: null, lastProviderUsed: "", activeProvider: "", activeProviderTrying: false,
+    sbOpen: false, panel: null, settingsTab: "general", preview: null, canvasOpen: false, lastBuildIndexPath: "", activeProjectDir: "", activeSiteTheme: null, streaming: true, agentStep: 0, agentTools: [], agentStatus: "", agentEditedFiles: [], agentDiffs: [], agentLastExit: 0, agentTerminal: "", agentAutoBuild: true, agentPlanMode: false, agentAbortSticky: false, gitStatus: null, gitBranches: null, gitStashes: null, gitStashPreview: null, gitStashPreviewRef: "", gitSync: null, lastProviderUsed: "", activeProvider: "", activeProviderTrying: false,
     aiName: "ORACLE", memory: "", userRules: "", maxHistory: 40, temp: 0.7, webSearch: true, persist: true, incognito: false,
     focusMode: "balanced", personaId: "", thinkForced: false, citeForced: false, compareNext: false, atPickerOpen: false, atPickerIdx: 0, followUps: [],
     focusMenuOpen: false, toolsMenuOpen: false, pendingPlan: null, agentResume: null, expandedDiffs: {},
@@ -813,10 +1338,10 @@ body{
     savedPrompts: [], newPrompt: { title: "", text: "" }, projects: DEFAULT_PROJECTS.slice(),
     agentTimeline: [], automations: [], newAutomation: { title: "", prompt: "", cron: "daily 09:00", kind: "chat" }, newProjectName: "", dispatchReady: false, automationTickReady: false,
     keys: { anthropic: "", openai: "", google: "", googleClientId: "", github: "", groq: "", openrouter: "" },
-    local: { ollamaBase: "http://127.0.0.1:11434", ollamaReady: false, ollamaModels: [], lmBase: "http://127.0.0.1:1234/v1", lmReady: false, lmModels: [] },
+    local: { ollamaBase: "http://127.0.0.1:11434", ollamaReady: false, ollamaModels: [], ollamaError: "", ollamaErrorAt: 0, ollamaHint: "", ollamaModel: "", ollamaPreferredMissing: false, ollamaPreferredMissStreak: 0, lmBase: "http://127.0.0.1:1234/v1", lmReady: false, lmModels: [], lmError: "", lmErrorAt: 0, lmHint: "", lmModel: "", lmPreferredMissing: false, lmPreferredMissStreak: 0, probing: false, lastProbeAt: 0, probeScheduledAt: 0 },
     google: { connected: false, email: "" }, skills: mergeDefaultSkills([]), newSkill: { name: "", instruction: "" }, attachments: [],
     mcpInfo: null, mcpTools: [], mcpStatus: "",
-    workspace: { root: "", query: "", hits: [], filePath: "", fileText: "", status: "", fullAccess: false, command: "", commandOutput: "", newDir: "" },
+    workspace: { root: "", query: "", hits: [], filePath: "", fileText: "", status: "", fullAccess: false, command: "", commandOutput: "", newDir: "", commitMessage: "", commitStagedOnly: false, commitAmend: false, commitForceAmend: false, stashMessage: "", stashKeepIndex: false },
     providerBlocked: {},
     dragOver: false,
     saved: false, ttsOn: false, listening: false, voices: [], voiceURI: "", lang: detectLang()
@@ -1361,9 +1886,22 @@ body{
     var arr = Array.prototype.slice.call(new Uint8Array(b));
     return arr.map(function (x) { return x.toString(16).padStart(2, "0"); }).join("");
   }
-  async function withRetry(fn, tries) { tries = tries || 2; var last; for (var i = 0; i < tries; i++) { try { return await fn(); } catch (e) { last = e; await new Promise(function (r) { setTimeout(r, 450); }); } } throw last; }
+  async function withRetry(fn, tries) {
+    tries = tries || 2;
+    var last;
+    for (var i = 0; i < tries; i++) {
+      try { return await fn(); }
+      catch (e) {
+        last = e;
+        if (isCancelError(e) || S.stopRequested) throw e;
+        await new Promise(function (r) { setTimeout(r, 450); });
+      }
+    }
+    throw last;
+  }
   async function callClaude(o) {
     if (!o.key) throw new Error("NOKEY:Claude");
+    if (S.stopRequested) throw cancelError();
     var body = { model: CLAUDE_MODEL, max_tokens: o.max_tokens || 8192, messages: o.messagesForApi || prepareApiMessages(o.messages) };
     if (o.system) body.system = o.system;
     if (typeof o.temperature === "number") body.temperature = o.temperature;
@@ -1371,7 +1909,8 @@ body{
     var res = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "content-type": "application/json", "x-api-key": o.key, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
-      body: JSON.stringify(body)
+      body: JSON.stringify(body),
+      signal: providerSignal()
     });
     if (!res.ok) { var d = ""; try { d = await res.text(); } catch (e) {} throw new Error("Claude " + res.status + (d ? " " + d.slice(0, 140) : "")); }
     var data = await res.json();
@@ -1379,19 +1918,22 @@ body{
   }
   async function callOpenAI(o) {
     if (!o.key) throw new Error("NOKEY:OpenAI");
+    if (S.stopRequested) throw cancelError();
     var apiMsgs = o.messagesForApi || prepareApiMessages(o.messages);
     var res = await fetch("https://api.openai.com/v1/chat/completions", {
       method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + o.key },
-      body: JSON.stringify({ model: "gpt-4o-mini", temperature: o.temperature, max_tokens: o.max_tokens || 4096, messages: [{ role: "system", content: o.system }].concat(apiMsgs) })
+      body: JSON.stringify({ model: "gpt-4o-mini", temperature: o.temperature, max_tokens: o.max_tokens || 4096, messages: [{ role: "system", content: o.system }].concat(apiMsgs) }),
+      signal: providerSignal()
     });
     if (!res.ok) { var em2 = ""; try { em2 = await res.text(); } catch(e){} throw new Error("OpenAI " + res.status + (em2 ? " " + em2.slice(0,150) : "")); }
     var d = await res.json(); return ((d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content) || "").trim();
   }
   async function callGemini(o) {
     if (!o.key) throw new Error("NOKEY:Gemini");
+    if (S.stopRequested) throw cancelError();
     var contents = o.messagesForApi || geminiVisionMessages(o.messages);
     var res = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=" + encodeURIComponent(o.key),
-      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ systemInstruction: { parts: [{ text: o.system }] }, contents: contents, generationConfig: { temperature: o.temperature, maxOutputTokens: o.max_tokens || 4096 } }) });
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ systemInstruction: { parts: [{ text: o.system }] }, contents: contents, generationConfig: { temperature: o.temperature, maxOutputTokens: o.max_tokens || 4096 } }), signal: providerSignal() });
     if (!res.ok) { var em3 = ""; try { em3 = await res.text(); } catch(e){} throw new Error("Gemini " + res.status + (em3 ? " " + em3.slice(0,150) : "")); }
     var d = await res.json();
     try { return d.candidates[0].content.parts.map(function (p) { return p.text; }).join("").trim(); } catch (e) { return ""; }
@@ -1433,18 +1975,36 @@ body{
       throw new Error("Puter bloqueado (sin saldo / Low Balance) — usando otro proveedor");
     }
     if (!(window.puter && window.puter.ai && window.puter.ai.chat)) throw new Error("Puter.js no cargó. Revisa internet y reinicia ORACLE.");
+    if (S.stopRequested) throw cancelError();
     var prompt = (o.system ? "[Sistema]\n" + o.system + "\n\n" : "") + (o.messages || []).map(function (m) {
       var c = typeof m.content === "string" ? m.content : JSON.stringify(m.content || "");
       return (m.role === "assistant" ? "ORACLE" : "Usuario") + ":\n" + c;
     }).join("\n\n");
     var resp;
+    var signal = providerSignal();
     try {
       resp = await Promise.race([
         window.puter.ai.chat(prompt, { model: o.model || "gpt-5.4-nano", temperature: o.temperature }),
-        new Promise(function (_, rej) { setTimeout(function () { rej(new Error("Puter timeout")); }, 50000); })
+        new Promise(function (_, rej) {
+          var settled = false;
+          var timer = setTimeout(function () {
+            if (settled) return;
+            settled = true;
+            rej(new Error("Puter timeout"));
+          }, 50000);
+          function onAbort() {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            rej(cancelError());
+          }
+          if (signal.aborted) { onAbort(); return; }
+          try { signal.addEventListener("abort", onAbort, { once: true }); } catch (eAb) {}
+        })
       ]);
     } catch (e) {
       dismissPuterPaywall();
+      if (isCancelError(e) || S.stopRequested) throw cancelError();
       var em = String(e && e.message || e);
       if (/balance|fund|payment|upgrade|insufficient/i.test(em)) markProviderFailed({ id: "puter-openai", provider: "puter" }, em);
       throw e;
@@ -1519,10 +2079,12 @@ body{
     var url = "https://text.pollinations.ai/" + encodeURIComponent(prompt) + "?model=" + encodeURIComponent(o.model || "openai") + "&temperature=" + encodeURIComponent(o.temperature || 0.7) + "&system=" + encodeURIComponent(system);
     var text = "";
     try {
-      var res = await fetch(url, { headers: { "accept": "text/plain" } });
+      if (S.stopRequested) throw cancelError();
+      var res = await fetch(url, { headers: { "accept": "text/plain" }, signal: providerSignal() });
       if (!res.ok) throw new Error("Pollinations " + res.status);
       text = (await res.text()).trim();
     } catch (e1) {
+      if (isCancelError(e1) || S.stopRequested) throw cancelError();
       if (api && api.webFetchPlain) {
         var rf = await api.webFetchPlain(url);
         if (rf.error || rf.ok === false) throw new Error(rf.error || ("Pollinations " + (rf.status || "error")));
@@ -1542,37 +2104,60 @@ body{
     var reader = res.body.getReader();
     var dec = new TextDecoder();
     var buf = "", full = "";
-    while (true) {
-      var chunk = await reader.read();
-      if (chunk.done) break;
-      buf += dec.decode(chunk.value, { stream: true });
-      var parts = buf.split("\n\n");
-      buf = parts.pop() || "";
-      for (var pi = 0; pi < parts.length; pi++) {
-        var block = parts[pi];
-        var lines = block.split("\n");
-        var evt = "message", data = "";
-        for (var li = 0; li < lines.length; li++) {
-          if (lines[li].indexOf("event:") === 0) evt = lines[li].slice(6).trim();
-          if (lines[li].indexOf("data:") === 0) data += lines[li].slice(5).trim();
+    var signal = providerSignal();
+    function onAbort() {
+      try { reader.cancel(); } catch (e) {}
+    }
+    if (signal) {
+      if (signal.aborted) { onAbort(); throw cancelError(); }
+      try { signal.addEventListener("abort", onAbort, { once: true }); } catch (e) {}
+    }
+    try {
+      while (true) {
+        if (S.stopRequested || (signal && signal.aborted)) {
+          onAbort();
+          throw cancelError();
         }
-        if (!data || data === "[DONE]") continue;
-        var delta = onEvent(evt, data);
-        if (delta) { full += delta; if (typeof arguments[2] === "function") arguments[2](delta, full); }
+        var chunk = await reader.read();
+        if (chunk.done) break;
+        buf += dec.decode(chunk.value, { stream: true });
+        var parts = buf.split("\n\n");
+        buf = parts.pop() || "";
+        for (var pi = 0; pi < parts.length; pi++) {
+          var block = parts[pi];
+          var lines = block.split("\n");
+          var evt = "message", data = "";
+          for (var li = 0; li < lines.length; li++) {
+            if (lines[li].indexOf("event:") === 0) evt = lines[li].slice(6).trim();
+            if (lines[li].indexOf("data:") === 0) data += lines[li].slice(5).trim();
+          }
+          if (!data || data === "[DONE]") continue;
+          var delta = onEvent(evt, data);
+          if (delta) { full += delta; if (typeof arguments[2] === "function") arguments[2](delta, full); }
+        }
+      }
+      return full;
+    } catch (e) {
+      if (isCancelError(e) || S.stopRequested) throw cancelError();
+      throw e;
+    } finally {
+      if (signal) {
+        try { signal.removeEventListener("abort", onAbort); } catch (e2) {}
       }
     }
-    return full;
   }
 
   async function streamClaude(o, onDelta) {
     if (!o.key) throw new Error("NOKEY:Claude");
+    if (S.stopRequested) throw cancelError();
     var body = { model: CLAUDE_MODEL, max_tokens: o.max_tokens || 8192, stream: true, messages: o.messagesForApi || o.messages };
     if (o.system) body.system = o.system;
     if (typeof o.temperature === "number") body.temperature = o.temperature;
     var res = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "content-type": "application/json", "x-api-key": o.key, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
-      body: JSON.stringify(body)
+      body: JSON.stringify(body),
+      signal: providerSignal()
     });
     if (!res.ok) { var d = ""; try { d = await res.text(); } catch (e) {} throw new Error("Claude " + res.status + (d ? " " + d.slice(0, 140) : "")); }
     return await readSSEText(res, function (_evt, data) {
@@ -1586,9 +2171,11 @@ body{
 
   async function streamOpenAI(o, onDelta) {
     if (!o.key) throw new Error("NOKEY:OpenAI");
+    if (S.stopRequested) throw cancelError();
     var res = await fetch("https://api.openai.com/v1/chat/completions", {
       method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + o.key },
-      body: JSON.stringify({ model: "gpt-4o-mini", temperature: o.temperature, max_tokens: o.max_tokens || 4096, stream: true, messages: [{ role: "system", content: o.system }].concat(o.messagesForApi || o.messages) })
+      body: JSON.stringify({ model: "gpt-4o-mini", temperature: o.temperature, max_tokens: o.max_tokens || 4096, stream: true, messages: [{ role: "system", content: o.system }].concat(o.messagesForApi || o.messages) }),
+      signal: providerSignal()
     });
     if (!res.ok) { var em2 = ""; try { em2 = await res.text(); } catch (e) {} throw new Error("OpenAI " + res.status + (em2 ? " " + em2.slice(0, 150) : "")); }
     return await readSSEText(res, function (_evt, data) {
@@ -1603,9 +2190,10 @@ body{
 
   async function streamGemini(o, onDelta) {
     if (!o.key) throw new Error("NOKEY:Gemini");
+    if (S.stopRequested) throw cancelError();
     var contents = o.messagesForApi || geminiVisionMessages(o.messages);
     var url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:streamGenerateContent?alt=sse&key=" + encodeURIComponent(o.key);
-    var res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ systemInstruction: { parts: [{ text: o.system }] }, contents: contents, generationConfig: { temperature: o.temperature, maxOutputTokens: o.max_tokens || 4096 } }) });
+    var res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ systemInstruction: { parts: [{ text: o.system }] }, contents: contents, generationConfig: { temperature: o.temperature, maxOutputTokens: o.max_tokens || 4096 } }), signal: providerSignal() });
     if (!res.ok) { var em3 = ""; try { em3 = await res.text(); } catch (e) {} throw new Error("Gemini " + res.status + (em3 ? " " + em3.slice(0, 150) : "")); }
     return await readSSEText(res, function (_evt, data) {
       try {
@@ -1953,7 +2541,7 @@ body{
       if (d.skills) S.skills = mergeDefaultSkills(d.skills);
       if (typeof d.webSearch === "boolean") S.webSearch = d.webSearch;
       if (d.keys) S.keys = Object.assign({ anthropic: "", openai: "", google: "", googleClientId: "", github: "", groq: "", openrouter: "" }, d.keys);
-      if (d.local) S.local = Object.assign({ ollamaBase: "http://127.0.0.1:11434", ollamaReady: false, ollamaModels: [], lmBase: "http://127.0.0.1:1234/v1", lmReady: false, lmModels: [] }, d.local);
+      if (d.local) S.local = Object.assign({ ollamaBase: "http://127.0.0.1:11434", ollamaReady: false, ollamaModels: [], ollamaError: "", ollamaErrorAt: 0, ollamaHint: "", ollamaModel: "", ollamaPreferredMissing: false, ollamaPreferredMissStreak: 0, lmBase: "http://127.0.0.1:1234/v1", lmReady: false, lmModels: [], lmError: "", lmErrorAt: 0, lmHint: "", lmModel: "", lmPreferredMissing: false, lmPreferredMissStreak: 0, probing: false, lastProbeAt: 0, probeScheduledAt: 0 }, d.local);
       if (d.modelId) S.modelId = d.modelId;
       if (d.imgStyle) S.imgStyle = d.imgStyle;
       if (d.videoStyle) S.videoStyle = d.videoStyle;
@@ -1984,6 +2572,7 @@ body{
     if (!S.keys.groq && bundled.groq) { S.keys.groq = String(bundled.groq).trim(); changed = true; }
     if (!S.keys.openai && bundled.openai) { S.keys.openai = String(bundled.openai).trim(); changed = true; }
     if (!S.keys.google && bundled.google) { S.keys.google = String(bundled.google).trim(); changed = true; }
+    if (!S.keys.anthropic && bundled.anthropic) { S.keys.anthropic = String(bundled.anthropic).trim(); changed = true; }
     if (!S.keys.openrouter && bundled.openrouter) { S.keys.openrouter = String(bundled.openrouter).trim(); changed = true; }
     if (changed) {
       if (S.keys.groq && (!S.modelId || S.modelId === "ollama-local" || S.modelId === "pollinations-openai")) S.modelId = "auto";
@@ -2172,7 +2761,8 @@ body{
   function actionsNeedApproval(actions) {
     return actions.some(function (a) {
       var ty = a.type;
-      return ty === "writeFile" || ty === "patchFile" || ty === "editFile" || ty === "runCommand" || ty === "deletePath" || ty === "runBuild" || ty === "runTest" || ty === "gitCommit" || ty === "desktopAction";
+      if (ty === "gitStash") return actionNeedsFullAccess(ty, a);
+      return ty === "writeFile" || ty === "patchFile" || ty === "editFile" || ty === "runCommand" || ty === "deletePath" || ty === "runBuild" || ty === "runTest" || ty === "gitCommit" || ty === "gitPull" || ty === "gitFetch" || ty === "desktopAction";
     });
   }
   function planActionsSummary(actions) {
@@ -2180,6 +2770,13 @@ body{
       if (a.type === "writeFile" || a.type === "patchFile" || a.type === "editFile") return a.type + ": " + (a.path || "?");
       if (a.type === "runCommand") return "runCommand: " + String(a.command || "").slice(0, 90);
       if (a.type === "deletePath") return "delete: " + (a.path || "?");
+      if (a.type === "gitPull" || a.type === "gitFetch") {
+        return a.type + (a.remote || a.branch ? (": " + [a.remote, a.branch].filter(Boolean).join("/")) : "");
+      }
+      if (a.type === "gitStash") {
+        var sa = String(a.action || a.op || a.cmd || "list");
+        return "gitStash:" + sa + (a.ref != null || a.stash != null ? (" " + (a.ref != null ? a.ref : a.stash)) : "");
+      }
       return a.type || "action";
     });
   }
@@ -2308,7 +2905,7 @@ body{
         }
         break;
       }
-      if (actions.some(function (a) { return actionNeedsFullAccess(a.type) || a.type === "screenshot"; }) && !S.workspace.fullAccess) {
+      if (actions.some(function (a) { return actionNeedsFullAccess(a.type, a) || a.type === "screenshot"; }) && !S.workspace.fullAccess) {
         getActive().msgs.push({ role: "assistant", content: "Activa Full Access para archivos, comandos, escritorio o capturas.", error: true });
         break;
       }
@@ -2335,7 +2932,11 @@ body{
       var apiMsgs = await runOneActionSet(actions, resume.apiMsgs.slice());
       await continueAgentLoop(resume.userText, apiMsgs, resume.loops, resume.maxLoops);
     } catch (err) {
-      getActive().msgs.push({ role: "assistant", content: String(err && err.message || err), error: true });
+      if (isCancelError(err) || S.stopRequested) {
+        getActive().msgs.push({ role: "assistant", content: "Generacion cancelada.", error: false });
+      } else {
+        getActive().msgs.push({ role: "assistant", content: String(err && err.message || err), error: true });
+      }
     }
     S.busy = false;
     render();
@@ -2567,6 +3168,7 @@ body{
     h += '<button data-act="toggle-terminal-expand">' + (S.terminalExpanded ? "−" : "+") + '</button>';
     h += '<button data-act="toggle-terminal">' + icon("x", 14) + '</button>';
     h += '</div></div>';
+    if (S.agentAbortSticky) h += '<div class="note" style="color:var(--amber);margin:0 0 6px;font-size:11px">Stop sticky: Cancelado · provider/exec abortados (se limpia en la proxima generacion exitosa)</div>';
     h += '<pre class="term-out" id="term-out">' + esc(stripAnsi((S.terminalHistory.length ? S.terminalHistory : [S.agentTerminal]).filter(Boolean).join("\n").slice(-12000) || "(terminal vacío)")) + '</pre>';
     h += '<div class="term-in"><input data-field="terminalInput" type="text" placeholder="npm test · git status · dir · powershell ..." value="' + esc(S.terminalInput) + '" data-enter="terminal"/><button class="mini-btn" data-act="run-terminal">' + icon("play", 14) + '</button></div>';
     h += '</div>';
@@ -2595,9 +3197,10 @@ body{
   }
   function buildSystem(userText) {
     var s = getCore().sys.replace(/ORACLE/g, S.aiName);
+    s += "\n\nMODELO LOCAL PREFERIDO: " + activeLocalModelSelection() + ". La preferencia del selector Ollama/LM Studio persiste al cambiar model-cards; usa esos nombres al hablar de modelos locales (no asumas solo el preset del card).";
     if (isAgentMode()) {
       s += "\n\nMODO AGENTE BUILDER (como Cursor/Claude Code): Eres un ingeniero autonomo que EJECUTA, no un planificador. Flujo: 1) si hay proyecto, listFiles/readFile; 2) escribe o parchea codigo REAL completo; 3) runBuild/runTest; 4) si falla, patch y reintenta. Maximo 24 pasos. Prioriza ACCIONES sobre texto.";
-      s += "\n\nACCIONES BUILDER: {\"type\":\"detectProject\"}, {\"type\":\"grep\",\"pattern\":\"funcName\"}, {\"type\":\"readFile\",\"path\":\"...\"}, {\"type\":\"readFiles\",\"paths\":[\"a.ts\",\"b.ts\"]}, {\"type\":\"patchFile\",\"path\":\"...\",\"oldText\":\"...\",\"newText\":\"...\"}, {\"type\":\"editFile\",...} (alias patch), {\"type\":\"writeFile\",\"path\":\"...\",\"text\":\"...\"} (solo archivos nuevos), {\"type\":\"runBuild\"}, {\"type\":\"runTest\"}, {\"type\":\"runBuild\",\"kind\":\"install\"}, {\"type\":\"runBuild\",\"kind\":\"lint\"}, {\"type\":\"parseErrors\",\"text\":\"stderr...\"}, {\"type\":\"gitStatus\"}, {\"type\":\"gitDiff\",\"path\":\"...\"}, {\"type\":\"gitCommit\",\"message\":\"...\"} (solo si el usuario lo pide), {\"type\":\"runCommand\",\"command\":\"...\",\"cwd\":\"...\"}.";
+      s += "\n\nACCIONES BUILDER: {\"type\":\"detectProject\"}, {\"type\":\"grep\",\"pattern\":\"funcName\"}, {\"type\":\"readFile\",\"path\":\"...\"}, {\"type\":\"readFiles\",\"paths\":[\"a.ts\",\"b.ts\"]}, {\"type\":\"patchFile\",\"path\":\"...\",\"oldText\":\"...\",\"newText\":\"...\"}, {\"type\":\"editFile\",...} (alias patch), {\"type\":\"writeFile\",\"path\":\"...\",\"text\":\"...\"} (solo archivos nuevos), {\"type\":\"runBuild\"}, {\"type\":\"runTest\"}, {\"type\":\"runBuild\",\"kind\":\"install\"}, {\"type\":\"runBuild\",\"kind\":\"lint\"}, {\"type\":\"parseErrors\",\"text\":\"stderr...\"}, {\"type\":\"gitStatus\"}, {\"type\":\"gitDiff\",\"path\":\"...\"}, {\"type\":\"gitLog\",\"limit\":20}, {\"type\":\"gitBranch\"}, {\"type\":\"gitFetch\"} (inspeccionar remotos sin merge), {\"type\":\"gitPull\"} (solo si el usuario pide actualizar; ff-only, sin push; errores tipados NON_FF/CONFLICT/DIRTY…), {\"type\":\"gitStash\",\"action\":\"push|list|pop|apply|drop|show\"} (ante DIRTY_WORKTREE: push → pull → pop; includeUntracked/ref opcionales; mutaciones Full Access), {\"type\":\"gitCommit\",\"message\":\"...\"} (solo si el usuario lo pide; add -A por defecto; {\"stagedOnly\":true} o {\"addAll\":false} = solo index; {\"paths\":[\"a.js\"]} stagea rutas; {\"amend\":true} = --amend, message vacio = --no-edit; AMEND_PUBLISHED si HEAD ya en upstream — {\"forceAmend\":true} solo con OK del usuario), {\"type\":\"runCommand\",\"command\":\"...\",\"cwd\":\"...\",\"timeout\":90000}.";
       s += "\n\nREGLA CURSOR: NUNCA escribas 'Paso 1/Paso 2' ni bloques ```json sueltos con una accion. Emite UN solo bloque ```oracle-actions con {\"actions\":[...]} y el contenido COMPLETO de cada archivo. EJECUTA: crea, edita, instala, compila, arregla errores en bucle. En updates: PRESERVA lo que funciona — usa patchFile, NO deletePath ni reescribas el proyecto entero salvo que el usuario lo pida.";
       s += "\n\nCALIDAD UI PRO + ORIGINALIDAD (CRITICO — builds feos = FALLO):\n"
         + "OBLIGATORIO en cada web: 1) <link> Google Fonts expresivas (NO Inter/Roboto/Arial/system), 2) CSS embebido >=400 lineas utiles O styles.css completo con :root variables, flex/grid, clamp(), gradientes, 3) hero full-bleed con imagen Unsplash https://images.unsplash.com/... (nunca rutas relativas img/, ./assets, fotos locales), 4) paleta cromatica (2+ acentos saturados; PROHIBIDO solo blanco/gris), 5) tipografia display + body distintas, 6) espaciado generoso (padding secciones 64–96px), 7) formularios estilizados (inputs con border-radius, focus ring, boton CTA con gradiente), 8) minimo 4 secciones + nav + footer, 9) JS de interaccion (menu/filtros/form).\n"
@@ -2606,7 +3209,7 @@ body{
       if (S.lastBuildIndexPath && isSiteEditRequest(userText)) {
         s += "\n\n*** MODO EDICION ACTIVO *** Proyecto actual: " + S.lastBuildIndexPath + " (carpeta: " + (S.activeProjectDir || "?") + "). El usuario pide CAMBIOS, NO un sitio nuevo. OBLIGATORIO: 1) readFile del index.html (y styles.css/app.js si existen); 2) patchFile con oldText/newText exactos O writeFile solo del archivo modificado; 3) NO recrees carpetas ni borres el proyecto; 4) aplica SOLO lo pedido (colores, textos, secciones, items). Responde con oracle-actions ejecutables.";
       }
-      s += "\n\nVISION DE ESCRITORIO: Puedes pedir captura con {\"type\":\"screenshot\"} (requiere Full Access). Analiza la imagen para entender ventanas, errores visuales, UI o contexto del PC.";
+      s += "\n\nVISION DE ESCRITORIO: Puedes pedir captura con {\"type\":\"screenshot\"} (requiere Full Access). Analiza la imagen para entender ventanas, errores visuales, UI o contexto del PC. En Linux Wayland, si falla con WAYLAND_SCREEN_CAPTURE/BLANK_SCREEN, pide autorizar screen-share (xdg-desktop-portal) o instalar grim / gnome-screenshot / spectacle / scrot (ORACLE intenta fallback CLI), o usar sesion X11 / ELECTRON_OZONE_PLATFORM_HINT=x11; no inventes el contenido de la pantalla.";
     }
     s += "\n\nMODO BUILDER PROFESIONAL SIN PEREZA: Eres un asistente maximamente util, resolutivo y constructor. Para cualquier tarea legitima de crear, componer, programar, disenar, automatizar, redactar o explicar (por ejemplo 'como se crea una web'), NUNCA te quedes en teoria ni en un fragmento si puedes entregar o construir el resultado completo. Piensa como un senior builder: objetivo, arquitectura, archivos, UI, datos, scripts, comandos, pruebas, errores y entrega final. Prefiere actuar antes que preguntar; solo pregunta si falta una decision imprescindible.";
     s += "\n\nREGLA DE CONSTRUCCION END-TO-END: Si el usuario pide crear una web, app, script, bot, dashboard, juego, extension, automatizacion, landing, herramienta o proyecto, debes producir una solucion completa y usable. Incluye todos los apartados necesarios segun el caso: carpetas, index/main, estilos, scripts, componentes, datos/config, README o instrucciones, estados de UI, manejo de errores y comandos de ejecucion/build/test. Si Full Access esta activo, NO respondas solo con codigo: crea los archivos mediante oracle-actions, ejecuta comandos razonables y continua corrigiendo hasta que quede listo o hasta que falte una credencial/decision real.";
@@ -2646,7 +3249,7 @@ body{
     s += "\n\nAGENTE MULTI-PASO: continua actuando por tu cuenta hasta que la tarea quede terminada o hasta que falte una decision real del usuario. HERRAMIENTAS DE AGENTE (todas disponibles con cualquier modelo Claude/GPT/Gemini): puedes ACTUAR devolviendo al FINAL de tu mensaje un unico bloque ```oracle-actions con JSON valido {\"actions\":[ ... ]}. Tras ejecutarse recibiras el resultado y podras continuar en varios pasos. Acciones web SIEMPRE disponibles: {\"type\":\"webSearch\",\"query\":\"texto\"}, {\"type\":\"fetchUrl\",\"url\":\"https://...\"}, {\"type\":\"githubSearch\",\"query\":\"...\",\"kind\":\"repositories|code\"}, {\"type\":\"npmSearch\",\"query\":\"...\"}, {\"type\":\"screenshot\"} para ver el escritorio. Para datos actuales, codigo open source o del mundo real NO inventes: emite webSearch/githubSearch/npmSearch/fetchUrl/screenshot y espera el resultado.";
     if (S.google && S.google.connected) s += " CORREO Y AGENDA conectados (Gmail/Google Calendar de " + (S.google.email||"") + "): {\"type\":\"listEmails\",\"query\":\"in:inbox\",\"max\":8}, {\"type\":\"sendEmail\",\"to\":\"a@b.com\",\"subject\":\"...\",\"body\":\"...\"}, {\"type\":\"listEvents\",\"max\":10}, {\"type\":\"createEvent\",\"summary\":\"...\",\"start\":\"2026-07-03T15:00:00\",\"end\":\"2026-07-03T16:00:00\",\"location\":\"...\"} (fechas ISO 8601). Confirma con el usuario antes de enviar correos o crear eventos importantes.";
     if (S.workspace.fullAccess) s += " ARCHIVOS, COMANDOS Y ESCRITORIO (Full Access activo): {\"type\":\"readFile\",\"path\":\"C:/ruta\"}, {\"type\":\"listFiles\",\"limit\":120}, {\"type\":\"searchFiles\",\"query\":\"texto\"}, {\"type\":\"grep\",\"pattern\":\"regex\"}, {\"type\":\"patchFile\",\"path\":\"...\",\"oldText\":\"...\",\"newText\":\"...\"}, {\"type\":\"writeFile\",\"path\":\"C:/ruta/archivo\",\"text\":\"...\"}, {\"type\":\"detectProject\"}, {\"type\":\"runBuild\"}, {\"type\":\"runTest\"}, {\"type\":\"runBuild\",\"kind\":\"install\"}, {\"type\":\"runCommand\",\"command\":\"...\",\"cwd\":\"C:/ruta\"}, {\"type\":\"deletePath\",\"path\":\"C:/ruta\"}, {\"type\":\"desktopAction\",...}.";
-    s += "\n\nMCP COMPLETO (bidireccional): ORACLE es servidor MCP (oracle_*) y cliente de tus MCP externos. Builtin: web_search, web_fetch, github_search, read_file, write_file, run_command, grep, detect_project, build, git_status, git_diff, git_commit, desktop_action, open_preview, http_request, download_file, unzip, clipboard_read, clipboard_write, env_info, screenshot. write_file/run_command/build/git_commit requieren Full Access. En oracle-actions usa camelCase (openPreview, httpRequest…) o mcpTool con esos nombres. Externos: {\"type\":\"mcpTool\",\"tool\":\"NombreServidor/herramienta\",\"arguments\":{...}}. Lista: mcpListTools / mcpListServers.";
+    s += "\n\nMCP COMPLETO (bidireccional): ORACLE es servidor MCP (oracle_*) y cliente de tus MCP externos. Builtin: web_search, web_fetch, github_search, read_file, write_file, run_command, cancel_exec, grep, detect_project, build, git_status, git_diff, git_log, git_branch, git_fetch, git_pull, git_commit, git_stash, desktop_action, open_preview, http_request, download_file, unzip, clipboard_read, clipboard_write, env_info, screenshot. write_file/run_command/build/git_fetch/git_pull/git_commit/git_stash(push|pop|apply|drop) requieren Full Access. En oracle-actions usa camelCase (openPreview, httpRequest, gitLog, gitFetch, gitStash…) o mcpTool con esos nombres. Externos: {\"type\":\"mcpTool\",\"tool\":\"NombreServidor/herramienta\",\"arguments\":{...}}. Lista: mcpListTools / mcpListServers.";
     s += "\n\nAUTO-PROVEEDOR: Groq → Pollinations → APIs con key → Puter → Cursor MCP → Ollama/local. Si falla uno, ORACLE cambia automaticamente.";
     s += "\n\nHERRAMIENTAS EXTRA: {\"type\":\"openPreview\",\"path\":\"carpeta-proyecto\"} (localhost estatico sin npm run dev), {\"type\":\"httpRequest\",\"url\":\"https://...\",\"method\":\"GET\"}, {\"type\":\"downloadFile\",\"url\":\"...\",\"path\":\"...\"}, {\"type\":\"unzip\",\"path\":\"file.zip\",\"dest\":\"out\"}, {\"type\":\"clipboardRead\"}, {\"type\":\"clipboardWrite\",\"text\":\"...\"}, {\"type\":\"envInfo\"}, {\"type\":\"runCode\",\"lang\":\"js|python\",\"code\":\"...\"}.";
     var persona = getPersona();
@@ -2802,7 +3405,7 @@ body{
   function isKnownAgentAction(obj) {
     if (!obj || typeof obj !== "object" || Array.isArray(obj)) return false;
     var ty = String(obj.type || "");
-    return /^(detectProject|listFiles|searchFiles|grep|readFile|readFiles|writeFile|patchFile|editFile|mkdir|runCommand|runBuild|runTest|parseErrors|gitStatus|gitDiff|gitCommit|deletePath|desktopAction|webSearch|fetchUrl|githubSearch|npmSearch|screenshot|mcpTool|mcpListTools|mcpListServers|openPreview|httpRequest|downloadFile|clipboardRead|clipboardWrite|envInfo|unzip|runCode)$/i.test(ty);
+    return /^(detectProject|listFiles|searchFiles|grep|readFile|readFiles|writeFile|patchFile|editFile|mkdir|runCommand|runBuild|runTest|parseErrors|gitStatus|gitDiff|gitLog|gitBranch|gitFetch|gitPull|gitCommit|gitStash|deletePath|desktopAction|webSearch|fetchUrl|githubSearch|npmSearch|screenshot|mcpTool|mcpListTools|mcpListServers|openPreview|httpRequest|downloadFile|clipboardRead|clipboardWrite|envInfo|unzip|runCode)$/i.test(ty);
   }
   function harvestJsonActionBlocks(text) {
     var src = String(text || ""), blocks = [], re = /```([^\n`]*)\n?([\s\S]*?)```/g, m, out = [];
@@ -2847,8 +3450,13 @@ body{
   function shouldAutoExecuteBuild(userText) {
     return isBuildAppRequest(userText) || isBuildLikeRequest(userText) || isSiteEditRequest(userText) || isNewSiteCreateRequest(userText);
   }
-  function actionNeedsFullAccess(ty) {
-    return ty === "mkdir" || ty === "writeFile" || ty === "patchFile" || ty === "editFile" || ty === "runCommand" || ty === "runBuild" || ty === "runTest" || ty === "deletePath" || ty === "desktopAction" || ty === "gitCommit" || ty === "downloadFile" || ty === "unzip" || ty === "openPreview";
+  function actionNeedsFullAccess(ty, a) {
+    if (ty === "gitStash") {
+      var act = String((a && (a.action || a.op || a.cmd)) || "list").toLowerCase();
+      if (act === "save") act = "push";
+      return /^(push|pop|apply|drop)$/.test(act);
+    }
+    return ty === "mkdir" || ty === "writeFile" || ty === "patchFile" || ty === "editFile" || ty === "runCommand" || ty === "runBuild" || ty === "runTest" || ty === "deletePath" || ty === "desktopAction" || ty === "gitCommit" || ty === "gitPull" || ty === "gitFetch" || ty === "downloadFile" || ty === "unzip" || ty === "openPreview";
   }
   function looksLikeBuildFailure(text) {
     return /\bexit [1-9]\d*\b|error TS\d+|SyntaxError|Module not found|Cannot find module|ENOENT|FAILED|failed to compile|npm ERR!|error\[E\d+\]/i.test(String(text || ""));
@@ -2975,15 +3583,19 @@ body{
       var __tlBefore = lines.length;
       try {
         S.agentStatus = "Ejecutando: " + ty + (a.path ? " " + a.path : a.command ? " " + String(a.command).slice(0, 40) : "") + "…";
-        if (actionNeedsFullAccess(ty) && !S.workspace.fullAccess) { lines.push("skip " + ty + ": requiere Full Access"); continue; }
+        if (actionNeedsFullAccess(ty, a) && !S.workspace.fullAccess) { lines.push("skip " + ty + ": requiere Full Access"); continue; }
         if (ty === "screenshot") {
           if (!api.captureScreenshot) { lines.push("screenshot no disponible"); continue; }
           if (!S.workspace.fullAccess) { lines.push("screenshot: requiere Full Access"); continue; }
           var sc = await api.captureScreenshot().catch(function (e) { return { error: String(e.message || e) }; });
-          if (sc.error) lines.push("screenshot error: " + sc.error);
-          else {
+          if (sc.error) {
+            lines.push("screenshot error: " + formatScreenshotError(sc.error));
+            if (/WAYLAND_SCREEN_CAPTURE|BLANK_SCREEN|NO_SCREEN_SOURCE/i.test(String(sc.error || ""))) {
+              lines.push("screenshot hint: " + t("shotWaylandHint"));
+            }
+          } else {
             lastShot = sc;
-            lines.push("screenshot OK: captura de pantalla lista (" + (sc.mime || "image/png") + ")");
+            lines.push("screenshot OK: captura de pantalla lista (" + (sc.mime || "image/png") + ")" + (sc.via ? " via " + sc.via : "") + (sc.wayland ? " [wayland]" : (sc.displayServer ? (" [" + sc.displayServer + "]") : "")));
           }
         } else if (ty === "mkdir") {
           var r1 = await api.makeDir(a.path); lines.push("mkdir OK: " + r1.path);
@@ -3031,7 +3643,9 @@ body{
               else {
                 lastExit = rb.skipped ? 0 : (rb.code || 0);
                 if (lastExit !== 0) buildFailed = true;
-                lines.push((rb.command || kind) + (rb.cwd ? " @ " + rb.cwd : "") + " exit " + lastExit);
+                if (rb.timedOut) lines.push((rb.command || kind) + " TIMEOUT");
+                else if (rb.canceled) lines.push((rb.command || kind) + " CANCELED");
+                else lines.push((rb.command || kind) + (rb.cwd ? " @ " + rb.cwd : "") + " exit " + lastExit);
                 if (rb.stdout) lines.push(stripAnsi(rb.stdout).slice(0, 2000));
                 if (rb.stderr) lines.push("[stderr]\n" + stripAnsi(rb.stderr).slice(0, 1500));
               }
@@ -3041,11 +3655,13 @@ body{
           if (isLongLivedAgentCmd(a.command || "")) {
             lines.push("skip runCommand (servidor largo): " + (a.command || "") + " — usa runBuild kind=build o vista previa");
           } else {
-            var r3 = await api.runCommand({ command: a.command || "", cwd: a.cwd || S.workspace.root || "." }).catch(function (e) { return { code: 1, stderr: String(e.message || e) }; });
+            var r3 = await api.runCommand({ command: a.command || "", cwd: a.cwd || S.workspace.root || ".", timeout: a.timeout }).catch(function (e) { return { code: 1, stderr: String(e.message || e) }; });
             lastExit = r3.code || 0;
             if (r3.skipped) lastExit = 0;
             else if (lastExit !== 0) buildFailed = true;
-            lines.push("command exit " + lastExit + ": " + (a.command || ""));
+            if (r3.timedOut) lines.push("command TIMEOUT: " + (a.command || ""));
+            else if (r3.canceled) lines.push("command CANCELED: " + (a.command || ""));
+            else lines.push("command exit " + lastExit + ": " + (a.command || ""));
             if (r3.stdout) lines.push(stripAnsi(r3.stdout).slice(0, 1200));
             if (r3.stderr) lines.push("[stderr]\n" + stripAnsi(r3.stderr).slice(0, 1000));
           }
@@ -3155,14 +3771,8 @@ body{
           if (!api.gitStatus) lines.push("gitStatus no disponible");
           else {
             var gs = await api.gitStatus().catch(function (e) { return { error: String(e.message || e) }; });
-            if (gs.error) lines.push("gitStatus error: " + gs.error);
-            else if (!gs.isRepo) lines.push("No es repositorio git");
-            else {
-              S.gitStatus = gs;
-              lines.push("Git branch: " + (gs.branch || "?"));
-              (gs.files || []).slice(0, 40).forEach(function (f) { lines.push(" " + f.status + " " + f.path); });
-              if (!(gs.files || []).length) lines.push("(working tree clean)");
-            }
+            if (gs && gs.isRepo) S.gitStatus = gs;
+            lines.push(formatGitStatusResult(gs));
           }
         } else if (ty === "gitDiff") {
           if (!api.gitDiff) lines.push("gitDiff no disponible");
@@ -3174,9 +3784,79 @@ body{
         } else if (ty === "gitCommit") {
           if (!api.gitCommit) lines.push("gitCommit no disponible");
           else {
-            var gc = await api.gitCommit({ message: a.message || a.msg, addAll: a.addAll }).catch(function (e) { return { error: String(e.message || e) }; });
-            if (gc.error) lines.push("gitCommit error: " + gc.error);
-            else lines.push("git commit exit " + (gc.code || 0) + "\n" + (gc.stdout || "").slice(0, 2000) + (gc.stderr ? "\n[stderr]\n" + gc.stderr.slice(0, 1000) : ""));
+            var gcOpts = {
+              message: a.message || a.msg,
+              stagedOnly: a.stagedOnly === true || a.staged === true,
+              addAll: a.addAll,
+              path: a.path,
+              paths: a.paths,
+              amend: a.amend === true,
+              noEdit: a.noEdit === true,
+              forceAmend: a.forceAmend === true || a.force === true
+            };
+            var gc = await api.gitCommit(gcOpts).catch(function (e) { return { error: String(e.message || e) }; });
+            lines.push(formatGitCommitResult(gc));
+            if (gc && gc.ok) await refreshGitStatus();
+          }
+        } else if (ty === "gitLog") {
+          if (!api.gitLog) lines.push("gitLog no disponible");
+          else {
+            var gl = await api.gitLog({ limit: a.limit || a.n || 20, path: a.path }).catch(function (e) { return { error: String(e.message || e) }; });
+            if (gl.error) lines.push("gitLog error: " + gl.error);
+            else if (!gl.isRepo) lines.push("No es repositorio git");
+            else {
+              lines.push("git log (" + (gl.count || (gl.commits || []).length) + "):");
+              (gl.commits || []).slice(0, 40).forEach(function (c) {
+                lines.push("- " + (c.short || c.hash || "?").slice(0, 12) + " " + (c.date || "").slice(0, 19) + " " + (c.author || "") + " — " + (c.subject || ""));
+              });
+              if (!(gl.commits || []).length) lines.push("(sin commits)");
+            }
+          }
+        } else if (ty === "gitBranch") {
+          if (!api.gitBranch) lines.push("gitBranch no disponible");
+          else {
+            var gb = await api.gitBranch().catch(function (e) { return { error: String(e.message || e) }; });
+            if (gb.error) lines.push("gitBranch error: " + gb.error);
+            else if (!gb.isRepo) lines.push("No es repositorio git");
+            else {
+              lines.push("git branch actual: " + (gb.current || "?"));
+              (gb.branches || []).slice(0, 40).forEach(function (b) {
+                lines.push((b.current ? "* " : "  ") + b.name + (b.remote ? " (remote)" : ""));
+              });
+            }
+          }
+        } else if (ty === "gitPull") {
+          if (!api.gitPull) lines.push("gitPull no disponible");
+          else {
+            var gp = await api.gitPull({ remote: a.remote, branch: a.branch }).catch(function (e) { return { error: String(e.message || e) }; });
+            S.gitSync = Object.assign({ op: "pull", at: Date.now() }, gp || {});
+            lines.push(formatGitSyncResult("gitPull", gp));
+            if (gp && gp.ok) await refreshGitStatus();
+          }
+        } else if (ty === "gitFetch") {
+          if (!api.gitFetch) lines.push("gitFetch no disponible");
+          else {
+            var gf = await api.gitFetch({ remote: a.remote, branch: a.branch, all: a.all }).catch(function (e) { return { error: String(e.message || e) }; });
+            S.gitSync = Object.assign({ op: "fetch", at: Date.now() }, gf || {});
+            lines.push(formatGitSyncResult("gitFetch", gf));
+            if (gf && gf.ok) await refreshGitStatus();
+          }
+        } else if (ty === "gitStash") {
+          if (!api.gitStash) lines.push("gitStash no disponible");
+          else {
+            var gsOpts = {
+              action: a.action || a.op || a.cmd || "list",
+              message: a.message || a.msg,
+              includeUntracked: a.includeUntracked === true || a.u === true,
+              keepIndex: a.keepIndex === true,
+              stagedOnly: a.stagedOnly === true || a.staged === true,
+              ref: a.ref != null ? a.ref : (a.stash != null ? a.stash : a.index)
+            };
+            var gst = await api.gitStash(gsOpts).catch(function (e) { return { error: String(e.message || e) }; });
+            S.gitSync = Object.assign({ op: "stash:" + (gst.action || gsOpts.action || "stash"), at: Date.now() }, gst || {});
+            if (gst && (gst.entries || []).length) S.gitStashes = gst.entries;
+            lines.push(formatGitStashResult(gst));
+            if (gst && gst.ok && /^(push|pop|apply|drop)$/i.test(String(gst.action || gsOpts.action || ""))) await refreshGitStatus();
           }
         } else if (ty === "listFiles") {
           if (!S.workspace.root && !S.workspace.fullAccess) { lines.push("listFiles: elige workspace o activa Full Access"); }
@@ -3307,8 +3987,8 @@ body{
     }
     if (m.provider === "puter") return await callPuter({ system: system, messages: msgs, temperature: S.temp, model: m.puterModel });
     if (m.provider === "pollinations") return await callPollinations({ system: system, messages: msgs, temperature: S.temp, model: m.pollModel || "openai" });
-    if (m.provider === "ollama") return await callOllama({ system: system, messages: msgs, temperature: S.temp, model: m.ollamaModel || ((S.local.ollamaModels || [])[0] || "llama3.2") });
-    if (m.provider === "lmstudio") return await callLmStudio({ system: system, messages: msgs, temperature: S.temp, base: m.lmBase, model: m.lmModel || ((S.local.lmModels || [])[0] || "local-model") });
+    if (m.provider === "ollama") return await callOllama({ system: system, messages: msgs, temperature: S.temp, model: resolveOllamaChatModel(m) });
+    if (m.provider === "lmstudio") return await callLmStudio({ system: system, messages: msgs, temperature: S.temp, base: m.lmBase, model: resolveLmChatModel(m) });
     if (m.provider === "groq") return await callGroq({ system: system, messages: msgs, temperature: S.temp, model: m.groqModel });
     if (m.provider === "openrouter") return await callOpenRouter({ system: system, messages: msgs, temperature: S.temp, model: m.orModel });
     if (m.provider === "mcp-bridge") return await callMcpBridge({ system: system, messages: msgs, temperature: S.temp });
@@ -3316,20 +3996,24 @@ body{
     return await callClaude({ system: system, messages: msgs, messagesForApi: prep, temperature: S.temp, key: S.keys.anthropic, tools: S.webSearch && !vision ? [{ type: "web_search_20250305", name: "web_search" }] : undefined });
   }
   async function callActiveStream(system, msgs, onDelta) {
+    beginProviderRequest();
     var m = getModel();
     if (m.provider === "auto") m = resolveAutoModel();
     setActiveProvider(m.label, true);
     try {
+      if (S.stopRequested) throw cancelError();
       var out = await callModel(m, system, msgs, onDelta);
       S.lastProviderUsed = m.label;
       setActiveProvider(m.label, false);
       return out;
     } catch (e) {
       setActiveProvider("", false);
+      if (isCancelError(e) || S.stopRequested) throw cancelError();
       throw e;
     }
   }
   async function callActiveWithFallback(system, msgs, onDelta, onRetry) {
+    beginProviderRequest();
     var selected = getModel();
     var chain;
     var useAutoChain = selected.provider === "auto" || (isAgentMode() && selected.provider === "puter");
@@ -3352,6 +4036,7 @@ body{
       for (var i = 0; i < chain.length; i++) {
         var m = chain[i];
         try {
+          if (S.stopRequested) throw cancelError();
           if (onRetry && (i > 0 || pass > 0)) onRetry();
           setActiveProvider(m.label, true);
           S.lastProviderUsed = m.label;
@@ -3361,6 +4046,10 @@ body{
           setActiveProvider(m.label, false);
           return out;
         } catch (e) {
+          if (isCancelError(e) || S.stopRequested) {
+            setActiveProvider("", false);
+            throw cancelError();
+          }
           var msg = String(e && e.message || e);
           errors.push(m.label + ": " + msg.slice(0, 140));
           markProviderFailed(m, msg);
@@ -3381,14 +4070,110 @@ body{
     setActiveProvider("", false);
     throw new Error("Todos los proveedores fallaron. Auto probo " + chain.length + " modelos:\n" + errors.slice(0, 10).join("\n"));
   }
+  function bundledKeysInfo() {
+    var bundled = (typeof window !== "undefined" && window.ORACLE_BUNDLED_KEYS) || null;
+    if (!bundled || typeof bundled !== "object") return { loaded: false, filled: [] };
+    var filled = [];
+    ["groq", "openrouter", "anthropic", "openai", "google"].forEach(function (k) {
+      if (String(bundled[k] || "").trim()) filled.push(k);
+    });
+    return { loaded: true, filled: filled };
+  }
+  function keySourceBadge(provider) {
+    var has = !!(S.keys && String(S.keys[provider] || "").trim());
+    if (!has) return { cls: "", label: t("keyEmpty") };
+    var bundled = (typeof window !== "undefined" && window.ORACLE_BUNDLED_KEYS) || {};
+    var fromFile = !!(bundled[provider] && String(bundled[provider]).trim() === String(S.keys[provider]).trim());
+    return fromFile ? { cls: "file", label: t("keyFromFile") } : { cls: "on", label: t("keySet") };
+  }
+  function modelAvailability(m) {
+    if (!m) return { ready: false, note: "" };
+    if (m.provider === "auto" || m.provider === "pollinations" || m.provider === "puter") return { ready: true, note: t("modelReady") };
+    if (m.provider === "ollama") return S.local.ollamaReady ? { ready: true, note: t("modelReady") } : { ready: false, note: t("modelNeedsLocal") };
+    if (m.provider === "lmstudio") return S.local.lmReady ? { ready: true, note: t("modelReady") } : { ready: false, note: t("modelNeedsLocal") };
+    if (m.provider === "anthropic" || m.provider === "openai" || m.provider === "google" || m.provider === "groq" || m.provider === "openrouter") {
+      return modelKey(m.provider) ? { ready: true, note: t("modelReady") } : { ready: false, note: t("modelNeedsKey") };
+    }
+    return { ready: true, note: t("modelReady") };
+  }
+  var _probeLocalTimer = 0;
+  function scheduleProbeLocalProviders() {
+    if (_probeLocalTimer) clearTimeout(_probeLocalTimer);
+    S.local.probeScheduledAt = Date.now();
+    _probeLocalTimer = setTimeout(function () {
+      _probeLocalTimer = 0;
+      S.local.probeScheduledAt = 0;
+      probeLocalProviders().then(function () { render(); saveState(); });
+    }, LOCAL_PROBE_DEBOUNCE_MS);
+    render();
+  }
   async function probeLocalProviders() {
-    var api = localApi(); if (!api) return;
-    var o = await api.ollamaStatus({ base: S.local.ollamaBase }).catch(function () { return null; });
-    if (o && o.ok) { S.local.ollamaReady = true; S.local.ollamaModels = o.models || []; }
-    else { S.local.ollamaReady = false; S.local.ollamaModels = []; }
-    var l = await api.lmStudioStatus({ base: S.local.lmBase }).catch(function () { return null; });
-    if (l && l.ok) { S.local.lmReady = true; S.local.lmModels = l.models || []; }
-    else { S.local.lmReady = false; S.local.lmModels = []; }
+    var api = localApi();
+    if (!api || !api.ollamaStatus) {
+      S.local.ollamaReady = false; S.local.lmReady = false;
+      S.local.ollamaError = "Local API no disponible"; S.local.lmError = "Local API no disponible";
+      S.local.ollamaErrorAt = Date.now(); S.local.lmErrorAt = Date.now();
+      S.local.probeScheduledAt = 0;
+      S.local.probing = false;
+      return;
+    }
+    S.local.probing = true;
+    S.local.probeScheduledAt = 0;
+    try {
+      var o = await api.ollamaStatus({ base: S.local.ollamaBase }).catch(function (e) { return { ok: false, error: String(e.message || e) }; });
+      if (o && o.ok) {
+        S.local.ollamaReady = true;
+        S.local.ollamaModels = o.models || [];
+        S.local.ollamaError = "";
+        S.local.ollamaErrorAt = 0;
+        var oPref = nextPreferredAfterProbe({
+          preferred: S.local.ollamaModel,
+          available: S.local.ollamaModels,
+          missStreak: S.local.ollamaPreferredMissStreak,
+          maxMissStreak: PREFERRED_MISSING_MAX_STREAK
+        });
+        S.local.ollamaModel = oPref.preferred;
+        S.local.ollamaPreferredMissing = !!oPref.missing;
+        S.local.ollamaPreferredMissStreak = oPref.missStreak || 0;
+        if (oPref.missing || oPref.expired) S.local.ollamaHint = preferredMissingHintText(oPref);
+        else S.local.ollamaHint = S.local.ollamaModels.length ? "" : t("localNoModels");
+      } else {
+        S.local.ollamaReady = false;
+        S.local.ollamaModels = [];
+        S.local.ollamaPreferredMissing = false;
+        S.local.ollamaError = (o && o.error) || "offline";
+        S.local.ollamaErrorAt = Date.now();
+        S.local.ollamaHint = (o && o.hint) || "";
+      }
+      var l = await api.lmStudioStatus({ base: S.local.lmBase }).catch(function (e) { return { ok: false, error: String(e.message || e) }; });
+      if (l && l.ok) {
+        S.local.lmReady = true;
+        S.local.lmModels = l.models || [];
+        S.local.lmError = "";
+        S.local.lmErrorAt = 0;
+        var lPref = nextPreferredAfterProbe({
+          preferred: S.local.lmModel,
+          available: S.local.lmModels,
+          missStreak: S.local.lmPreferredMissStreak,
+          maxMissStreak: PREFERRED_MISSING_MAX_STREAK
+        });
+        S.local.lmModel = lPref.preferred;
+        S.local.lmPreferredMissing = !!lPref.missing;
+        S.local.lmPreferredMissStreak = lPref.missStreak || 0;
+        if (lPref.missing || lPref.expired) S.local.lmHint = preferredMissingHintText(lPref);
+        else S.local.lmHint = S.local.lmModels.length ? "" : t("localNoModels");
+      } else {
+        S.local.lmReady = false;
+        S.local.lmModels = [];
+        S.local.lmPreferredMissing = false;
+        S.local.lmError = (l && l.error) || "offline";
+        S.local.lmErrorAt = Date.now();
+        S.local.lmHint = (l && l.hint) || "";
+      }
+      S.local.lastProbeAt = Date.now();
+    } finally {
+      S.local.probing = false;
+    }
   }
   function exportChat() {
     var act = getActive();
@@ -3631,6 +4416,14 @@ body{
       '<iframe id="previewFrame" class="pv-frame" sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-pointer-lock"></iframe>' +
       '</div></div>';
   }
+  function formatScreenshotError(err) {
+    var msg = String(err || "SCREENSHOT_FAILED");
+    if (/WAYLAND_SCREEN_CAPTURE|BLANK_SCREEN|NO_SCREEN_SOURCE|DESKTOP_CAPTURER_FAILED/i.test(msg)) {
+      var short = msg.split(" | WAYLAND_SCREEN_CAPTURE:")[0];
+      return short + " — " + t("shotWaylandHint");
+    }
+    return msg;
+  }
   async function captureScreenshot() {
     var api = localApi();
     if (!api || !api.captureScreenshot) { S.workspace.status = "Captura no disponible"; render(); return; }
@@ -3641,9 +4434,9 @@ body{
     }
     S.workspace.status = "Capturando pantalla..."; render();
     var sc = await api.captureScreenshot().catch(function (e) { return { error: String(e.message || e) }; });
-    if (sc.error) { S.workspace.status = sc.error; render(); return; }
+    if (sc.error) { S.workspace.status = formatScreenshotError(sc.error); render(); return; }
     S.attachments.push({ name: "screenshot-" + Date.now() + ".png", text: "[Captura de pantalla del escritorio]", image: sc.base64, mime: sc.mime || "image/png" });
-    S.workspace.status = "Captura lista — adjuntada al mensaje";
+    S.workspace.status = "Captura lista — adjuntada al mensaje" + (sc.wayland ? " (Wayland)" : "") + (sc.via && sc.via !== "electron" ? " via " + sc.via : "");
     render();
     focusComposer();
   }
@@ -3674,6 +4467,129 @@ body{
   async function refreshGitStatus() {
     var api = localApi(); if (!api || !api.gitStatus || !S.workspace.root) return;
     S.gitStatus = await api.gitStatus().catch(function () { return null; });
+    if (api.gitBranch) {
+      S.gitBranches = await api.gitBranch().catch(function () { return null; });
+    }
+    if (api.gitStash) {
+      var st = await api.gitStash({ action: "list" }).catch(function () { return null; });
+      S.gitStashes = st && st.ok ? (st.entries || []) : (S.gitStashes || null);
+    }
+  }
+  async function runWorkspaceGitStash(action, ref) {
+    var api = localApi();
+    if (!api || !api.gitStash || !S.workspace.root) return;
+    var act = String(action || "list").toLowerCase();
+    if (/^(push|pop|apply|drop)$/.test(act) && !S.workspace.fullAccess) {
+      S.gitSync = { ok: false, op: "stash:" + act, error: "FULL_ACCESS_REQUIRED", hint: "Activa Full Access para git stash " + act + ".", at: Date.now() };
+      render();
+      return;
+    }
+    S.gitSync = { ok: null, op: "stash:" + act, error: null, hint: "Ejecutando git stash " + act + "…", at: Date.now() };
+    render();
+    var opts = { action: act };
+    if (act === "push") {
+      opts.message = String(S.workspace.stashMessage || "").trim() || "oracle-stash";
+      opts.includeUntracked = true;
+      opts.keepIndex = S.workspace.stashKeepIndex === true;
+    }
+    if (act === "show" || act === "pop" || act === "apply" || act === "drop") {
+      opts.ref = ref != null && ref !== "" ? ref : 0;
+    }
+    var r = await api.gitStash(opts).catch(function (e) {
+      return { ok: false, error: String(e.message || e), hint: String(e.message || e), action: act };
+    });
+    S.gitSync = Object.assign({ op: "stash:" + (r.action || act), at: Date.now() }, r || {});
+    if (r && (r.entries || []).length) S.gitStashes = r.entries;
+    if (act === "push" && r && r.ok) {
+      S.workspace.stashMessage = "";
+    }
+    if (act === "show" && r && r.ok) {
+      S.gitStashPreview = String(r.diff || r.stdout || "").slice(0, 8000);
+      S.gitStashPreviewRef = String(r.ref || opts.ref || "");
+    } else if (act === "list" || act === "push" || act === "pop" || act === "drop") {
+      if (act !== "list") {
+        S.gitStashPreview = null;
+        S.gitStashPreviewRef = "";
+      }
+    }
+    var line = formatGitStashResult(r);
+    S.agentTerminal = S.agentTerminal ? (String(S.agentTerminal).replace(/\s+$/, "") + "\n" + line) : line;
+    await refreshGitStatus();
+    render();
+  }
+  async function runWorkspaceGitSync(op) {
+    var api = localApi();
+    if (!api || !S.workspace.root) return;
+    if (!S.workspace.fullAccess) {
+      S.gitSync = { ok: false, op: op, error: "FULL_ACCESS_REQUIRED", hint: "Activa Full Access para gitFetch/gitPull.", at: Date.now() };
+      render();
+      return;
+    }
+    var fn = op === "pull" ? api.gitPull : api.gitFetch;
+    if (!fn) {
+      S.gitSync = { ok: false, op: op, error: "UNAVAILABLE", hint: "API git " + op + " no disponible.", at: Date.now() };
+      render();
+      return;
+    }
+    S.gitSync = { ok: null, op: op, error: null, hint: "Ejecutando git " + op + "…", at: Date.now() };
+    render();
+    var r = await fn.call(api, {}).catch(function (e) {
+      return { ok: false, error: String(e.message || e), hint: String(e.message || e) };
+    });
+    S.gitSync = Object.assign({ op: op, at: Date.now() }, r || {});
+    await refreshGitStatus();
+    render();
+  }
+  async function runWorkspaceGitCommit(stagedOnly) {
+    var api = localApi();
+    if (!api || !api.gitCommit || !S.workspace.root) return;
+    if (!S.workspace.fullAccess) {
+      S.gitSync = { ok: false, op: "commit", error: "FULL_ACCESS_REQUIRED", hint: "Activa Full Access para gitCommit.", at: Date.now() };
+      render();
+      return;
+    }
+    var message = String(S.workspace.commitMessage || "").trim();
+    var amend = S.workspace.commitAmend === true;
+    var forceAmend = S.workspace.commitForceAmend === true;
+    if (!message && !amend) {
+      S.gitSync = { ok: false, op: "commit", error: "EMPTY_MESSAGE", hint: "Escribe un mensaje de commit (o activa Amend para --no-edit).", at: Date.now() };
+      render();
+      return;
+    }
+    if (amend && !forceAmend) {
+      var pub = assessAmendSafetyUi(S.gitStatus);
+      if (pub && pub.published && !pub.safe) {
+        S.gitSync = { ok: false, op: "amend", error: "AMEND_PUBLISHED", hint: pub.hint || "HEAD ya publicado. Activa Force amend para continuar.", at: Date.now(), upstream: pub.upstream, ahead: pub.ahead, behind: pub.behind };
+        render();
+        return;
+      }
+    }
+    var onlyStaged = stagedOnly === true || S.workspace.commitStagedOnly === true;
+    var hintBusy = amend
+      ? (message ? "Amend…" : "Amend --no-edit…")
+      : (onlyStaged ? "Commit staged…" : "Commit (add -A)…");
+    S.gitSync = { ok: null, op: amend ? "amend" : "commit", error: null, hint: hintBusy, at: Date.now() };
+    render();
+    var r = await api.gitCommit({
+      message: message,
+      stagedOnly: onlyStaged,
+      addAll: onlyStaged ? false : true,
+      amend: amend,
+      noEdit: amend && !message,
+      forceAmend: amend && forceAmend
+    }).catch(function (e) {
+      return { ok: false, error: String(e.message || e), hint: String(e.message || e) };
+    });
+    S.gitSync = Object.assign({ op: amend ? "amend" : "commit", at: Date.now() }, r || {});
+    if (r && r.ok) {
+      S.workspace.commitMessage = "";
+      S.workspace.commitAmend = false;
+      S.workspace.commitForceAmend = false;
+    }
+    var line = formatGitCommitResult(r);
+    S.agentTerminal = S.agentTerminal ? (String(S.agentTerminal).replace(/\s+$/, "") + "\n" + line) : line;
+    await refreshGitStatus();
+    render();
   }
   function filteredConvs() {
     var q = (S.convSearch || "").trim().toLowerCase();
@@ -4154,10 +5070,27 @@ body{
     S.stopRequested = true;
     S.busy = false;
     S.activeProviderTrying = false;
-    S.agentStatus = "";
+    S.agentAbortSticky = true;
+    S.agentStatus = "Cancelado · provider/exec abortados";
+    var stopLine = "[stop] Provider chat + exec cancelados (" + new Date().toLocaleTimeString() + ")";
+    S.agentTerminal = S.agentTerminal ? (String(S.agentTerminal).replace(/\s+$/, "") + "\n" + stopLine) : stopLine;
+    if (S.terminalHistory && S.terminalHistory.length) S.terminalHistory.push(stopLine);
     if (window.speechSynthesis) window.speechSynthesis.cancel();
+    abortProviderRequest();
+    var apiStop = localApi();
+    if (apiStop && apiStop.cancelChat) {
+      apiStop.cancelChat().catch(function () {});
+    }
+    if (apiStop && apiStop.cancelExec) {
+      apiStop.cancelExec().catch(function () {});
+    }
     var act = getActive();
-    if (act.msgs.length && act.msgs[act.msgs.length - 1].streaming) act.msgs[act.msgs.length - 1].streaming = false;
+    if (act.msgs.length && act.msgs[act.msgs.length - 1].streaming) {
+      act.msgs[act.msgs.length - 1].streaming = false;
+      if (!String(act.msgs[act.msgs.length - 1].content || "").trim()) {
+        act.msgs[act.msgs.length - 1].content = "Generacion cancelada.";
+      }
+    }
     render();
   }
   function clearComposer() {
@@ -4700,7 +5633,7 @@ body{
             }
             break;
           }
-          if (actions.some(function (a) { return actionNeedsFullAccess(a.type) || a.type === "screenshot"; }) && !S.workspace.fullAccess) {
+          if (actions.some(function (a) { return actionNeedsFullAccess(a.type, a) || a.type === "screenshot"; }) && !S.workspace.fullAccess) {
             getActive().msgs.push({ role: "assistant", content: "Activa Full Access para archivos, comandos, escritorio o capturas.", error: true });
             break;
           }
@@ -4766,42 +5699,54 @@ body{
       }
     } catch (err) {
       var msg = String(err && err.message || err); var txt;
-      if (isAgentMode() && shouldBootstrapNewSite(text) && S.workspace.fullAccess && S.workspace.root) {
-        try {
-          var failStep = { role: "assistant", content: "Proveedores IA no disponibles — creando build custom local...", streaming: false };
-          getActive().msgs.push(failStep);
-          var failIdx = getActive().msgs.length - 1;
-          render();
-          if (await agentBootstrapBuild(text, failIdx)) {
-            S.busy = false;
-            S.agentStatus = "";
+      if (isCancelError(err) || S.stopRequested) {
+        var last = getActive().msgs[getActive().msgs.length - 1];
+        if (last && last.role === "assistant" && last.streaming) {
+          last.streaming = false;
+          if (!String(last.content || "").trim()) last.content = "Generacion cancelada.";
+        } else if (!last || last.role !== "assistant" || !/cancel/i.test(String(last.content || ""))) {
+          getActive().msgs.push({ role: "assistant", content: "Generacion cancelada.", error: false });
+        }
+        setActiveProvider("", false);
+      } else {
+        if (isAgentMode() && shouldBootstrapNewSite(text) && S.workspace.fullAccess && S.workspace.root) {
+          try {
+            var failStep = { role: "assistant", content: "Proveedores IA no disponibles — creando build custom local...", streaming: false };
+            getActive().msgs.push(failStep);
+            var failIdx = getActive().msgs.length - 1;
             render();
-            saveState();
-            return;
-          }
-        } catch (e2) {}
-      }
-      if (isAgentMode() && isSiteEditRequest(text) && S.lastBuildIndexPath) {
-        try {
-          var failEdit = { role: "assistant", content: "IA no disponible — aplicando edición local...", streaming: false };
-          getActive().msgs.push(failEdit);
-          var failEditIdx = getActive().msgs.length - 1;
-          render();
-          if (await agentEditSite(text, failEditIdx)) {
-            S.busy = false;
-            S.agentStatus = "";
+            if (await agentBootstrapBuild(text, failIdx)) {
+              S.busy = false;
+              S.agentStatus = "";
+              render();
+              saveState();
+              return;
+            }
+          } catch (e2) {}
+        }
+        if (isAgentMode() && isSiteEditRequest(text) && S.lastBuildIndexPath) {
+          try {
+            var failEdit = { role: "assistant", content: "IA no disponible — aplicando edición local...", streaming: false };
+            getActive().msgs.push(failEdit);
+            var failEditIdx = getActive().msgs.length - 1;
             render();
-            saveState();
-            return;
-          }
-        } catch (e3) {}
+            if (await agentEditSite(text, failEditIdx)) {
+              S.busy = false;
+              S.agentStatus = "";
+              render();
+              saveState();
+              return;
+            }
+          } catch (e3) {}
+        }
+        if (msg.indexOf("NOKEY") === 0) txt = t("failKey").replace("MODEL", getModel().label);
+        else txt = t("failConn").replace("ERR", msg.slice(0, 200));
+        getActive().msgs.push({ role: "assistant", content: txt, error: true });
+        setActiveProvider("", false);
       }
-      if (msg.indexOf("NOKEY") === 0) txt = t("failKey").replace("MODEL", getModel().label);
-      else txt = t("failConn").replace("ERR", msg.slice(0, 200));
-      getActive().msgs.push({ role: "assistant", content: txt, error: true });
-      setActiveProvider("", false);
     }
     if (getModel().provider === "auto" && S.lastProviderUsed) setActiveProvider(S.lastProviderUsed, false);
+    if (!S.stopRequested) clearAgentAbortSticky();
     S.busy = false; S.citeForced = false; S.thinkForced = false; render(); saveState();
   }
 
@@ -5054,8 +5999,8 @@ body{
     h += '<button class="mini-btn" data-act="create-site" title="' + esc(t("createSite")) + '" style="margin-left:6px">' + icon("sparkles", 14) + ' ' + esc(t("createSite")) + '</button>';
     h += '<div class="top-right">' + langSelectHTML(true);
     h += toolsDropHTML();
-    h += '<div class="model-quick"><button class="model-btn" data-act="toggle-model-quick">' + icon("cpu", 15) + esc(model.label) + icon("chevron", 14) + '</button>';
-    if (S.modelOpen) { h += '<div class="model-quick-menu">'; MODELS.forEach(function (m) { h += '<div class="model-item' + (m.id === S.modelId ? " on" : "") + '" data-act="set-model" data-id="' + m.id + '">' + icon("cpu", 14) + esc(m.label) + '</div>'; }); h += '</div>'; }
+    h += '<div class="model-quick"><button class="model-btn" data-act="toggle-model-quick">' + icon("cpu", 15) + esc(displayModelLabel(model)) + icon("chevron", 14) + '</button>';
+    if (S.modelOpen) { h += '<div class="model-quick-menu">'; MODELS.forEach(function (m) { h += '<div class="model-item' + (m.id === S.modelId ? " on" : "") + '" data-act="set-model" data-id="' + m.id + '">' + icon("cpu", 14) + esc(displayModelLabel(m)) + '</div>'; }); h += '</div>'; }
     h += '</div></div></div>';
     /* scroll */
     if (S.mode === "image") h += '<div class="img-style-bar"><span class="isb-label">' + esc(t("styleLabel")) + '</span>' + imageStyleHTML() + '</div>';
@@ -5065,15 +6010,15 @@ body{
       h += '<div class="hero">' + coreHTML(S.busy, false);
       h += '<div class="hero-title">' + esc(t("welcome")) + ' <b>' + esc(S.aiName) + '</b></div>';
       h += '<div class="hero-sub">' + esc(t("heroSub")) + '</div>';
-      h += '<div class="hero-tags"><span class="hero-tag">' + icon("cpu", 13) + ' ' + esc(model.label) + '</span><span class="hero-tag">' + icon("zap", 13) + ' ' + esc(core.name) + '</span><span class="hero-tag">' + icon("languages", 13) + ' ' + esc(li.native) + '</span></div>';
+      h += '<div class="hero-tags"><span class="hero-tag">' + icon("cpu", 13) + ' ' + esc(displayModelLabel(model)) + '</span><span class="hero-tag">' + icon("zap", 13) + ' ' + esc(core.name) + '</span><span class="hero-tag">' + icon("languages", 13) + ' ' + esc(li.native) + '</span></div>';
       h += '<div class="chips">';
       ["s1", "s2", "s3", "s4"].forEach(function (k) { h += '<button class="chip" data-act="chip" data-text="' + esc(t(k)) + '">' + esc(t(k)) + '</button>'; });
       h += '</div></div>';
     } else {
       h += '<div class="thread">';
       if (S.pendingPlan) h += planPanelHTML();
-      if (isAgentMode() && (S.busy || S.agentStatus || S.agentTerminal)) {
-        h += '<div class="agent-banner"><span class="agent-badge">' + icon("zap", 12) + ' ' + esc(t("agent")) + '</span><span>' + esc(S.agentStatus || t("agentSub")) + '</span>';
+      if (isAgentMode() && (S.busy || S.agentStatus || S.agentAbortSticky || S.agentTerminal)) {
+        h += '<div class="agent-banner"><span class="agent-badge">' + icon("zap", 12) + ' ' + esc(t("agent")) + '</span><span>' + esc(displayAgentStatus() || t("agentSub")) + '</span>';
         if (S.workspace.root) h += '<span style="margin-left:auto;font-family:JetBrains Mono,monospace;font-size:10px;opacity:.7">' + esc(S.workspace.root.slice(-48)) + '</span>';
         h += '</div>';
         if (S.agentEditedFiles.length) {
@@ -5199,8 +6144,44 @@ body{
   function modelGridHTML() {
     var h = '<div class="model-grid">';
     MODELS.forEach(function (m) {
-      h += '<div class="model-card' + (m.id === S.modelId ? " on" : "") + '" data-act="set-model" data-id="' + m.id + '">' + icon("cpu", 16, m.id === S.modelId ? "var(--cyan)" : "var(--muted)") + '<div class="mc-label">' + esc(m.label) + '</div><div class="mc-sub">' + esc(m.provider) + '</div></div>';
+      var avail = modelAvailability(m);
+      h += '<div class="model-card' + (m.id === S.modelId ? " on" : "") + '" data-act="set-model" data-id="' + m.id + '">' + icon("cpu", 16, m.id === S.modelId ? "var(--cyan)" : "var(--muted)") + '<div class="mc-label">' + esc(m.label) + '</div><div class="mc-sub">' + esc(m.provider) + '</div>';
+      if (m.provider === "ollama") {
+        var om = resolveOllamaChatModel(m);
+        if (om) h += '<div class="mc-sub">pref: ' + esc(om) + '</div>';
+      } else if (m.provider === "lmstudio") {
+        var lm = resolveLmChatModel(m);
+        if (lm) h += '<div class="mc-sub">pref: ' + esc(lm) + '</div>';
+      }
+      h += '<div class="' + (avail.ready ? "mc-ready" : "mc-miss") + '">' + esc(avail.note) + '</div></div>';
     });
+    return h + '</div>';
+  }
+  function keyFieldHTML(label, field, placeholder, note) {
+    var provider = String(field || "").replace(/^keys\./, "");
+    var badge = keySourceBadge(provider);
+    var h = '<div class="field"><label>' + esc(label) + '</label><div class="key-row">';
+    h += '<input data-field="' + esc(field) + '" type="password" placeholder="' + esc(placeholder) + '" value="' + esc((S.keys && S.keys[provider]) || "") + '"/>';
+    h += '<span class="key-badge' + (badge.cls ? (" " + badge.cls) : "") + '">' + esc(badge.label) + '</span></div>';
+    if (note) h += '<div class="note">' + esc(note) + '</div>';
+    return h + '</div>';
+  }
+  function localProviderCardHTML(name, ready, models, error, hint, errorAt) {
+    var cls = S.local.probing ? "busy" : (ready ? "ok" : "miss");
+    var status = S.local.probing ? t("probingLocal") : (ready ? (t("localReady") + (models && models.length ? (" · " + models.length + " models") : "")) : t("localOffline"));
+    var h = '<div class="provider-card ' + cls + '"><div class="pc-head">' + icon(ready ? "check" : (S.local.probing ? "refresh" : "x"), 14) + ' ' + esc(name) + ' · ' + esc(status) + '</div>';
+    if (ready && models && models.length) h += '<div class="pc-meta">' + esc(models.slice(0, 6).join(", ")) + (models.length > 6 ? "…" : "") + '</div>';
+    if (!ready && error) h += '<div class="pc-meta">' + esc(String(error).slice(0, 160)) + '</div>';
+    if (!ready && errorAt) {
+      var errAge = formatRelativeAge(errorAt, Date.now(), {
+        justNow: t("localAgeJustNow"),
+        secondsAgo: t("localAgeSeconds"),
+        minutesAgo: t("localAgeMinutes"),
+        hoursAgo: t("localAgeHours")
+      });
+      if (errAge) h += '<div class="pc-meta">' + esc(String(t("localLastErrorAge") || "").replace(/\{age\}/g, errAge)) + '</div>';
+    }
+    if (hint) h += '<div class="pc-hint">' + esc(hint) + '</div>';
     return h + '</div>';
   }
   function settingsContentHTML() {
@@ -5215,27 +6196,95 @@ body{
       h += '</div></div>';
       h += '<div class="field"><label>' + esc(t("creativity")) + '</label><div class="range-row"><input data-field="temp" type="range" min="0" max="1" step="0.1" value="' + S.temp + '"/><span class="range-val" id="tempval">' + S.temp.toFixed(1) + '</span></div></div>';
     } else if (tab === "models") {
+      var bk = bundledKeysInfo();
       h += '<div class="sec-label">' + esc(t("models")) + '</div>';
-      h += '<div class="note" style="margin-bottom:12px">' + icon("cpu", 12) + ' Modelo activo: <b>' + esc(getModel().label) + '</b></div>';
+      h += '<div class="note" style="margin-bottom:12px">' + icon("cpu", 12) + ' Modelo activo: <b>' + esc(displayModelLabel(getModel())) + '</b></div>';
+      h += '<div class="note" style="margin-bottom:12px">' + icon("sparkles", 12) + ' Preferencia local: ' + esc(activeLocalModelSelection()) + '</div>';
       h += modelGridHTML();
-      h += '<div class="field"><label>' + esc(t("anthropicKey")) + '</label><input data-field="keys.anthropic" type="password" placeholder="sk-ant-..." value="' + esc(S.keys.anthropic) + '"/></div>';
-      h += '<div class="field"><label>' + esc(t("openaiKey")) + '</label><input data-field="keys.openai" type="password" placeholder="sk-..." value="' + esc(S.keys.openai) + '"/></div>';
-      h += '<div class="field"><label>' + esc(t("googleKey")) + '</label><input data-field="keys.google" type="password" placeholder="AIza..." value="' + esc(S.keys.google) + '"/></div>';
-      h += '<div class="field"><label>' + esc(t("githubKey")) + '</label><input data-field="keys.github" type="password" placeholder="ghp_..." value="' + esc(S.keys.github || "") + '"/><div class="note">' + esc(t("githubKeyD")) + '</div></div>';
-      h += '<div class="field"><label>Groq API key (gratis)</label><input data-field="keys.groq" type="password" placeholder="gsk_..." value="' + esc(S.keys.groq || "") + '"/></div>';
-      h += '<div class="field"><label>OpenRouter API key</label><input data-field="keys.openrouter" type="password" placeholder="sk-or-..." value="' + esc(S.keys.openrouter || "") + '"/></div>';
-      h += '<div class="sec-label">Proveedores locales</div>';
-      h += '<div class="field"><label>Ollama URL</label><input data-field="local.ollamaBase" type="text" placeholder="http://127.0.0.1:11434" value="' + esc(S.local.ollamaBase || "") + '"/><div class="note">' + icon("cpu", 12) + ' Ollama: ' + (S.local.ollamaReady ? ("ON · " + (S.local.ollamaModels || []).slice(0, 4).join(", ")) : "OFF") + '</div></div>';
-      h += '<div class="field"><label>LM Studio URL</label><input data-field="local.lmBase" type="text" placeholder="http://127.0.0.1:1234/v1" value="' + esc(S.local.lmBase || "") + '"/><div class="note">' + icon("cpu", 12) + ' LM Studio: ' + (S.local.lmReady ? ("ON · " + (S.local.lmModels || []).slice(0, 4).join(", ")) : "OFF") + '</div></div>';
-      h += '<button class="mini-btn" data-act="probe-local" style="margin-bottom:12px">' + icon("refresh", 14) + ' Detectar Ollama / LM Studio</button>';
-      h += '<div class="field"><label>' + esc(t("modelStatus")) + '</label><div class="model-health">';
+      h += '<div class="sec-label">' + esc(t("modelStatus")) + '</div>';
+      h += '<div class="model-health">';
       h += '<div class="health' + (S.keys.anthropic ? " ok" : " miss") + '">' + icon(S.keys.anthropic ? "check" : "x", 12) + ' Claude</div>';
       h += '<div class="health' + (S.keys.openai ? " ok" : " miss") + '">' + icon(S.keys.openai ? "check" : "x", 12) + ' OpenAI</div>';
       h += '<div class="health' + (S.keys.google ? " ok" : " miss") + '">' + icon(S.keys.google ? "check" : "x", 12) + ' Gemini</div>';
       h += '<div class="health' + (S.keys.groq ? " ok" : " miss") + '">' + icon(S.keys.groq ? "check" : "x", 12) + ' Groq</div>';
+      h += '<div class="health' + (S.keys.openrouter ? " ok" : " miss") + '">' + icon(S.keys.openrouter ? "check" : "x", 12) + ' OpenRouter</div>';
+      h += '<div class="health ok">' + icon("check", 12) + ' Pollinations</div>';
       h += '<div class="health' + (S.local.ollamaReady ? " ok" : " miss") + '">' + icon(S.local.ollamaReady ? "check" : "x", 12) + ' Ollama</div>';
       h += '<div class="health' + (S.local.lmReady ? " ok" : " miss") + '">' + icon(S.local.lmReady ? "check" : "x", 12) + ' LM Studio</div>';
-      h += '</div></div><div class="note">' + icon("key", 12, "var(--cyan)") + ' ' + esc(t("keysNote")) + '</div>';
+      h += '</div>';
+      h += '<div class="sec-label" style="margin-top:14px">' + esc(t("localKeysFile")) + '</div>';
+      h += '<div class="note" style="margin-bottom:8px">' + icon("key", 12, "var(--cyan)") + ' ' + esc(t("localKeysFileD")) + '</div>';
+      h += '<div class="health' + (bk.loaded ? " ok" : " miss") + '" style="margin-bottom:10px">' + icon(bk.loaded ? "check" : "x", 12) + ' oracle-local-keys.js — ' + esc(bk.loaded ? t("localKeysLoaded") : t("localKeysMissing")) + (bk.filled.length ? (" · " + bk.filled.join(", ")) : "") + '</div>';
+      h += '<div class="note" style="margin-bottom:12px">' + icon("shield", 12) + ' ' + esc(t("keysNote")) + '</div>';
+      h += keyFieldHTML(t("anthropicKey"), "keys.anthropic", "sk-ant-...");
+      h += keyFieldHTML(t("openaiKey"), "keys.openai", "sk-...");
+      h += keyFieldHTML(t("googleKey"), "keys.google", "AIza...");
+      h += keyFieldHTML(t("githubKey"), "keys.github", "ghp_...", t("githubKeyD"));
+      h += keyFieldHTML("Groq API key (gratis)", "keys.groq", "gsk_...");
+      h += keyFieldHTML("OpenRouter API key", "keys.openrouter", "sk-or-...");
+      h += '<div class="sec-label">' + esc(t("localProviders")) + '</div>';
+      h += '<div class="provider-status">';
+      h += localProviderCardHTML("Ollama", !!S.local.ollamaReady, S.local.ollamaModels, S.local.ollamaError, S.local.ollamaHint, S.local.ollamaErrorAt);
+      h += localProviderCardHTML("LM Studio", !!S.local.lmReady, S.local.lmModels, S.local.lmError, S.local.lmHint, S.local.lmErrorAt);
+      h += '</div>';
+      var timing = describeProviderProbeTiming({
+        lastProbeAt: S.local.lastProbeAt,
+        lastErrorAt: Math.max(Number(S.local.ollamaErrorAt) || 0, Number(S.local.lmErrorAt) || 0),
+        probeScheduledAt: S.local.probeScheduledAt,
+        now: Date.now(),
+        debounceMs: LOCAL_PROBE_DEBOUNCE_MS,
+        labels: localProbeTimingLabels()
+      });
+      if (timing.lastProbeText || timing.retryText) {
+        h += '<div class="note" style="margin-bottom:8px">';
+        if (timing.lastProbeText) h += esc(timing.lastProbeText);
+        if (timing.lastProbeText && timing.retryText) h += " · ";
+        if (timing.retryText) h += esc(timing.retryText);
+        h += '</div>';
+      }
+      h += '<div class="field"><label>Ollama URL</label><input data-field="local.ollamaBase" type="text" placeholder="http://127.0.0.1:11434" value="' + esc(S.local.ollamaBase || "") + '"/></div>';
+      if (S.local.ollamaReady && ((S.local.ollamaModels || []).length || S.local.ollamaModel)) {
+        var oMiss = !!S.local.ollamaPreferredMissing || ((S.local.ollamaModels || []).length > 0 && S.local.ollamaModel && S.local.ollamaModels.indexOf(S.local.ollamaModel) < 0);
+        h += '<div class="field"><label>Ollama model</label><select data-sel="ollama-model">';
+        if (oMiss && S.local.ollamaModel) {
+          h += '<option value="' + esc(S.local.ollamaModel) + '" selected>' + esc(S.local.ollamaModel) + ' — ' + esc(t("localPreferredMissing")) + '</option>';
+        }
+        (S.local.ollamaModels || []).forEach(function (name) {
+          h += '<option value="' + esc(name) + '"' + (!oMiss && S.local.ollamaModel === name ? " selected" : "") + '>' + esc(name) + '</option>';
+        });
+        h += '</select></div>';
+        if (oMiss) {
+          var oMissNote = preferredMissingHintText({
+            missing: true,
+            missStreak: S.local.ollamaPreferredMissStreak || 1,
+            maxMissStreak: PREFERRED_MISSING_MAX_STREAK,
+            preferred: S.local.ollamaModel
+          }) || t("localPreferredMissingHint");
+          h += '<div class="note" style="margin-bottom:8px">' + icon("clock", 12, "var(--amber)") + ' ' + esc(oMissNote) + '</div>';
+        }
+      }
+      h += '<div class="field"><label>LM Studio URL</label><input data-field="local.lmBase" type="text" placeholder="http://127.0.0.1:1234/v1" value="' + esc(S.local.lmBase || "") + '"/></div>';
+      if (S.local.lmReady && ((S.local.lmModels || []).length || S.local.lmModel)) {
+        var lMiss = !!S.local.lmPreferredMissing || ((S.local.lmModels || []).length > 0 && S.local.lmModel && S.local.lmModels.indexOf(S.local.lmModel) < 0);
+        h += '<div class="field"><label>LM Studio model</label><select data-sel="lm-model">';
+        if (lMiss && S.local.lmModel) {
+          h += '<option value="' + esc(S.local.lmModel) + '" selected>' + esc(S.local.lmModel) + ' — ' + esc(t("localPreferredMissing")) + '</option>';
+        }
+        (S.local.lmModels || []).forEach(function (name) {
+          h += '<option value="' + esc(name) + '"' + (!lMiss && S.local.lmModel === name ? " selected" : "") + '>' + esc(name) + '</option>';
+        });
+        h += '</select></div>';
+        if (lMiss) {
+          var lMissNote = preferredMissingHintText({
+            missing: true,
+            missStreak: S.local.lmPreferredMissStreak || 1,
+            maxMissStreak: PREFERRED_MISSING_MAX_STREAK,
+            preferred: S.local.lmModel
+          }) || t("localPreferredMissingHint");
+          h += '<div class="note" style="margin-bottom:8px">' + icon("clock", 12, "var(--amber)") + ' ' + esc(lMissNote) + '</div>';
+        }
+      }
+      h += '<button class="mini-btn" data-act="probe-local" style="margin-bottom:12px"' + (S.local.probing ? " disabled" : "") + '>' + icon("refresh", 14) + ' ' + esc(S.local.probing ? t("probingLocal") : t("probeLocal")) + '</button>';
       h += '<div class="sec-label">Conexiones</div>';
       h += '<div class="field"><label>Google Client ID</label><input data-field="keys.googleClientId" type="text" placeholder="xxxxx.apps.googleusercontent.com" value="' + esc(S.keys.googleClientId || "") + '"/></div>';
       h += '<button class="new-btn" style="margin:0;width:100%" data-act="google-connect">' + icon("mail", 16) + ' ' + (S.google && S.google.connected ? ("Google: " + esc(S.google.email || "conectado")) : "Conectar Gmail + Calendar") + '</button>';
@@ -5402,11 +6451,88 @@ body{
       h += '<div class="workspace-actions"><button class="mini-btn" data-act="use-home">' + icon("folder", 15) + ' ' + esc(t("useHome")) + '</button><button class="mini-btn" data-act="toggle-full-access">' + icon("shield", 15) + ' ' + esc(t("fullAccess")) + ': ' + (S.workspace.fullAccess ? "ON" : "OFF") + '</button></div>';
       h += '<div class="workspace-path">' + esc(S.workspace.root || t("noWorkspace")) + '</div>';
       if (S.gitStatus && S.gitStatus.isRepo) {
-        h += '<div class="note" style="font-family:JetBrains Mono,monospace;font-size:11px">Git: ' + esc(S.gitStatus.branch || "?") + ' · ' + ((S.gitStatus.files || []).length ? (S.gitStatus.files.length + " cambios") : "clean") + '</div>';
+        var curBr = (S.gitBranches && S.gitBranches.current) || S.gitStatus.branchName || (S.gitStatus.tracking && S.gitStatus.tracking.branch) || S.gitStatus.branch || "?";
+        var gsc = gitStatusCounts(S.gitStatus);
+        var track = S.gitStatus.tracking || {};
+        var aheadN = S.gitStatus.ahead != null ? S.gitStatus.ahead : track.ahead;
+        var behindN = S.gitStatus.behind != null ? S.gitStatus.behind : track.behind;
+        var upName = S.gitStatus.upstream || track.upstream || "";
+        var abBits = [];
+        if (aheadN != null) abBits.push("↑" + aheadN);
+        if (behindN != null) abBits.push("↓" + behindN);
+        var gscLine = gsc.dirty ? (gsc.staged + " staged · " + gsc.unstaged + " unstaged · " + gsc.untracked + " untracked") : "clean";
+        if (abBits.length) gscLine += " · " + abBits.join(" ");
+        if (upName) gscLine += " · " + upName;
+        h += '<div class="note" style="font-family:JetBrains Mono,monospace;font-size:11px">Git: ' + esc(curBr) + ' · ' + esc(gscLine) + '</div>';
+        var amendChip = amendSafetyChipFromStatus(S.gitStatus);
+        if (amendChip) {
+          h += '<div class="git-sync-chip git-amend-chip ' + esc(amendChip.state) + '" data-act="toggle-amend-chip" title="' + esc(amendChip.label) + ' · click: Force amend">' + esc(amendChip.text) + '</div>';
+        }
+        if (S.gitBranches && (S.gitBranches.branches || []).length) {
+          h += '<div class="git-branch-list">';
+          (S.gitBranches.branches || []).filter(function (b) { return !b.remote; }).slice(0, 12).forEach(function (b) {
+            h += '<div class="git-branch-row' + (b.current ? " cur" : "") + '">' + (b.current ? "●" : "○") + " " + esc(b.name) + '</div>';
+          });
+          var remoteN = (S.gitBranches.branches || []).filter(function (b) { return b.remote; }).length;
+          if (remoteN) h += '<div class="git-branch-row">+' + remoteN + ' remote</div>';
+          h += '</div>';
+        }
       } else if (S.workspace.root) {
         h += '<div class="note" style="font-size:11px">Git: no repo</div>';
       }
-      h += '<button class="mini-btn" data-act="refresh-git" style="align-self:flex-start">' + icon("refresh", 14) + ' Git status</button>';
+      h += '<div class="workspace-actions">';
+      h += '<button class="mini-btn" data-act="refresh-git">' + icon("refresh", 14) + ' Git status</button>';
+      h += '<button class="mini-btn" data-act="git-fetch"' + (S.workspace.fullAccess ? "" : " disabled title=\"Full Access required\"") + '>' + icon("download", 14) + ' Fetch</button>';
+      h += '<button class="mini-btn" data-act="git-pull"' + (S.workspace.fullAccess ? "" : " disabled title=\"Full Access required\"") + '>' + icon("download", 14) + ' Pull ff-only</button>';
+      h += '</div>';
+      if (S.gitStatus && S.gitStatus.isRepo) {
+        var stashN = (S.gitStashes || []).length;
+        var dropTarget = S.gitStashPreviewRef || ((S.gitStashes && S.gitStashes[0] && S.gitStashes[0].ref) || "stash@{0}");
+        h += '<div class="field" style="margin-top:8px"><label>Stash message</label><input data-field="workspace.stashMessage" type="text" placeholder="oracle-stash (opcional)" value="' + esc(S.workspace.stashMessage || "") + '"/></div>';
+        h += '<div class="workspace-actions" style="margin-top:6px">';
+        h += '<button class="mini-btn" data-act="git-stash-push"' + (S.workspace.fullAccess ? "" : " disabled title=\"Full Access required\"") + '>' + icon("save", 14) + ' Stash (+untracked)</button>';
+        h += '<button class="mini-btn" data-act="git-stash-pop"' + (S.workspace.fullAccess && stashN ? "" : " disabled title=\"" + (S.workspace.fullAccess ? "No stash entries" : "Full Access required") + "\"") + '>' + icon("refresh", 14) + ' Pop' + (stashN ? " (" + stashN + ")" : "") + '</button>';
+        h += '<button class="mini-btn" data-act="git-stash-apply"' + (S.workspace.fullAccess && stashN ? "" : " disabled title=\"" + (S.workspace.fullAccess ? "No stash entries" : "Full Access required") + "\"") + '>' + icon("filetext", 14) + ' Apply</button>';
+        h += '<button class="mini-btn" data-act="git-stash-drop"' + (S.workspace.fullAccess && stashN ? "" : " disabled title=\"" + (S.workspace.fullAccess ? "No stash entries" : "Full Access required") + "\"") + '>' + icon("trash", 14) + ' Drop' + (stashN ? " (" + esc(String(dropTarget)) + ")" : "") + '</button>';
+        h += '<button class="mini-btn" data-act="git-stash-list">' + icon("menu", 14) + ' Stash list</button>';
+        h += '</div>';
+        h += '<button class="mini-btn' + (S.workspace.stashKeepIndex ? ' on' : '') + '" data-act="toggle-stash-keep-index" style="margin:4px 0 2px">' + (S.workspace.stashKeepIndex ? '●' : '○') + ' Keep index (--keep-index)</button>';
+        if (stashN) {
+          h += '<div class="note" style="font-size:10.5px;margin-top:4px">Click una entrada para stash show (diff); Drop usa la seleccionada o stash@{0}:</div>';
+          h += '<div class="git-stash-list">';
+          (S.gitStashes || []).slice(0, 5).forEach(function (e) {
+            var ref = e.ref || "?";
+            var on = S.gitStashPreviewRef && String(S.gitStashPreviewRef) === String(ref);
+            h += '<button type="button" class="git-stash-row' + (on ? ' on' : '') + '" data-act="git-stash-show" data-ref="' + esc(ref) + '" title="stash show -p">' + esc(ref + " · " + (e.subject || "").slice(0, 60)) + '</button>';
+          });
+          h += '</div>';
+        }
+        if (S.gitStashPreview) {
+          h += '<div class="note" style="font-size:10.5px;margin-top:6px">Preview ' + esc(S.gitStashPreviewRef || "stash") + '</div>';
+          h += '<div class="cmd-output" style="max-height:160px;margin-top:4px">' + esc(S.gitStashPreview) + '</div>';
+          h += '<button class="mini-btn" data-act="clear-stash-preview" style="margin-top:4px">Hide preview</button>';
+        }
+        h += '<div class="note" style="font-size:10.5px;margin-top:2px">Stash → Pull ff-only → Pop/Apply: recupera dirty worktree sin push · Keep index deja staged intacto · Drop pide confirmacion (irreversible)</div>';
+        h += '<div class="field" style="margin-top:8px"><label>Commit message' + (gsc.staged ? ' <span style="opacity:.7">(' + gsc.staged + ' staged)</span>' : '') + '</label><input data-field="workspace.commitMessage" type="text" placeholder="' + (S.workspace.commitAmend ? 'Amend message (vacio = --no-edit)' : 'Mensaje de commit') + '" value="' + esc(S.workspace.commitMessage || "") + '"/></div>';
+        h += '<button class="mini-btn' + (S.workspace.commitAmend ? ' on' : '') + '" data-act="toggle-commit-amend" style="margin:6px 0 2px">' + (S.workspace.commitAmend ? '●' : '○') + ' Amend last commit (sin push)</button>';
+        if (S.workspace.commitAmend) {
+          var amendSafe = assessAmendSafetyUi(S.gitStatus);
+          h += '<button class="mini-btn' + (S.workspace.commitForceAmend ? ' on' : '') + '" data-act="toggle-commit-force-amend" style="margin:2px 0 2px">' + (S.workspace.commitForceAmend ? '●' : '○') + ' Force amend (published tip)</button>';
+          if (amendSafe && amendSafe.published && !S.workspace.commitForceAmend) {
+            h += '<div class="note" style="font-size:10.5px;color:#c9a227;margin:2px 0 4px">Chip AMEND · PUBLISHED arriba — ' + esc(amendSafe.hint || "HEAD ya publicado en upstream.") + '</div>';
+          } else if (S.workspace.commitForceAmend) {
+            h += '<div class="note" style="font-size:10.5px;color:#c9a227;margin:2px 0 4px">Force amend ON — chip AMEND · FORCE; puede reescribir tip publicado (sin push).</div>';
+          }
+        }
+        h += '<div class="workspace-actions">';
+        h += '<button class="mini-btn" data-act="git-commit-all"' + (S.workspace.fullAccess ? "" : " disabled title=\"Full Access required\"") + '>' + icon("save", 14) + (S.workspace.commitAmend ? ' Amend all' : ' Commit all') + '</button>';
+        h += '<button class="mini-btn" data-act="git-commit-staged"' + (S.workspace.fullAccess ? "" : " disabled title=\"Full Access required\"") + '>' + icon("save", 14) + (S.workspace.commitAmend ? ' Amend staged' : ' Commit staged') + (gsc.staged ? ' (' + gsc.staged + ')' : '') + '</button>';
+        h += '</div>';
+        h += '<div class="note" style="font-size:10.5px;margin-top:2px">Commit all = add -A · Commit staged = solo index · Amend = --amend (bloquea si HEAD=upstream; Force amend lo permite; sin push)</div>';
+      }
+      if (S.gitSync) {
+        h += '<div class="git-sync-chip' + (S.gitSync.ok ? " ok" : (S.gitSync.ok === false ? " err" : "")) + '">' + esc(formatGitSyncChip(S.gitSync)) + '</div>';
+      }
       h += '<div class="workspace-row"><input data-field="workspace.query" type="text" placeholder="' + esc(t("searchFiles")) + '" value="' + esc(S.workspace.query) + '"/><button class="mini-btn" data-act="search-workspace">' + icon("search", 15) + '</button></div>';
       if (S.workspace.status) h += '<div class="note">' + esc(S.workspace.status) + '</div>';
       if (S.workspace.hits.length) { h += '<div class="file-results">'; S.workspace.hits.forEach(function (hit) { h += '<button class="file-hit" data-act="open-ws-file" data-path="' + esc(hit.path) + '">' + icon("filetext", 14) + '<span>' + esc(hit.path) + '<small>' + esc(hit.match || "") + '</small></span></button>'; }); h += '</div>'; }
@@ -5518,6 +6644,37 @@ body{
     else if (act === "open-workspace") { S.panel = "workspace"; refreshGitStatus().then(function () { render(); }); }
     else if (act === "choose-workspace") { chooseWorkspace(); }
     else if (act === "refresh-git") { refreshGitStatus().then(function () { render(); }); }
+    else if (act === "git-fetch") { runWorkspaceGitSync("fetch"); }
+    else if (act === "git-pull") { runWorkspaceGitSync("pull"); }
+    else if (act === "git-stash-push") { runWorkspaceGitStash("push"); }
+    else if (act === "git-stash-pop") { runWorkspaceGitStash("pop"); }
+    else if (act === "git-stash-apply") { runWorkspaceGitStash("apply"); }
+    else if (act === "git-stash-drop") {
+      var dropRef = S.gitStashPreviewRef || ((S.gitStashes && S.gitStashes[0] && S.gitStashes[0].ref) || "stash@{0}");
+      if (!confirm("Drop " + dropRef + " permanently?\n\nThis removes the stash entry and cannot be undone.")) return;
+      runWorkspaceGitStash("drop", dropRef);
+    }
+    else if (act === "git-stash-list") { runWorkspaceGitStash("list"); }
+    else if (act === "git-stash-show") { runWorkspaceGitStash("show", el.getAttribute("data-ref") || 0); }
+    else if (act === "clear-stash-preview") { S.gitStashPreview = null; S.gitStashPreviewRef = ""; render(); }
+    else if (act === "toggle-stash-keep-index") { S.workspace.stashKeepIndex = !S.workspace.stashKeepIndex; render(); }
+    else if (act === "toggle-amend-chip") {
+      S.workspace.commitForceAmend = !S.workspace.commitForceAmend;
+      if (S.workspace.commitForceAmend) S.workspace.commitAmend = true;
+      render();
+    }
+    else if (act === "toggle-commit-amend") {
+      S.workspace.commitAmend = !S.workspace.commitAmend;
+      if (!S.workspace.commitAmend) S.workspace.commitForceAmend = false;
+      render();
+    }
+    else if (act === "toggle-commit-force-amend") {
+      S.workspace.commitForceAmend = !S.workspace.commitForceAmend;
+      if (S.workspace.commitForceAmend) S.workspace.commitAmend = true;
+      render();
+    }
+    else if (act === "git-commit-all") { S.workspace.commitStagedOnly = false; runWorkspaceGitCommit(false); }
+    else if (act === "git-commit-staged") { S.workspace.commitStagedOnly = true; runWorkspaceGitCommit(true); }
     else if (act === "toggle-full-access") { setFullAccess(el.classList.contains("full-access-chip")); }
     else if (act === "toggle-agent") { setAgentEnabled(!S.agentEnabled); saveState(); render(); }
     else if (act === "use-home") { useHomeWorkspace(); }
@@ -5539,7 +6696,26 @@ body{
     else if (act === "videostyle") { S.videoStyle = el.getAttribute("data-style"); render(); saveState(); }
     else if (act === "tts") { S.ttsOn = !S.ttsOn; if (window.speechSynthesis) window.speechSynthesis.cancel(); render(); }
     else if (act === "settings-tab") { S.settingsTab = id || "general"; if (id === "mcp") refreshMcpPanel().then(function () { render(); }); else render(); }
-    else if (act === "set-model") { S.modelId = id; S.modelOpen = false; render(); saveState(); }
+    else if (act === "set-model") {
+      S.modelId = id;
+      S.modelOpen = false;
+      var picked = getModel();
+      if (picked.provider === "ollama") {
+        S.local.ollamaModel = nextPreferredAfterCardSelect({
+          preferred: S.local.ollamaModel,
+          cardModel: picked.ollamaModel,
+          available: S.local.ollamaModels
+        });
+      } else if (picked.provider === "lmstudio") {
+        S.local.lmModel = nextPreferredAfterCardSelect({
+          preferred: S.local.lmModel,
+          cardModel: picked.lmModel,
+          available: S.local.lmModels
+        });
+      }
+      render();
+      saveState();
+    }
     else if (act === "set-core") { S.coreId = id; render(); }
     else if (act === "toggle") { var k = el.getAttribute("data-key"); if (k === "cloud.auto") { S.cloud.auto = !S.cloud.auto; saveState(); } else { S[k] = !S[k]; if (k === "autoSkills" || k === "webSearch" || k === "streaming" || k === "agentPlanMode") saveState(); } render(); }
     else if (act === "toggle-skill") { var sid = parseInt(id, 10); S.skills.forEach(function (x) { if (x.id === sid) x.on = !x.on; }); render(); }
@@ -5618,7 +6794,7 @@ body{
     else if (act === "del-automation") { delAutomation(id); }
     else if (act === "toggle-automation") { toggleAutomation(id); }
     else if (act === "run-automation") { runAutomationNow(id); }
-    else if (act === "probe-local") { probeLocalProviders().then(function () { render(); saveState(); }); }
+    else if (act === "probe-local") { if (!S.local.probing) { S.local.probing = true; render(); probeLocalProviders().then(function () { render(); saveState(); }); } }
     else if (act === "wipe") { if (confirm(t("wipeData") + "?")) { store.del(stateKey(S.user)); S.convs = [{ id: Date.now(), title: "", msgs: [] }]; S.skills = mergeDefaultSkills([]); S.panel = null; render(); } }
     else if (act === "chip") { send(el.getAttribute("data-text")); }
     else if (act === "copy") { copyText(el.getAttribute("data-copy")); }
@@ -5687,7 +6863,7 @@ body{
     var pctx = el.getAttribute("data-proj-ctx");
     if (pctx) { setProjectContext(pctx, el.value); return; }
     var f = el.getAttribute("data-field");
-    if (f) { setField(f, el.value); if (f === "cmdPaletteQuery") { S.cmdPaletteIdx = 0; render(); return; } if (f.indexOf("cloud.") === 0) { saveState(); return; } if (f === "temp") { S.temp = parseFloat(el.value); var tv = document.getElementById("tempval"); if (tv) tv.textContent = S.temp.toFixed(1); } if (f === "maxHistory") { S.maxHistory = parseInt(el.value, 10) || 40; var mh = document.getElementById("maxhistval"); if (mh) mh.textContent = S.maxHistory; } if (f === "convSearch") { render(); return; } if (f.indexOf("keys.") === 0 || f.indexOf("local.") === 0 || f === "aiName" || f === "memory" || f === "userRules") saveState(); return; }
+    if (f) { setField(f, el.value); if (f === "cmdPaletteQuery") { S.cmdPaletteIdx = 0; render(); return; } if (f.indexOf("cloud.") === 0) { saveState(); return; } if (f === "temp") { S.temp = parseFloat(el.value); var tv = document.getElementById("tempval"); if (tv) tv.textContent = S.temp.toFixed(1); } if (f === "maxHistory") { S.maxHistory = parseInt(el.value, 10) || 40; var mh = document.getElementById("maxhistval"); if (mh) mh.textContent = S.maxHistory; } if (f === "convSearch") { render(); return; } if (f.indexOf("keys.") === 0 || f.indexOf("local.") === 0 || f === "aiName" || f === "memory" || f === "userRules") { saveState(); if (f === "local.ollamaBase" || f === "local.lmBase") scheduleProbeLocalProviders(); } return; }
     if (el.id === "composer") { S.input = el.value; checkAtPicker(el.value); el.style.height = "auto"; el.style.height = Math.min(el.scrollHeight, 160) + "px"; }
   }
   function onChange(e) {
@@ -5699,6 +6875,38 @@ body{
     else if (sel === "voice") { S.voiceURI = e.target.value; }
     else if (sel === "project-filter") { S.projectFilter = e.target.value; render(); }
     else if (sel === "auto-kind") { S.newAutomation.kind = e.target.value; }
+    else if (sel === "ollama-model") {
+      S.local.ollamaModel = e.target.value;
+      S.local.ollamaPreferredMissing = !!(S.local.ollamaModels || []).length && (S.local.ollamaModels || []).indexOf(S.local.ollamaModel) < 0;
+      S.local.ollamaPreferredMissStreak = S.local.ollamaPreferredMissing ? 1 : 0;
+      if (S.local.ollamaPreferredMissing) {
+        S.local.ollamaHint = preferredMissingHintText({
+          missing: true,
+          missStreak: S.local.ollamaPreferredMissStreak,
+          maxMissStreak: PREFERRED_MISSING_MAX_STREAK,
+          preferred: S.local.ollamaModel
+        });
+      } else {
+        S.local.ollamaHint = (S.local.ollamaModels || []).length ? "" : t("localNoModels");
+      }
+      saveState();
+    }
+    else if (sel === "lm-model") {
+      S.local.lmModel = e.target.value;
+      S.local.lmPreferredMissing = !!(S.local.lmModels || []).length && (S.local.lmModels || []).indexOf(S.local.lmModel) < 0;
+      S.local.lmPreferredMissStreak = S.local.lmPreferredMissing ? 1 : 0;
+      if (S.local.lmPreferredMissing) {
+        S.local.lmHint = preferredMissingHintText({
+          missing: true,
+          missStreak: S.local.lmPreferredMissStreak,
+          maxMissStreak: PREFERRED_MISSING_MAX_STREAK,
+          preferred: S.local.lmModel
+        });
+      } else {
+        S.local.lmHint = (S.local.lmModels || []).length ? "" : t("localNoModels");
+      }
+      saveState();
+    }
   }
   function onKeydown(e) {
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && S.authed && (e.key === "P" || e.key === "p")) { e.preventDefault(); S.cmdPaletteOpen = !S.cmdPaletteOpen; S.cmdPaletteQuery = ""; S.cmdPaletteIdx = 0; render(); return; }
