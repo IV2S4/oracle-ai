@@ -32,6 +32,10 @@ const {
 } = require("./lib/git-helpers.js");
 const {
   summarizeExecError,
+  UNZIP_TIMEOUT_MS,
+  clampUnzipTimeoutMs,
+  buildUnzipCommand,
+  summarizeUnzipResult,
   detectDisplayServer,
   macosScreenRecordingSettingsUrl,
   macosAccessibilitySettingsUrl,
@@ -2362,7 +2366,7 @@ const ORACLE_BUILTIN_MCP_TOOLS = [
   { name: "open_preview", description: "Servir carpeta estatica y abrir navegador", server: "oracle-builtin" },
   { name: "http_request", description: "HTTP GET/POST generico con timeout + cancel (Stop)", server: "oracle-builtin" },
   { name: "download_file", description: "Descargar URL al workspace (Full Access)", server: "oracle-builtin" },
-  { name: "unzip", description: "Extraer zip en workspace (Full Access)", server: "oracle-builtin" },
+  { name: "unzip", description: "Extraer zip en workspace (Full Access; Stop/cancelExec aborta; timeout tipado)", server: "oracle-builtin" },
   { name: "clipboard_read", description: "Leer portapapeles", server: "oracle-builtin" },
   { name: "clipboard_write", description: "Escribir portapapeles", server: "oracle-builtin" },
   { name: "env_info", description: "OS, Node, npm, Python, Git detectados", server: "oracle-builtin" },
@@ -2419,7 +2423,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.57",
+          version: "2.9.58",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -2713,27 +2717,7 @@ async function executeBuiltinMcpTool(tool, args) {
     return await downloadUrlToWorkspace(args || {});
   }
   if (tool === "unzip") {
-    if (!workspaceRoot) throw new Error("NO_WORKSPACE");
-    if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
-    const zipRel = String(args.path || args.zip || "");
-    const outRel = String(args.dest || args.out || path.dirname(zipRel));
-    const zip = normalizeInside(workspaceRoot, zipRel);
-    const out = normalizeInside(workspaceRoot, outRel);
-    await fsp.mkdir(out, { recursive: true });
-    const cmd = process.platform === "win32"
-      ? `powershell -NoProfile -Command "Expand-Archive -Force -Path '${zip.replace(/'/g, "''")}' -DestinationPath '${out.replace(/'/g, "''")}'"`
-      : `unzip -o ${JSON.stringify(zip)} -d ${JSON.stringify(out)}`;
-    return await new Promise((resolve) => {
-      exec(cmd, { windowsHide: true, timeout: 120000 }, (error, stdout, stderr) => {
-        resolve({
-          ok: !error,
-          code: error && typeof error.code === "number" ? error.code : 0,
-          path: relPath(workspaceRoot, out),
-          stdout: String(stdout || "").slice(0, 4000),
-          stderr: String(stderr || "").slice(0, 4000)
-        });
-      });
-    });
+    return await runUnzip(args || {});
   }
   if (tool === "clipboard_read") {
     return { text: clipboard.readText() || "" };
@@ -2765,7 +2749,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.57",
+      version: "2.9.58",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,
@@ -3054,29 +3038,35 @@ async function downloadUrlToWorkspace(opts = {}) {
 
 ipcMain.handle("workspace:downloadFile", async (_evt, opts = {}) => downloadUrlToWorkspace(opts || {}));
 
-ipcMain.handle("workspace:unzip", async (_evt, opts = {}) => {
+/** Extract a zip via trackedExec so Stop / cancelExec can abort mid-run. */
+async function runUnzip(opts = {}) {
   if (!workspaceRoot) throw new Error("NO_WORKSPACE");
   if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
   const zipRel = String(opts.path || opts.zip || "");
+  if (!zipRel.trim()) {
+    return summarizeUnzipResult(
+      { code: 1, stdout: "", stderr: "NO_ZIP", canceled: false, timedOut: false },
+      { path: "" }
+    );
+  }
   const outRel = String(opts.dest || opts.out || path.dirname(zipRel));
   const zip = normalizeInside(workspaceRoot, zipRel);
   const out = normalizeInside(workspaceRoot, outRel);
   await fsp.mkdir(out, { recursive: true });
-  const cmd = process.platform === "win32"
-    ? `powershell -NoProfile -Command "Expand-Archive -Force -Path '${zip.replace(/'/g, "''")}' -DestinationPath '${out.replace(/'/g, "''")}'"`
-    : `unzip -o ${JSON.stringify(zip)} -d ${JSON.stringify(out)}`;
-  return await new Promise((resolve) => {
-    exec(cmd, { windowsHide: true, timeout: 120000 }, (error, stdout, stderr) => {
-      resolve({
-        ok: !error,
-        code: error && typeof error.code === "number" ? error.code : 0,
-        path: relPath(workspaceRoot, out),
-        stdout: String(stdout || "").slice(0, 4000),
-        stderr: String(stderr || "").slice(0, 4000)
-      });
-    });
+  const cmd = buildUnzipCommand(zip, out, process.platform);
+  const timeout = clampUnzipTimeoutMs(
+    opts.timeout != null ? opts.timeout : UNZIP_TIMEOUT_MS
+  );
+  const result = await trackedExec(cmd, {
+    windowsHide: true,
+    timeout,
+    __stdoutLimit: 4000,
+    __stderrLimit: 4000
   });
-});
+  return summarizeUnzipResult(result, { path: relPath(workspaceRoot, out) });
+}
+
+ipcMain.handle("workspace:unzip", async (_evt, opts = {}) => runUnzip(opts || {}));
 
 ipcMain.handle("desktop:clipboardRead", async () => ({ text: clipboard.readText() || "" }));
 ipcMain.handle("desktop:clipboardWrite", async (_evt, opts = {}) => {

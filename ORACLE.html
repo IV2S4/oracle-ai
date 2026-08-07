@@ -866,7 +866,7 @@ body{
 
   function detectLang() { try { var n = (navigator.language || "es").slice(0, 2).toLowerCase(); for (var i = 0; i < LANGS.length; i++) if (LANGS[i].code === n) return n; return "es"; } catch (e) { return "es"; } }
 
-  var ORACLE_FALLBACK_VERSION = "2.9.57";
+  var ORACLE_FALLBACK_VERSION = "2.9.58";
   var activeProviderAbort = null;
   var LOCAL_PROBE_DEBOUNCE_MS = 450;
   var LOCAL_PROBE_AGE_TICK_MS = 1000;
@@ -3568,7 +3568,7 @@ body{
     if (S.workspace.fullAccess) s += " ARCHIVOS, COMANDOS Y ESCRITORIO (Full Access activo): {\"type\":\"readFile\",\"path\":\"C:/ruta\"}, {\"type\":\"listFiles\",\"limit\":120}, {\"type\":\"searchFiles\",\"query\":\"texto\"}, {\"type\":\"grep\",\"pattern\":\"regex\"}, {\"type\":\"patchFile\",\"path\":\"...\",\"oldText\":\"...\",\"newText\":\"...\"}, {\"type\":\"writeFile\",\"path\":\"C:/ruta/archivo\",\"text\":\"...\"}, {\"type\":\"detectProject\"}, {\"type\":\"runBuild\"}, {\"type\":\"runTest\"}, {\"type\":\"runBuild\",\"kind\":\"install\"}, {\"type\":\"runCommand\",\"command\":\"...\",\"cwd\":\"C:/ruta\"}, {\"type\":\"deletePath\",\"path\":\"C:/ruta\"}, {\"type\":\"desktopAction\",...}.";
     s += "\n\nMCP COMPLETO (bidireccional): ORACLE es servidor MCP (oracle_*) y cliente de tus MCP externos. Builtin: web_search, web_fetch, github_search, read_file, write_file, run_command, cancel_exec, grep, detect_project, build, git_status, git_diff, git_log, git_branch, git_fetch, git_pull, git_commit, git_stash, desktop_action, open_preview, http_request, download_file, unzip, clipboard_read, clipboard_write, env_info, screenshot. write_file/run_command/build/git_fetch/git_pull/git_commit/git_stash(push|pop|apply|drop|branch|rename) requieren Full Access. En oracle-actions usa camelCase (openPreview, httpRequest, gitLog, gitFetch, gitStash…) o mcpTool con esos nombres. Externos: {\"type\":\"mcpTool\",\"tool\":\"NombreServidor/herramienta\",\"arguments\":{...}} (timeout opcional; Stop cancela connect+callTool externos con CANCELED|TIMEOUT y force-close del stdio child + process-group kill de grandchildren en Unix/macOS + taskkill /T tree-kill en Windows). Lista: mcpListTools / mcpListServers (timeout opcional; Stop cancela connect+listTools externos con CANCELED|TIMEOUT + kill stdio process-group / Windows taskkill /T).";
     s += "\n\nAUTO-PROVEEDOR: Groq → Pollinations → APIs con key → Puter → Cursor MCP → Ollama/local. Si falla uno, ORACLE cambia automaticamente.";
-    s += "\n\nHERRAMIENTAS EXTRA: {\"type\":\"openPreview\",\"path\":\"carpeta-proyecto\"} (localhost estatico sin npm run dev), {\"type\":\"httpRequest\",\"url\":\"https://...\",\"method\":\"GET\"}, {\"type\":\"downloadFile\",\"url\":\"...\",\"path\":\"...\"}, {\"type\":\"unzip\",\"path\":\"file.zip\",\"dest\":\"out\"}, {\"type\":\"clipboardRead\"}, {\"type\":\"clipboardWrite\",\"text\":\"...\"}, {\"type\":\"envInfo\"}, {\"type\":\"runCode\",\"lang\":\"js|python\",\"code\":\"...\"}.";
+    s += "\n\nHERRAMIENTAS EXTRA: {\"type\":\"openPreview\",\"path\":\"carpeta-proyecto\"} (localhost estatico sin npm run dev), {\"type\":\"httpRequest\",\"url\":\"https://...\",\"method\":\"GET\"}, {\"type\":\"downloadFile\",\"url\":\"...\",\"path\":\"...\"}, {\"type\":\"unzip\",\"path\":\"file.zip\",\"dest\":\"out\"} (timeout opcional; Stop/cancelExec aborta con CANCELED|TIMEOUT via trackedExec), {\"type\":\"clipboardRead\"}, {\"type\":\"clipboardWrite\",\"text\":\"...\"}, {\"type\":\"envInfo\"}, {\"type\":\"runCode\",\"lang\":\"js|python\",\"code\":\"...\"}.";
     var persona = getPersona();
     if (persona) s += "\n\nPERSONA ACTIVA (" + persona.name + "):\n" + persona.systemAddendum;
     if (S.focusMode === "cite" || S.citeForced || S.focusMode === "research" || S.focusMode === "deep") {
@@ -4371,9 +4371,21 @@ body{
         } else if (ty === "unzip") {
           if (!api.unzip) lines.push("unzip no disponible");
           else {
-            var uz = await api.unzip({ path: a.path || a.zip, dest: a.dest || a.out }).catch(function (e) { return { error: String(e.message || e) }; });
-            if (uz.error || uz.ok === false) { lines.push("unzip error: " + (uz.error || uz.stderr || "fallo")); lastExit = 1; }
-            else lines.push("unzip OK: " + (uz.path || a.dest || ""));
+            var uz = await api.unzip({ path: a.path || a.zip, dest: a.dest || a.out, timeout: a.timeout }).catch(function (e) { return { error: String(e.message || e) }; });
+            if (uz.canceled || uz.code === "CANCELED" || isCancelError(uz.error) || isCancelError(uz.stderr)) {
+              lines.push("unzip CANCELED");
+              S.stopRequested = true;
+            } else if (uz.timedOut || uz.code === "TIMEOUT" || /^timeout$/i.test(String(uz.error || "")) || /TIMEOUT:/i.test(String(uz.stderr || ""))) {
+              lines.push("unzip TIMEOUT" + (uz.error ? (": " + uz.error) : ""));
+              lastExit = 1;
+              buildFailed = true;
+            } else if (uz.error || uz.ok === false) {
+              lines.push("unzip error: " + (uz.error || uz.stderr || "fallo"));
+              lastExit = 1;
+              buildFailed = true;
+            } else {
+              lines.push("unzip OK: " + (uz.path || a.dest || ""));
+            }
           }
         } else if (ty === "clipboardRead") {
           if (!api.clipboardRead) lines.push("clipboardRead no disponible");

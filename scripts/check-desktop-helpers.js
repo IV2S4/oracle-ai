@@ -5,6 +5,11 @@
 const assert = require("assert");
 const {
   summarizeExecError,
+  UNZIP_TIMEOUT_MS,
+  UNZIP_TIMEOUT_MAX_MS,
+  clampUnzipTimeoutMs,
+  buildUnzipCommand,
+  summarizeUnzipResult,
   detectDisplayServer,
   waylandScreenshotHint,
   WAYLAND_PORTAL_BACKENDS,
@@ -103,6 +108,69 @@ check("summarizeExecError truncates stdout/stderr", () => {
   const r = summarizeExecError(null, "x".repeat(50), "y".repeat(50), { stdout: 10, stderr: 8 });
   assert.strictEqual(r.stdout.length, 10);
   assert.strictEqual(r.stderr.length, 8);
+});
+
+check("clampUnzipTimeoutMs defaults and clamps", () => {
+  assert.strictEqual(clampUnzipTimeoutMs(undefined), UNZIP_TIMEOUT_MS);
+  assert.strictEqual(clampUnzipTimeoutMs(0), UNZIP_TIMEOUT_MS);
+  assert.strictEqual(clampUnzipTimeoutMs(-5), UNZIP_TIMEOUT_MS);
+  assert.strictEqual(clampUnzipTimeoutMs(500), 1000);
+  assert.strictEqual(clampUnzipTimeoutMs(UNZIP_TIMEOUT_MAX_MS + 9999), UNZIP_TIMEOUT_MAX_MS);
+  assert.strictEqual(clampUnzipTimeoutMs(45000), 45000);
+});
+
+check("buildUnzipCommand win32 Expand-Archive escapes quotes", () => {
+  const cmd = buildUnzipCommand("C:\\tmp\\a'b.zip", "C:\\tmp\\out", "win32");
+  assert.match(cmd, /Expand-Archive/);
+  assert.match(cmd, /a''b\.zip/);
+  assert.match(cmd, /DestinationPath/);
+});
+
+check("buildUnzipCommand unix uses JSON.stringify paths", () => {
+  const cmd = buildUnzipCommand("/tmp/a b.zip", "/tmp/out dir", "linux");
+  assert.match(cmd, /^unzip -o /);
+  assert.ok(cmd.includes(JSON.stringify("/tmp/a b.zip")));
+  assert.ok(cmd.includes(JSON.stringify("/tmp/out dir")));
+});
+
+check("summarizeUnzipResult success / fail / cancel / timeout", () => {
+  const ok = summarizeUnzipResult({ code: 0, stdout: "inflating", stderr: "" }, { path: "out" });
+  assert.strictEqual(ok.ok, true);
+  assert.strictEqual(ok.code, 0);
+  assert.strictEqual(ok.path, "out");
+  assert.strictEqual(ok.canceled, false);
+  assert.strictEqual(ok.timedOut, false);
+  assert.strictEqual(ok.error, "");
+
+  const fail = summarizeUnzipResult({ code: 9, stdout: "", stderr: "cannot find zipfile" }, { path: "out" });
+  assert.strictEqual(fail.ok, false);
+  assert.strictEqual(fail.code, 9);
+  assert.match(fail.error, /cannot find zipfile/);
+
+  const canceled = summarizeUnzipResult({
+    code: 130,
+    stdout: "",
+    stderr: "CANCELED: comando abortado por el usuario",
+    canceled: true,
+    timedOut: true
+  }, { path: "out" });
+  assert.strictEqual(canceled.ok, false);
+  assert.strictEqual(canceled.code, "CANCELED");
+  assert.strictEqual(canceled.canceled, true);
+  assert.strictEqual(canceled.timedOut, false);
+  assert.match(canceled.error, /CANCELED:/);
+
+  const timed = summarizeUnzipResult({
+    code: 124,
+    stdout: "",
+    stderr: "TIMEOUT: comando cancelado por tiempo limite",
+    canceled: false,
+    timedOut: true
+  }, { path: "out" });
+  assert.strictEqual(timed.ok, false);
+  assert.strictEqual(timed.code, "TIMEOUT");
+  assert.strictEqual(timed.timedOut, true);
+  assert.strictEqual(timed.error, "TIMEOUT");
 });
 
 check("detectDisplayServer win32 / darwin", () => {

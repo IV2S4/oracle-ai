@@ -20,12 +20,13 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Agent gitStash branch/rename lines | Dry-run shapes covered by `simulateAgentGitStashDryRun` + `formatGitStashResult` (lib + HTML mirror) |
 | Workspace git panel | Branch list + ahead/behind · Fetch/Pull + Stash/Pop/Apply/**Drop (confirm)**/**Branch**/**Rename**/List + **stash message + branch-from-stash fields** + clickable stash show preview + keep-index + **Apply/Pop --index** toggles + staged counts + commit/amend/force-amend + sync chips + clickable amendSafety chip |
 | Preferred Ollama/LM model | Persists across model-card presets + soft probe retention; **soft-expires after 3 consecutive missing probes** |
-| Agent cancel mid-run (`cancelExec` + Stop button) | Working (sticky abort status until next successful generation; **also aborts in-flight web + GitHub/npm + media/download + generic httpRequest + external MCP connect+callTool + MCP connect+listTools**) |
+| Agent cancel mid-run (`cancelExec` + Stop button) | Working (sticky abort status until next successful generation; **also aborts in-flight web + GitHub/npm + media/download + generic httpRequest + unzip + external MCP connect+callTool + MCP connect+listTools**) |
 | Provider chat/stream abort (Stop cancels in-flight LLM calls) | Working (registry + cancellable fetch in `lib/provider-helpers.js`) |
 | Web search / fetch cancel + per-engine timeout | Working (`createCancellableTimedFetchText` + `runWebSearchCascade`; Stop via `webAbortRegistry`) |
 | GitHub / npm API cancel + timeout | Working (`createCancellableTimedFetchJson` + `summarizeApiSearchFailure`; 12s default; same `webAbortRegistry`) |
 | Media / download cancel + timeout | Working (`createCancellableTimedFetchBinary` + `summarizeMediaFetchFailure`; 45s default / 120s max; same `webAbortRegistry`) |
 | Generic `httpRequest` / MCP `http_request` cancel + timeout | Working (`createCancellableTimedFetchHttp` + `summarizeHttpRequestFailure`; 30s default / 120s max; same `webAbortRegistry`) |
+| Workspace `unzip` / MCP `unzip` cancel + timeout | Working (shared `runUnzip` via `trackedExec`; `buildUnzipCommand` + `summarizeUnzipResult`; 120s default / 300s max; Stop via `cancelExec`) |
 | External MCP `callTool` cancel + timeout | Working (`createCancellableTimedMcpCall` + `summarizeMcpCallFailure`; 60s default / 180s max; `mcpAbortRegistry`; **connect + callTool under one race**; `_safeDisconnect` **force-closes pending stdio child** on cancel/timeout) |
 | External MCP `listTools` cancel + timeout | Working (`runMcpListCancellableTimed` + `summarizeMcpListToolsFailure`; 8s default; same `mcpAbortRegistry`; cancel aborts listing + **stdio kill**; per-server timeout stubs + continues) |
 | MCP stdio child force-close | Working (`forceCloseMcpTransport` / `pendingTransports`: SIGTERM → 500ms grace → SIGKILL; no wait for full connect timeout) |
@@ -39,7 +40,7 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Settings Models tab: key badges + local provider readiness | Working (preferred-missing streak/expire + live relative last-check / last-error age + retry countdown + **soft health-chip refresh / 30s soft re-probe**) |
 | Settings General: screenshot permission guidance | Working (**macOS Screen Recording deep-link**; **Wayland portal/PipeWire stack chips + recheck**) |
 | Settings General: Accessibility permission guidance | Working (**macOS Accessibility TCC deep-link**; prepare for future AX UI automation) |
-| MCP client manager + bridge + install configs | Working (`oracle_git_commit` + `oracle_git_stash` branch/rename/restoreIndex; status shares IPC path; web_search/web_fetch use timed cascade; download_file + **http_request** share cancellable paths; **external callTool + listTools timed/cancellable with connect inside race + aggressive stdio kill + Unix process-group + Windows taskkill /T tree-kill**) |
+| MCP client manager + bridge + install configs | Working (`oracle_git_commit` + `oracle_git_stash` branch/rename/restoreIndex; status shares IPC path; web_search/web_fetch use timed cascade; download_file + **http_request** + **unzip** share cancellable paths; **external callTool + listTools timed/cancellable with connect inside race + aggressive stdio kill + Unix process-group + Windows taskkill /T tree-kill**) |
 | Automations tick + cloud sync (Supabase) | Working |
 | Desktop openPath / openUrl / wait | Cross-platform (`openUrl` allows http(s) + macOS Screen Recording **and Accessibility** privacy URLs only) |
 | Desktop openScreenshotSettings | macOS → System Settings Privacy → Screen Recording |
@@ -50,15 +51,15 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Workspace Wayland fail actions | After Wayland screenshot failure, status line offers **Recheck portal / PipeWire** + **Capture screen** retry; **cleared when unrelated workspace status overwrites** via `setWorkspaceStatus` |
 | Desktop mouse/keyboard | Windows-only (clear error elsewhere; **macOS DESKTOP_UI_UNSUPPORTED includes Accessibility deep-link hint**) |
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
-| Smoke tests | `npm run check` (HTML JS + preload API + git incl. **stash branch/rename agent dry-run** + desktop + local-model + provider-helpers + web-helpers + **mcp-helpers** callTool + **listTools** + **connect-inside-callTool race** + **stdio force-close** + **process-group kill** + **Windows taskkill /T tree-kill**) |
+| Smoke tests | `npm run check` (HTML JS + preload API + git incl. **stash branch/rename agent dry-run** + desktop incl. **unzip cancel/timeout helpers** + local-model + provider-helpers + web-helpers + **mcp-helpers** callTool + **listTools** + **connect-inside-callTool race** + **stdio force-close** + **process-group kill** + **Windows taskkill /T tree-kill**) |
 
-## Done this run (v2.9.57)
-- Windows MCP stdio process-tree kill parity: `supportsMcpTreeKill`, `buildMcpTreeKillArgs`, `runMcpTreeKill`, `markMcpChildTreeKill`, `mcpChildUsesTreeKill` in `lib/mcp-helpers.js`.
-- `killMcpChild` / `forceCloseMcpTransport` use `taskkill /T` (soft) then `/T /F` on SIGKILL; summary methods end with `*-tk`; `treeKill` on force-close results.
-- `patchStdioTransportProcessGroup` now also patches win32 stdio start and marks `__oracleTreeKill` (Unix path unchanged).
-- Agent prompt notes Windows taskkill /T tree-kill; `check:mcp` + preload asserts; version → 2.9.57.
+## Done this run (v2.9.58)
+- Workspace/MCP `unzip` now shares `runUnzip` via `trackedExec` so Stop / `cancelExec` aborts mid-extract (was raw `exec`, uncancellable).
+- Pure helpers: `buildUnzipCommand`, `clampUnzipTimeoutMs`, `summarizeUnzipResult` (+ `UNZIP_TIMEOUT_MS` 120s / max 300s) in `lib/desktop-helpers.js`.
+- Typed `CANCELED` / `TIMEOUT` results for IPC + MCP; agent lines `unzip CANCELED|TIMEOUT` (+ stop on cancel); optional `timeout` passthrough.
+- `check:desktop` + preload asserts; version → 2.9.58.
 
 ## Next priorities
-1. Surface `setWorkspaceStatus` for any remaining agent-driven workspace status toasts if added later.
+1. Future: real macOS AX mouse/keyboard automation once Accessibility is granted (still Windows-only today).
 2. Keep stash/git dry-run helpers in sync if new stash actions are added.
-3. Future: real macOS AX mouse/keyboard automation once Accessibility is granted (still Windows-only today).
+3. Surface `setWorkspaceStatus` for any remaining agent-driven workspace status toasts if added later.

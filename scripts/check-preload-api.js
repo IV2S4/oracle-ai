@@ -395,6 +395,22 @@ if (!/provider\/exec\/web(?:\/mcp)? abortados/.test(html) || !/webSearch CANCELE
   console.error("MISSING web cancel/timeout UX in ORACLE.html");
   failed += 1;
 }
+if (!/function\s+buildUnzipCommand\s*\(/.test(desktopHelpers) || !/function\s+summarizeUnzipResult\s*\(/.test(desktopHelpers) || !/function\s+clampUnzipTimeoutMs\s*\(/.test(desktopHelpers) || !/UNZIP_TIMEOUT_MS/.test(desktopHelpers)) {
+  console.error("MISSING unzip cancel/timeout helpers in lib/desktop-helpers.js");
+  failed += 1;
+}
+if (!/function\s+runUnzip\s*\(/.test(main) || !/buildUnzipCommand/.test(main) || !/summarizeUnzipResult/.test(main) || !/clampUnzipTimeoutMs/.test(main) || !/UNZIP_TIMEOUT_MS/.test(main)) {
+  console.error("MISSING runUnzip / unzip helper wiring in main.js");
+  failed += 1;
+}
+if (!/async function runUnzip[\s\S]*trackedExec/.test(main) || !/tool === "unzip"[\s\S]*runUnzip/.test(main) || !/workspace:unzip[\s\S]*runUnzip/.test(main)) {
+  console.error("MISSING shared runUnzip via trackedExec for IPC + MCP unzip in main.js");
+  failed += 1;
+}
+if (!/unzip CANCELED/.test(html) || !/unzip TIMEOUT/.test(html) || !/Stop\/cancelExec aborta con CANCELED\|TIMEOUT via trackedExec/.test(html)) {
+  console.error("MISSING unzip CANCELED/TIMEOUT agent UX in ORACLE.html");
+  failed += 1;
+}
 if (!/provider\/exec\/web\/mcp abortados/.test(html) || !/mcpTool CANCELED/.test(html) || !/mcp tool aborted/.test(html)) {
   console.error("MISSING MCP cancel/timeout UX in ORACLE.html");
   failed += 1;
