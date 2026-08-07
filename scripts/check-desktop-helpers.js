@@ -32,6 +32,8 @@ const {
   normalizeMacosAxMode,
   sanitizeMacosAxValue,
   parseMacosAxToggleState,
+  formatMacosAxMenuPath,
+  normalizeMacosAxMenuPath,
   resolveMacosAxQuery,
   buildMacosAxScript,
   parseMacosAxScriptOutput,
@@ -39,6 +41,8 @@ const {
   describeMacosAxFailure,
   summarizeMacosAxResult,
   MACOS_AX_VALUE_MAX,
+  MACOS_AX_MENU_PATH_MAX,
+  MACOS_AX_MENU_PATH_MIN,
   isMacosAccessibilityDeniedMessage,
   describeMacosAccessibilityDenied,
   summarizeMacosDesktopUiResult,
@@ -629,7 +633,36 @@ check("resolveMacosAxQuery requires role or title and accepts aliases", () => {
   assert.strictEqual(menu.mode, "menu");
   assert.strictEqual(menu.menu, "File");
   assert.strictEqual(menu.item, "Save");
+  assert.deepStrictEqual(menu.path, ["File", "Save"]);
   assert.strictEqual(menu.process, "TextEdit");
+  const nested = resolveMacosAxQuery({
+    action: "menuAx",
+    path: ["File", "Export", "PDF"],
+    process: "Preview"
+  });
+  assert.strictEqual(nested.ok, true);
+  assert.deepStrictEqual(nested.path, ["File", "Export", "PDF"]);
+  assert.strictEqual(nested.menu, "File");
+  assert.strictEqual(nested.item, "PDF");
+  assert.deepStrictEqual(nested.submenus, ["Export"]);
+  assert.strictEqual(nested.pathLabel, "File → Export → PDF");
+  const nestedStr = normalizeMacosAxMenuPath({ menuPath: "Edit > Find > Find and Replace…" });
+  assert.strictEqual(nestedStr.ok, true);
+  assert.deepStrictEqual(nestedStr.path, ["Edit", "Find", "Find and Replace…"]);
+  const viaSubs = normalizeMacosAxMenuPath({
+    menu: "File",
+    submenus: ["Export As", "PDF"],
+    item: "Best"
+  });
+  assert.strictEqual(viaSubs.ok, true);
+  assert.deepStrictEqual(viaSubs.path, ["File", "Export As", "PDF", "Best"]);
+  assert.strictEqual(viaSubs.submenus.length, 2);
+  const tooDeep = normalizeMacosAxMenuPath({
+    path: ["A", "B", "C", "D", "E", "F", "G"]
+  });
+  assert.strictEqual(tooDeep.ok, false);
+  assert.ok(MACOS_AX_MENU_PATH_MAX >= MACOS_AX_MENU_PATH_MIN);
+  assert.strictEqual(formatMacosAxMenuPath(["File", "Save"]), "File → Save");
 });
 
 check("buildMacosAxScript emits System Events AX search + click/list/focus/setvalue/toggle/select/menu protocol", () => {
@@ -685,6 +718,25 @@ check("buildMacosAxScript emits System Events AX search + click/list/focus/setva
   assert.match(menu, /AX_MENU/);
   assert.match(menu, /AX_MENU_NOT_FOUND/);
   assert.match(menu, /TextEdit/);
+  assert.match(menu, /click menu item "Save" of menu "File" of menu bar 1/);
+  const nestedMenu = buildMacosAxScript("menu", {
+    path: ["File", "Export", "PDF"],
+    process: "Preview"
+  });
+  assert.match(
+    nestedMenu,
+    /click menu item "PDF" of menu "Export" of menu item "Export" of menu "File" of menu bar 1/
+  );
+  assert.match(nestedMenu, /set pathSegs to \{"File", "Export", "PDF"\}/);
+  const deepMenu = buildMacosAxScript("menu", {
+    menu: "File",
+    submenus: ["Export As", "PDF"],
+    item: "Best"
+  });
+  assert.match(
+    deepMenu,
+    /click menu item "Best" of menu "PDF" of menu item "PDF" of menu "Export As" of menu item "Export As" of menu "File" of menu bar 1/
+  );
   const cmd = buildMacosOsascriptCommand(click, "AppleScript");
   assert.match(cmd, /^osascript -e /);
 });
@@ -703,7 +755,7 @@ check("parseMacosAxScriptOutput + summarizeMacosAxResult", () => {
   assert.strictEqual(classifyMacosAxFailure('error "AX_SELECT_FAILED"'), "AX_SELECT_FAILED");
   assert.strictEqual(classifyMacosAxFailure('error "AX_MENU_NOT_FOUND"'), "AX_MENU_NOT_FOUND");
   assert.match(describeMacosAxFailure("AX_SET_VALUE_FAILED", "x"), /focusAx \+ typeText/);
-  assert.match(describeMacosAxFailure("AX_MENU_NOT_FOUND", "x"), /menu\/item/);
+  assert.match(describeMacosAxFailure("AX_MENU_NOT_FOUND", "x"), /path\/menu\/item|menu\/item/);
   const ok = summarizeMacosAxResult(
     { code: 0, stdout: "AX_HIT\t0\tAXButton\tOK\t\nAX_CLICKED\t0\tAXButton\tOK\nAX_DONE\t1\n", stderr: "" },
     { type: "clickAx", role: "AXButton", title: "OK" }
@@ -760,6 +812,16 @@ check("parseMacosAxScriptOutput + summarizeMacosAxResult", () => {
   assert.strictEqual(menuOk.ok, true);
   assert.strictEqual(menuOk.menu.menu, "File");
   assert.strictEqual(menuOk.item, "Save");
+  assert.deepStrictEqual(menuOk.path, ["File", "Save"]);
+  const menuNestedOk = summarizeMacosAxResult(
+    { code: 0, stdout: "AX_MENU\tFile\tExport\tPDF\nAX_DONE\t1\n", stderr: "" },
+    { type: "menuAx", path: ["File", "Export", "PDF"] }
+  );
+  assert.strictEqual(menuNestedOk.ok, true);
+  assert.deepStrictEqual(menuNestedOk.path, ["File", "Export", "PDF"]);
+  assert.strictEqual(menuNestedOk.pathLabel, "File → Export → PDF");
+  assert.deepStrictEqual(menuNestedOk.submenus, ["Export"]);
+  assert.strictEqual(menuNestedOk.item, "PDF");
   const missing = summarizeMacosAxResult(
     { code: 1, stdout: "", stderr: "execution error: AX_NOT_FOUND (-2700)" },
     { type: "clickAx" }

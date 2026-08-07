@@ -90,7 +90,7 @@ if (!/function\s+buildMacosMouseJxaScript\s*\(/.test(desktopHelpers) || !/functi
   console.error("MISSING macOS mouse/keyboard osascript helpers in lib/desktop-helpers.js");
   failed += 1;
 }
-if (!/function\s+resolveMacosAxQuery\s*\(/.test(desktopHelpers) || !/function\s+buildMacosAxScript\s*\(/.test(desktopHelpers) || !/function\s+summarizeMacosAxResult\s*\(/.test(desktopHelpers) || !/function\s+parseMacosAxScriptOutput\s*\(/.test(desktopHelpers) || !/function\s+normalizeMacosAxMode\s*\(/.test(desktopHelpers) || !/function\s+sanitizeMacosAxValue\s*\(/.test(desktopHelpers) || !/function\s+parseMacosAxToggleState\s*\(/.test(desktopHelpers) || !/MACOS_AX_ROLE_ALIASES/.test(desktopHelpers) || !/MACOS_AX_VALUE_MAX/.test(desktopHelpers) || !/AX_FOCUSED/.test(desktopHelpers) || !/AX_SET_VALUE/.test(desktopHelpers) || !/AX_TOGGLED/.test(desktopHelpers) || !/AX_SELECTED/.test(desktopHelpers) || !/AX_MENU/.test(desktopHelpers)) {
+if (!/function\s+resolveMacosAxQuery\s*\(/.test(desktopHelpers) || !/function\s+buildMacosAxScript\s*\(/.test(desktopHelpers) || !/function\s+summarizeMacosAxResult\s*\(/.test(desktopHelpers) || !/function\s+parseMacosAxScriptOutput\s*\(/.test(desktopHelpers) || !/function\s+normalizeMacosAxMode\s*\(/.test(desktopHelpers) || !/function\s+sanitizeMacosAxValue\s*\(/.test(desktopHelpers) || !/function\s+parseMacosAxToggleState\s*\(/.test(desktopHelpers) || !/function\s+normalizeMacosAxMenuPath\s*\(/.test(desktopHelpers) || !/function\s+formatMacosAxMenuPath\s*\(/.test(desktopHelpers) || !/MACOS_AX_ROLE_ALIASES/.test(desktopHelpers) || !/MACOS_AX_VALUE_MAX/.test(desktopHelpers) || !/MACOS_AX_MENU_PATH_MAX/.test(desktopHelpers) || !/AX_FOCUSED/.test(desktopHelpers) || !/AX_SET_VALUE/.test(desktopHelpers) || !/AX_TOGGLED/.test(desktopHelpers) || !/AX_SELECTED/.test(desktopHelpers) || !/AX_MENU/.test(desktopHelpers)) {
   console.error("MISSING macOS AX clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx helpers in lib/desktop-helpers.js");
   failed += 1;
 }
@@ -175,7 +175,7 @@ if (!/MACOS_ACCESSIBILITY_DENIED/.test(html) || !/cmd\+s/.test(html) || /mouse\/
   console.error("MISSING updated macOS mouse/keyboard agent/UI copy in ORACLE.html");
   failed += 1;
 }
-if (!/clickAx/.test(html) || !/listAx/.test(html) || !/focusAx/.test(html) || !/setValueAx/.test(html) || !/toggleAx/.test(html) || !/selectAx/.test(html) || !/menuAx/.test(html) || !/AX_NOT_FOUND/.test(html) || !/AX_SET_VALUE_FAILED/.test(html) || !/AX_TOGGLE_FAILED/.test(html) || !/AX_MENU_NOT_FOUND/.test(html) || !/BAD_AX_VALUE/.test(html) || !/role\+title/.test(html)) {
+if (!/clickAx/.test(html) || !/listAx/.test(html) || !/focusAx/.test(html) || !/setValueAx/.test(html) || !/toggleAx/.test(html) || !/selectAx/.test(html) || !/menuAx/.test(html) || !/AX_NOT_FOUND/.test(html) || !/AX_SET_VALUE_FAILED/.test(html) || !/AX_TOGGLE_FAILED/.test(html) || !/AX_MENU_NOT_FOUND/.test(html) || !/BAD_AX_VALUE/.test(html) || !/role\+title/.test(html) || !/nested menu path/.test(html) || !/menuPath|submenus/.test(html) || !/pathLabel/.test(html)) {
   console.error("MISSING clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx agent prompt / AX failure copy in ORACLE.html");
   failed += 1;
 }
