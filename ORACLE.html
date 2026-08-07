@@ -237,7 +237,7 @@ body{
 .model-health{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:8px}
 .health{display:flex;align-items:center;gap:7px;padding:8px 9px;border-radius:9px;border:1px solid var(--line);background:rgba(8,12,28,.5);font-size:11.5px;color:var(--muted)}
 .health.ok{color:var(--cyan);border-color:rgba(63,230,255,.35)}.health.miss{color:var(--amber);border-color:rgba(255,180,92,.28)}
-.health.warn{color:var(--amber);border-color:rgba(255,180,92,.28)}
+.health.warn,.health.busy{color:var(--amber);border-color:rgba(255,180,92,.28)}
 .provider-status{display:flex;flex-direction:column;gap:8px;margin:10px 0 14px}
 .provider-card{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:rgba(8,12,28,.55)}
 .provider-card.ok{border-color:rgba(63,230,255,.35)}.provider-card.miss{border-color:rgba(255,180,92,.28)}.provider-card.busy{border-color:rgba(120,160,255,.35)}
@@ -828,10 +828,12 @@ body{
 
   function detectLang() { try { var n = (navigator.language || "es").slice(0, 2).toLowerCase(); for (var i = 0; i < LANGS.length; i++) if (LANGS[i].code === n) return n; return "es"; } catch (e) { return "es"; } }
 
-  var ORACLE_FALLBACK_VERSION = "2.9.36";
+  var ORACLE_FALLBACK_VERSION = "2.9.37";
   var activeProviderAbort = null;
   var LOCAL_PROBE_DEBOUNCE_MS = 450;
   var LOCAL_PROBE_AGE_TICK_MS = 1000;
+  var LOCAL_PROBE_SOFT_REFRESH_MS = 30000;
+  var _softProbeInFlight = false;
 
   function beginProviderRequest() {
     if (activeProviderAbort) {
@@ -908,10 +910,61 @@ body{
     if (timing.retryText) parts.push(String(timing.retryText));
     return parts.join(" · ");
   }
+  function describeLocalProviderCardStatus(opts) {
+    opts = opts || {};
+    var labels = opts.labels || {};
+    var probing = !!opts.probing;
+    var ready = !!opts.ready;
+    var count = Math.max(0, Number(opts.modelCount) || 0);
+    if (probing) {
+      return { cls: "busy", statusText: String(labels.probing || "Checking…"), iconName: "refresh" };
+    }
+    if (ready) {
+      var base = String(labels.ready || "Ready");
+      return { cls: "ok", statusText: count > 0 ? (base + " · " + count + " models") : base, iconName: "check" };
+    }
+    return { cls: "miss", statusText: String(labels.offline || "Offline"), iconName: "x" };
+  }
+  function describeLocalHealthChip(opts) {
+    opts = opts || {};
+    var label = String(opts.label || "Local");
+    if (opts.probing) return { cls: "busy", label: label, iconName: "refresh" };
+    if (opts.ready) return { cls: "ok", label: label, iconName: "check" };
+    return { cls: "miss", label: label, iconName: "x" };
+  }
+  function shouldSoftProbeLocalProviders(opts) {
+    opts = opts || {};
+    if (opts.panel !== "settings") return false;
+    if ((opts.settingsTab || "general") !== "models") return false;
+    if (opts.probing || opts.softProbeInFlight) return false;
+    var now = isFinite(Number(opts.now)) ? Number(opts.now) : Date.now();
+    var interval = Math.max(5000, Number(opts.softRefreshMs) || LOCAL_PROBE_SOFT_REFRESH_MS);
+    var last = Number(opts.lastProbeAt) || 0;
+    if (!last) return true;
+    return now - last >= interval;
+  }
+  function localProbeUiFingerprint(local) {
+    var L = local || {};
+    var oModels = Array.isArray(L.ollamaModels) ? L.ollamaModels.join("\0") : "";
+    var lModels = Array.isArray(L.lmModels) ? L.lmModels.join("\0") : "";
+    return [
+      L.ollamaReady ? 1 : 0,
+      L.lmReady ? 1 : 0,
+      oModels,
+      lModels,
+      String(L.ollamaModel || ""),
+      String(L.lmModel || ""),
+      L.ollamaPreferredMissing ? 1 : 0,
+      L.lmPreferredMissing ? 1 : 0,
+      Number(L.ollamaPreferredMissStreak) || 0,
+      Number(L.lmPreferredMissStreak) || 0
+    ].join("|");
+  }
   function shouldRunProviderProbeAgeTick(opts) {
     opts = opts || {};
     if (opts.panel !== "settings") return false;
     if ((opts.settingsTab || "general") !== "models") return false;
+    if (opts.softRefresh) return true;
     return !!(Number(opts.lastProbeAt) || Number(opts.probeScheduledAt) || Number(opts.ollamaErrorAt) || Number(opts.lmErrorAt));
   }
   function createProviderProbeAgeTicker(deps) {
@@ -981,6 +1034,144 @@ body{
       el.style.display = "";
       el.textContent = String(t("localLastErrorAge") || "").replace(/\{age\}/g, age);
     });
+    refreshLocalProviderHealthDom();
+  }
+  function localProviderCardStatusLabels() {
+    return { probing: t("probingLocal"), ready: t("localReady"), offline: t("localOffline") };
+  }
+  function refreshLocalProviderHealthDom() {
+    var probing = !!S.local.probing;
+    var statusLabels = localProviderCardStatusLabels();
+    [["ollama", "Ollama", !!S.local.ollamaReady, S.local.ollamaModels, S.local.ollamaError, S.local.ollamaHint, S.local.ollamaErrorAt],
+     ["lm", "LM Studio", !!S.local.lmReady, S.local.lmModels, S.local.lmError, S.local.lmHint, S.local.lmErrorAt]].forEach(function (row) {
+      var kind = row[0];
+      var name = row[1];
+      var ready = row[2];
+      var models = row[3] || [];
+      var error = row[4] || "";
+      var hint = row[5] || "";
+      var errorAt = row[6] || 0;
+      var chipDesc = describeLocalHealthChip({ ready: ready, probing: probing, label: name });
+      var chip = document.querySelector('[data-local-health="' + kind + '"]');
+      if (chip) {
+        chip.className = "health " + chipDesc.cls;
+        chip.innerHTML = icon(chipDesc.iconName, 12) + " " + esc(chipDesc.label);
+      }
+      var cardDesc = describeLocalProviderCardStatus({
+        ready: ready,
+        probing: probing,
+        modelCount: models.length,
+        labels: statusLabels
+      });
+      var card = document.querySelector('[data-local-provider="' + kind + '"]');
+      if (card) {
+        card.className = "provider-card " + cardDesc.cls;
+        var head = card.querySelector(".pc-head");
+        if (head) head.innerHTML = icon(cardDesc.iconName, 14) + " " + esc(name) + " · " + esc(cardDesc.statusText);
+        var modelsMeta = card.querySelector('[data-local-meta="models"]');
+        if (modelsMeta) {
+          if (ready && models.length) {
+            modelsMeta.style.display = "";
+            modelsMeta.textContent = models.slice(0, 6).join(", ") + (models.length > 6 ? "…" : "");
+          } else {
+            modelsMeta.style.display = "none";
+            modelsMeta.textContent = "";
+          }
+        }
+        var errMeta = card.querySelector('[data-local-meta="error"]');
+        if (errMeta) {
+          if (!ready && error) {
+            errMeta.style.display = "";
+            errMeta.textContent = String(error).slice(0, 160);
+          } else {
+            errMeta.style.display = "none";
+            errMeta.textContent = "";
+          }
+        }
+        var ageEl = card.querySelector('[data-local-error-age="' + kind + '"]');
+        if (ageEl) {
+          if (!ready && errorAt) {
+            var age = formatRelativeAge(errorAt, Date.now(), {
+              justNow: t("localAgeJustNow"),
+              secondsAgo: t("localAgeSeconds"),
+              minutesAgo: t("localAgeMinutes"),
+              hoursAgo: t("localAgeHours")
+            });
+            if (age) {
+              ageEl.style.display = "";
+              ageEl.textContent = String(t("localLastErrorAge") || "").replace(/\{age\}/g, age);
+            } else {
+              ageEl.style.display = "none";
+            }
+          } else {
+            ageEl.style.display = "none";
+          }
+        }
+        var hintEl = card.querySelector(".pc-hint");
+        if (hintEl) {
+          if (hint) {
+            hintEl.style.display = "";
+            hintEl.textContent = hint;
+          } else {
+            hintEl.style.display = "none";
+            hintEl.textContent = "";
+          }
+        }
+      }
+      document.querySelectorAll('[data-model-local="' + kind + '"]').forEach(function (mc) {
+        var note = mc.querySelector(".mc-ready, .mc-miss");
+        if (!note) return;
+        var availReady = ready && !probing;
+        note.className = availReady ? "mc-ready" : "mc-miss";
+        note.textContent = availReady ? t("modelReady") : t("modelNeedsLocal");
+      });
+    });
+    var probeBtn = document.querySelector('[data-act="probe-local"]');
+    if (probeBtn) {
+      probeBtn.disabled = probing;
+      probeBtn.innerHTML = icon("refresh", 14) + " " + esc(probing ? t("probingLocal") : t("probeLocal"));
+    }
+  }
+  function modelsSettingsInputFocused() {
+    var ae = document.activeElement;
+    if (!ae || !ae.getAttribute) return false;
+    var field = String(ae.getAttribute("data-field") || "");
+    if (field.indexOf("local.") === 0 || field.indexOf("keys.") === 0) return true;
+    if (ae.getAttribute("data-sel") === "ollama-model" || ae.getAttribute("data-sel") === "lm-model") return true;
+    return false;
+  }
+  function maybeSoftProbeLocalProviders() {
+    if (!shouldSoftProbeLocalProviders({
+      panel: S.panel,
+      settingsTab: S.settingsTab,
+      probing: S.local.probing,
+      lastProbeAt: S.local.lastProbeAt,
+      now: Date.now(),
+      softRefreshMs: LOCAL_PROBE_SOFT_REFRESH_MS,
+      softProbeInFlight: _softProbeInFlight
+    })) return;
+    _softProbeInFlight = true;
+    var before = localProbeUiFingerprint(S.local);
+    var p = probeLocalProviders();
+    refreshLocalProviderHealthDom();
+    p.then(function () {
+      _softProbeInFlight = false;
+      var after = localProbeUiFingerprint(S.local);
+      saveState();
+      if (after !== before && !modelsSettingsInputFocused()) {
+        render();
+        return;
+      }
+      refreshProviderProbeAgeDom();
+      syncProviderProbeAgeTick();
+    }).catch(function () {
+      _softProbeInFlight = false;
+      refreshProviderProbeAgeDom();
+    });
+  }
+  function onProviderProbeAgeTick() {
+    refreshProviderProbeAgeDom();
+    maybeSoftProbeLocalProviders();
   }
   function syncProviderProbeAgeTick() {
     var need = shouldRunProviderProbeAgeTick({
@@ -989,9 +1180,10 @@ body{
       lastProbeAt: S.local.lastProbeAt,
       probeScheduledAt: S.local.probeScheduledAt,
       ollamaErrorAt: S.local.ollamaErrorAt,
-      lmErrorAt: S.local.lmErrorAt
+      lmErrorAt: S.local.lmErrorAt,
+      softRefresh: true
     });
-    _providerProbeAgeTicker.sync(need, refreshProviderProbeAgeDom);
+    _providerProbeAgeTicker.sync(need, onProviderProbeAgeTick);
   }
   function formatGitSyncResult(label, r) {
     r = r || {};
@@ -6227,7 +6419,8 @@ body{
     var h = '<div class="model-grid">';
     MODELS.forEach(function (m) {
       var avail = modelAvailability(m);
-      h += '<div class="model-card' + (m.id === S.modelId ? " on" : "") + '" data-act="set-model" data-id="' + m.id + '">' + icon("cpu", 16, m.id === S.modelId ? "var(--cyan)" : "var(--muted)") + '<div class="mc-label">' + esc(m.label) + '</div><div class="mc-sub">' + esc(m.provider) + '</div>';
+      var localKind = m.provider === "ollama" ? "ollama" : (m.provider === "lmstudio" ? "lm" : "");
+      h += '<div class="model-card' + (m.id === S.modelId ? " on" : "") + '"' + (localKind ? (' data-model-local="' + localKind + '"') : "") + ' data-act="set-model" data-id="' + m.id + '">' + icon("cpu", 16, m.id === S.modelId ? "var(--cyan)" : "var(--muted)") + '<div class="mc-label">' + esc(m.label) + '</div><div class="mc-sub">' + esc(m.provider) + '</div>';
       if (m.provider === "ollama") {
         var om = resolveOllamaChatModel(m);
         if (om) h += '<div class="mc-sub">pref: ' + esc(om) + '</div>';
@@ -6249,23 +6442,26 @@ body{
     return h + '</div>';
   }
   function localProviderCardHTML(name, ready, models, error, hint, errorAt, kind) {
-    var cls = S.local.probing ? "busy" : (ready ? "ok" : "miss");
-    var status = S.local.probing ? t("probingLocal") : (ready ? (t("localReady") + (models && models.length ? (" · " + models.length + " models") : "")) : t("localOffline"));
-    var h = '<div class="provider-card ' + cls + '"><div class="pc-head">' + icon(ready ? "check" : (S.local.probing ? "refresh" : "x"), 14) + ' ' + esc(name) + ' · ' + esc(status) + '</div>';
-    if (ready && models && models.length) h += '<div class="pc-meta">' + esc(models.slice(0, 6).join(", ")) + (models.length > 6 ? "…" : "") + '</div>';
-    if (!ready && error) h += '<div class="pc-meta">' + esc(String(error).slice(0, 160)) + '</div>';
+    var desc = describeLocalProviderCardStatus({
+      ready: ready,
+      probing: S.local.probing,
+      modelCount: models && models.length,
+      labels: localProviderCardStatusLabels()
+    });
+    var h = '<div class="provider-card ' + desc.cls + '"' + (kind ? (' data-local-provider="' + esc(kind) + '"') : "") + '><div class="pc-head">' + icon(desc.iconName, 14) + ' ' + esc(name) + ' · ' + esc(desc.statusText) + '</div>';
+    h += '<div class="pc-meta" data-local-meta="models"' + (ready && models && models.length ? "" : ' style="display:none"') + '>' + (ready && models && models.length ? esc(models.slice(0, 6).join(", ") + (models.length > 6 ? "…" : "")) : "") + '</div>';
+    h += '<div class="pc-meta" data-local-meta="error"' + (!ready && error ? "" : ' style="display:none"') + '>' + (!ready && error ? esc(String(error).slice(0, 160)) : "") + '</div>';
+    var errAge = "";
     if (!ready && errorAt) {
-      var errAge = formatRelativeAge(errorAt, Date.now(), {
+      errAge = formatRelativeAge(errorAt, Date.now(), {
         justNow: t("localAgeJustNow"),
         secondsAgo: t("localAgeSeconds"),
         minutesAgo: t("localAgeMinutes"),
         hoursAgo: t("localAgeHours")
       });
-      if (errAge) {
-        h += '<div class="pc-meta"' + (kind ? (' data-local-error-age="' + esc(kind) + '"') : "") + '>' + esc(String(t("localLastErrorAge") || "").replace(/\{age\}/g, errAge)) + '</div>';
-      }
     }
-    if (hint) h += '<div class="pc-hint">' + esc(hint) + '</div>';
+    h += '<div class="pc-meta"' + (kind ? (' data-local-error-age="' + esc(kind) + '"') : "") + (errAge ? "" : ' style="display:none"') + '>' + (errAge ? esc(String(t("localLastErrorAge") || "").replace(/\{age\}/g, errAge)) : "") + '</div>';
+    h += '<div class="pc-hint"' + (hint ? "" : ' style="display:none"') + '>' + (hint ? esc(hint) : "") + '</div>';
     return h + '</div>';
   }
   function settingsContentHTML() {
@@ -6293,8 +6489,12 @@ body{
       h += '<div class="health' + (S.keys.groq ? " ok" : " miss") + '">' + icon(S.keys.groq ? "check" : "x", 12) + ' Groq</div>';
       h += '<div class="health' + (S.keys.openrouter ? " ok" : " miss") + '">' + icon(S.keys.openrouter ? "check" : "x", 12) + ' OpenRouter</div>';
       h += '<div class="health ok">' + icon("check", 12) + ' Pollinations</div>';
-      h += '<div class="health' + (S.local.ollamaReady ? " ok" : " miss") + '">' + icon(S.local.ollamaReady ? "check" : "x", 12) + ' Ollama</div>';
-      h += '<div class="health' + (S.local.lmReady ? " ok" : " miss") + '">' + icon(S.local.lmReady ? "check" : "x", 12) + ' LM Studio</div>';
+      (function () {
+        var oChip = describeLocalHealthChip({ ready: !!S.local.ollamaReady, probing: !!S.local.probing, label: "Ollama" });
+        var lChip = describeLocalHealthChip({ ready: !!S.local.lmReady, probing: !!S.local.probing, label: "LM Studio" });
+        h += '<div class="health ' + oChip.cls + '" data-local-health="ollama">' + icon(oChip.iconName, 12) + ' ' + esc(oChip.label) + '</div>';
+        h += '<div class="health ' + lChip.cls + '" data-local-health="lm">' + icon(lChip.iconName, 12) + ' ' + esc(lChip.label) + '</div>';
+      })();
       h += '</div>';
       h += '<div class="sec-label" style="margin-top:14px">' + esc(t("localKeysFile")) + '</div>';
       h += '<div class="note" style="margin-bottom:8px">' + icon("key", 12, "var(--cyan)") + ' ' + esc(t("localKeysFileD")) + '</div>';

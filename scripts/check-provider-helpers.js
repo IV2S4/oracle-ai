@@ -17,7 +17,12 @@ const {
   formatRetryCountdown,
   describeProviderProbeTiming,
   LOCAL_PROBE_AGE_TICK_MS,
+  LOCAL_PROBE_SOFT_REFRESH_MS,
   formatProviderProbeTimingNote,
+  describeLocalProviderCardStatus,
+  describeLocalHealthChip,
+  shouldSoftProbeLocalProviders,
+  localProbeUiFingerprint,
   shouldRunProviderProbeAgeTick,
   createProviderProbeAgeTicker
 } = require("../lib/provider-helpers.js");
@@ -158,10 +163,161 @@ check("shouldRunProviderProbeAgeTick only on Models settings with timestamps", (
     shouldRunProviderProbeAgeTick({ panel: "settings", settingsTab: "models", ollamaErrorAt: 3 }),
     true
   );
+  assert.strictEqual(
+    shouldRunProviderProbeAgeTick({ panel: "settings", settingsTab: "models", softRefresh: true }),
+    true
+  );
 });
 
 check("LOCAL_PROBE_AGE_TICK_MS default is 1s", () => {
   assert.strictEqual(LOCAL_PROBE_AGE_TICK_MS, 1000);
+});
+
+check("LOCAL_PROBE_SOFT_REFRESH_MS default is 30s", () => {
+  assert.strictEqual(LOCAL_PROBE_SOFT_REFRESH_MS, 30000);
+});
+
+check("describeLocalProviderCardStatus probing/ready/offline", () => {
+  assert.deepStrictEqual(
+    describeLocalProviderCardStatus({ probing: true, labels: { probing: "Checking local providers…" } }),
+    { cls: "busy", statusText: "Checking local providers…", iconName: "refresh" }
+  );
+  assert.deepStrictEqual(
+    describeLocalProviderCardStatus({ ready: true, modelCount: 3, labels: { ready: "Ready" } }),
+    { cls: "ok", statusText: "Ready · 3 models", iconName: "check" }
+  );
+  assert.deepStrictEqual(
+    describeLocalProviderCardStatus({ ready: false, labels: { offline: "Offline" } }),
+    { cls: "miss", statusText: "Offline", iconName: "x" }
+  );
+});
+
+check("describeLocalHealthChip states", () => {
+  assert.deepStrictEqual(describeLocalHealthChip({ ready: true, label: "Ollama" }), {
+    cls: "ok",
+    label: "Ollama",
+    iconName: "check"
+  });
+  assert.deepStrictEqual(describeLocalHealthChip({ probing: true, label: "LM Studio" }), {
+    cls: "busy",
+    label: "LM Studio",
+    iconName: "refresh"
+  });
+  assert.deepStrictEqual(describeLocalHealthChip({ ready: false, label: "Ollama" }), {
+    cls: "miss",
+    label: "Ollama",
+    iconName: "x"
+  });
+});
+
+check("shouldSoftProbeLocalProviders interval + guards", () => {
+  const now = 100_000;
+  assert.strictEqual(
+    shouldSoftProbeLocalProviders({ panel: "settings", settingsTab: "models", lastProbeAt: 0, now }),
+    true
+  );
+  assert.strictEqual(
+    shouldSoftProbeLocalProviders({
+      panel: "settings",
+      settingsTab: "models",
+      lastProbeAt: now - 31_000,
+      now,
+      softRefreshMs: 30000
+    }),
+    true
+  );
+  assert.strictEqual(
+    shouldSoftProbeLocalProviders({
+      panel: "settings",
+      settingsTab: "models",
+      lastProbeAt: now - 5_000,
+      now,
+      softRefreshMs: 30000
+    }),
+    false
+  );
+  assert.strictEqual(
+    shouldSoftProbeLocalProviders({
+      panel: "settings",
+      settingsTab: "models",
+      lastProbeAt: 0,
+      now,
+      probing: true
+    }),
+    false
+  );
+  assert.strictEqual(
+    shouldSoftProbeLocalProviders({
+      panel: "workspace",
+      settingsTab: "models",
+      lastProbeAt: 0,
+      now
+    }),
+    false
+  );
+  assert.strictEqual(
+    shouldSoftProbeLocalProviders({
+      panel: "settings",
+      settingsTab: "models",
+      lastProbeAt: 0,
+      now,
+      softProbeInFlight: true
+    }),
+    false
+  );
+});
+
+check("localProbeUiFingerprint detects model/ready changes", () => {
+  const a = localProbeUiFingerprint({
+    ollamaReady: true,
+    lmReady: false,
+    ollamaModels: ["a", "b"],
+    lmModels: [],
+    ollamaModel: "a",
+    lmModel: "",
+    ollamaPreferredMissing: false,
+    lmPreferredMissing: false,
+    ollamaPreferredMissStreak: 0,
+    lmPreferredMissStreak: 0
+  });
+  const b = localProbeUiFingerprint({
+    ollamaReady: true,
+    lmReady: false,
+    ollamaModels: ["a", "b", "c"],
+    lmModels: [],
+    ollamaModel: "a",
+    lmModel: "",
+    ollamaPreferredMissing: false,
+    lmPreferredMissing: false,
+    ollamaPreferredMissStreak: 0,
+    lmPreferredMissStreak: 0
+  });
+  const c = localProbeUiFingerprint({
+    ollamaReady: false,
+    lmReady: false,
+    ollamaModels: ["a", "b"],
+    lmModels: [],
+    ollamaModel: "a",
+    lmModel: "",
+    ollamaPreferredMissing: false,
+    lmPreferredMissing: false,
+    ollamaPreferredMissStreak: 0,
+    lmPreferredMissStreak: 0
+  });
+  assert.notStrictEqual(a, b);
+  assert.notStrictEqual(a, c);
+  assert.strictEqual(a, localProbeUiFingerprint({
+    ollamaReady: true,
+    lmReady: false,
+    ollamaModels: ["a", "b"],
+    lmModels: [],
+    ollamaModel: "a",
+    lmModel: "",
+    ollamaPreferredMissing: false,
+    lmPreferredMissing: false,
+    ollamaPreferredMissStreak: 0,
+    lmPreferredMissStreak: 0
+  }));
 });
 
 check("createProviderProbeAgeTicker sync start/stop", () => {
@@ -210,9 +366,19 @@ check("ORACLE.html mirrors probe timing helpers", () => {
   assert.ok(/function\s+createProviderProbeAgeTicker\s*\(/.test(html));
   assert.ok(/function\s+syncProviderProbeAgeTick\s*\(/.test(html));
   assert.ok(/function\s+refreshProviderProbeAgeDom\s*\(/.test(html));
+  assert.ok(/function\s+refreshLocalProviderHealthDom\s*\(/.test(html));
+  assert.ok(/function\s+maybeSoftProbeLocalProviders\s*\(/.test(html));
+  assert.ok(/function\s+describeLocalProviderCardStatus\s*\(/.test(html));
+  assert.ok(/function\s+describeLocalHealthChip\s*\(/.test(html));
+  assert.ok(/function\s+shouldSoftProbeLocalProviders\s*\(/.test(html));
+  assert.ok(/function\s+localProbeUiFingerprint\s*\(/.test(html));
   assert.ok(/id="local-probe-timing"/.test(html));
   assert.ok(/data-local-error-age/.test(html));
+  assert.ok(/data-local-health="ollama"/.test(html));
+  assert.ok(/data-local-provider=/.test(html));
+  assert.ok(/data-model-local/.test(html));
   assert.ok(/LOCAL_PROBE_AGE_TICK_MS/.test(html));
+  assert.ok(/LOCAL_PROBE_SOFT_REFRESH_MS/.test(html));
   assert.ok(/ollamaErrorAt/.test(html));
   assert.ok(/probeScheduledAt/.test(html));
   assert.ok(/localLastErrorAge/.test(html));

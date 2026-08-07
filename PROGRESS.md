@@ -26,7 +26,7 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | GitHub / npm search helpers | Working |
 | Gmail + Calendar (OAuth) | Working (needs Google client id) |
 | Local models (Ollama, LM Studio, Groq, OpenRouter, Pollinations) | Working |
-| Settings Models tab: key badges + local provider readiness | Working (preferred-missing streak/expire + **live relative last-check / last-error age + retry countdown tick**) |
+| Settings Models tab: key badges + local provider readiness | Working (preferred-missing streak/expire + live relative last-check / last-error age + retry countdown + **soft health-chip refresh / 30s soft re-probe**) |
 | MCP client manager + bridge + install configs | Working (`oracle_git_commit` + `oracle_git_stash`; status shares IPC path) |
 | Automations tick + cloud sync (Supabase) | Working |
 | Desktop openPath / openUrl / wait | Cross-platform |
@@ -35,16 +35,16 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
 | Smoke tests | `npm run check` (HTML JS + preload API + git + desktop + local-model + **provider-helpers**) |
 
-## Done this run (v2.9.36)
-- Linux screenshot CLI fallbacks now also discover `flameshot` and `maim` (niche/X11 distros + portal-friendly flameshot).
-- Wayland order: `grim` → `gnome-screenshot` → `spectacle` → `flameshot` → `import` → `scrot` → `maim`.
-- X11 order: `gnome-screenshot` → `import` → `maim` → `spectacle` → `flameshot` → `scrot` → `grim`.
-- Args: `flameshot full -p <png>`; `maim <png>`.
-- Updated Wayland hints (UI + agent prompt + `waylandScreenshotHint`) and `npm run check:desktop` / preload assertions.
-- Version → 2.9.36.
+## Done this run (v2.9.37)
+- Soft-refresh Models health chips + provider cards on the probe-age tick (`refreshLocalProviderHealthDom`).
+- Soft background re-probe every 30s while Settings → Models is open (`LOCAL_PROBE_SOFT_REFRESH_MS` + `shouldSoftProbeLocalProviders`).
+- Surgical DOM updates preserve focus on local URL / key / model inputs; full `render()` only when model lists / preferred state change and no Models input is focused.
+- Pure helpers: `describeLocalProviderCardStatus`, `describeLocalHealthChip`, `shouldSoftProbeLocalProviders`, `localProbeUiFingerprint` in `lib/provider-helpers.js` (mirrored in `ORACLE.html`).
+- Data attrs: `data-local-health`, `data-local-provider`, `data-model-local`, stable `data-local-meta` slots.
+- Extended `npm run check:provider` coverage; version → 2.9.37.
 
 ## Next priorities
-1. Soft-refresh Models health chips on the same probe-age tick (optional; ages already update).
-2. Optional stash rename / apply+index / branch-from-stash helpers if demand appears.
-3. Extract more pure helpers from remaining `main.js` IPC paths (web/media) when next touching them.
-4. Optional macOS `screencapture` CLI fallback if Electron capture fails on Darwin.
+1. Optional stash rename / apply+index / branch-from-stash helpers if demand appears.
+2. Extract more pure helpers from remaining `main.js` IPC paths (web/media) when next touching them.
+3. Optional macOS `screencapture` CLI fallback if Electron capture fails on Darwin.
+4. Linux Wayland screenshot permission guidance polish (portal UX).
