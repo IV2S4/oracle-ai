@@ -3,6 +3,7 @@ const { StdioClientTransport } = require("@modelcontextprotocol/sdk/client/stdio
 const { SSEClientTransport } = require("@modelcontextprotocol/sdk/client/sse.js");
 const {
   withMcpTimeout,
+  forceCloseMcpTransport,
   MCP_CONNECT_TIMEOUT_MS,
   MCP_LIST_TIMEOUT_MS,
   isMcpCanceledError,
@@ -15,6 +16,8 @@ class McpClientManager {
     this.toolsCache = null;
     this.toolsCacheAt = 0;
     this.connecting = new Map();
+    /** @type {Map<string, *>} in-flight transports (before clients.set) for Stop kill */
+    this.pendingTransports = new Map();
   }
 
   async getClient(serverName, spec) {
@@ -42,24 +45,68 @@ class McpClientManager {
       const args = Array.isArray(spec.args) ? spec.args.map(String) : [];
       transport = new StdioClientTransport({ command, args, env, cwd: spec.cwd || undefined, stderr: "pipe" });
     }
-    const client = new Client({ name: "oracle", version: "2.2.1" }, { capabilities: {} });
-    await withMcpTimeout(client.connect(transport), MCP_CONNECT_TIMEOUT_MS, "MCP connect timeout: " + serverName);
-    const entry = { client, transport, spec, serverName };
-    this.clients.set(serverName, entry);
-    return entry;
+    // Track before connect so Stop can kill stdio child without awaiting connect timeout.
+    this.pendingTransports.set(serverName, transport);
+    try {
+      const client = new Client({ name: "oracle", version: "2.2.1" }, { capabilities: {} });
+      await withMcpTimeout(client.connect(transport), MCP_CONNECT_TIMEOUT_MS, "MCP connect timeout: " + serverName);
+      const entry = { client, transport, spec, serverName };
+      this.clients.set(serverName, entry);
+      return entry;
+    } finally {
+      if (this.pendingTransports.get(serverName) === transport) {
+        this.pendingTransports.delete(serverName);
+      }
+    }
   }
 
   /**
-   * Best-effort disconnect, including in-flight connect completion.
+   * Immediately force-close a pending (in-flight connect) transport for a server.
+   * @param {string} serverName
+   */
+  async _forceClosePending(serverName) {
+    const name = String(serverName || "");
+    if (!name || !this.pendingTransports.has(name)) return false;
+    const transport = this.pendingTransports.get(name);
+    this.pendingTransports.delete(name);
+    try {
+      await forceCloseMcpTransport(transport);
+    } catch (_) {}
+    return true;
+  }
+
+  /**
+   * Best-effort disconnect that kills stdio children immediately.
+   * Does **not** wait for an in-flight connect timeout (up to MCP_CONNECT_TIMEOUT_MS);
+   * pending transports are force-closed first so Stop returns promptly.
    * @param {string} serverName
    */
   async _safeDisconnect(serverName) {
     const name = String(serverName || "");
     if (!name) return;
-    try { await this.disconnect(name); } catch (_) {}
+
+    // 1) Kill in-flight connect transport immediately (stdio SIGTERM → short grace → SIGKILL).
+    await this._forceClosePending(name);
+
+    // 2) Tear down any already-registered client/transport.
+    try {
+      await this.disconnect(name);
+    } catch (_) {}
+
+    // 3) If connect is still settling, wait briefly (not the full connect timeout), then clean again.
     if (this.connecting.has(name)) {
-      try { await this.connecting.get(name); } catch (_) {}
-      try { await this.disconnect(name); } catch (_) {}
+      try {
+        await Promise.race([
+          this.connecting.get(name).catch(function () {}),
+          new Promise(function (resolve) {
+            setTimeout(resolve, 150);
+          })
+        ]);
+      } catch (_) {}
+      await this._forceClosePending(name);
+      try {
+        await this.disconnect(name);
+      } catch (_) {}
     }
   }
 
@@ -160,7 +207,7 @@ class McpClientManager {
   /**
    * Call an external MCP tool. Optional `runTimed(fn, ms)` races Stop/timeout
    * across **connect + callTool** (parity with listAllTools connect+list race).
-   * On cancel/timeout, `_safeDisconnect` so in-flight connect/stdio can stop.
+   * On cancel/timeout, `_safeDisconnect` force-closes pending stdio transport + client.
    * @param {*} servers
    * @param {string} tool
    * @param {*} args
@@ -196,15 +243,29 @@ class McpClientManager {
     const entry = this.clients.get(name);
     this.clients.delete(name);
     this.toolsCache = null;
-    try { await entry.client.close(); } catch (_) {}
-    try { await entry.transport.close(); } catch (_) {}
+    try {
+      await entry.client.close();
+    } catch (_) {}
+    try {
+      await forceCloseMcpTransport(entry.transport);
+    } catch (_) {}
     return true;
   }
 
   async disconnectAll() {
+    const pendingNames = Array.from(this.pendingTransports.keys());
+    for (const name of pendingNames) {
+      try {
+        await this._forceClosePending(name);
+      } catch (_) {}
+    }
     for (const [name, entry] of this.clients.entries()) {
-      try { await entry.client.close(); } catch (_) {}
-      try { await entry.transport.close(); } catch (_) {}
+      try {
+        await entry.client.close();
+      } catch (_) {}
+      try {
+        await forceCloseMcpTransport(entry.transport);
+      } catch (_) {}
       this.clients.delete(name);
     }
     this.toolsCache = null;

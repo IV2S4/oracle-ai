@@ -8,6 +8,7 @@ const {
   MCP_TOOL_TIMEOUT_MAX_MS,
   MCP_CONNECT_TIMEOUT_MS,
   MCP_LIST_TIMEOUT_MS,
+  MCP_STDIO_KILL_GRACE_MS,
   clampMcpTimeoutMs,
   makeMcpTimeoutError,
   makeMcpCanceledError,
@@ -17,9 +18,15 @@ const {
   summarizeMcpCallFailure,
   summarizeMcpListToolsFailure,
   createCancellableTimedMcpCall,
-  withMcpTimeout
+  withMcpTimeout,
+  getMcpTransportChild,
+  mcpChildStillRunning,
+  summarizeMcpTransportForceClose,
+  waitForMcpChildExit,
+  forceCloseMcpTransport
 } = require("../lib/mcp-helpers.js");
 const { createChatAbortRegistry } = require("../lib/provider-helpers.js");
+const { EventEmitter } = require("events");
 
 let failed = 0;
 function check(name, fn) {
@@ -46,6 +53,7 @@ check("timeout constants", () => {
   assert.strictEqual(MCP_TOOL_TIMEOUT_MAX_MS, 180000);
   assert.strictEqual(MCP_CONNECT_TIMEOUT_MS, 8000);
   assert.strictEqual(MCP_LIST_TIMEOUT_MS, 8000);
+  assert.strictEqual(MCP_STDIO_KILL_GRACE_MS, 500);
 });
 
 check("clampMcpTimeoutMs clamps and falls back", () => {
@@ -219,6 +227,124 @@ check("summarizeMcpListToolsFailure shapes cancel/timeout", () => {
     assert.strictEqual(caught.code, "CANCELED");
     assert.match(caught.message, /mcp tool aborted/i);
     assert.strictEqual(reg.size(), 0);
+  });
+
+  check("getMcpTransportChild + mcpChildStillRunning", () => {
+    assert.strictEqual(getMcpTransportChild(null), null);
+    assert.strictEqual(getMcpTransportChild({}), null);
+    const fakeChild = { pid: 42, kill: function () {} };
+    assert.strictEqual(getMcpTransportChild({ _process: fakeChild }), fakeChild);
+    assert.strictEqual(getMcpTransportChild({ process: fakeChild }), fakeChild);
+    assert.strictEqual(mcpChildStillRunning(null), false);
+    assert.strictEqual(mcpChildStillRunning({ exitCode: 0 }), false);
+    assert.strictEqual(mcpChildStillRunning({ killed: true }), false);
+    assert.strictEqual(mcpChildStillRunning({ pid: 1, kill: function () {} }), true);
+  });
+
+  check("summarizeMcpTransportForceClose shape", () => {
+    const s = summarizeMcpTransportForceClose({
+      closed: true,
+      killed: true,
+      pid: 99,
+      method: "sigkill",
+      signal: "SIGKILL"
+    });
+    assert.deepStrictEqual(s, {
+      closed: true,
+      killed: true,
+      pid: 99,
+      method: "sigkill",
+      signal: "SIGKILL"
+    });
+  });
+
+  await checkAsync("waitForMcpChildExit SIGTERM then exits without SIGKILL", async () => {
+    const child = new EventEmitter();
+    child.pid = 1001;
+    child.exitCode = null;
+    child.signalCode = null;
+    child.killed = false;
+    const signals = [];
+    child.kill = function (sig) {
+      signals.push(sig);
+      if (sig === "SIGTERM") {
+        child.signalCode = "SIGTERM";
+        child.killed = true;
+        setTimeout(() => child.emit("exit", null, "SIGTERM"), 5);
+      }
+    };
+    // Pretend already SIGTERM'd; wait should see exit
+    child.kill("SIGTERM");
+    const out = await waitForMcpChildExit(child, 200);
+    assert.strictEqual(out.killed, false);
+    assert.ok(out.exited);
+    assert.ok(!signals.includes("SIGKILL"));
+  });
+
+  await checkAsync("waitForMcpChildExit escalates to SIGKILL after grace", async () => {
+    const child = new EventEmitter();
+    child.pid = 1002;
+    child.exitCode = null;
+    child.signalCode = null;
+    child.killed = false;
+    const signals = [];
+    child.kill = function (sig) {
+      signals.push(sig);
+    };
+    const out = await waitForMcpChildExit(child, 30);
+    assert.ok(signals.includes("SIGKILL"));
+    assert.strictEqual(out.killed, true);
+    assert.strictEqual(out.signal, "SIGKILL");
+  });
+
+  await checkAsync("forceCloseMcpTransport SIGTERMs stdio child immediately", async () => {
+    const child = new EventEmitter();
+    child.pid = 77;
+    child.exitCode = null;
+    child.signalCode = null;
+    child.killed = false;
+    const signals = [];
+    child.kill = function (sig) {
+      signals.push(sig);
+      if (sig === "SIGTERM") {
+        child.signalCode = "SIGTERM";
+        child.killed = true;
+        setTimeout(() => {
+          child.exitCode = null;
+          child.emit("exit", null, "SIGTERM");
+          child.emit("close");
+        }, 5);
+      }
+    };
+    let closed = false;
+    const transport = {
+      _process: child,
+      pid: 77,
+      close: async function () {
+        closed = true;
+      }
+    };
+    const out = await forceCloseMcpTransport(transport, { graceMs: 80 });
+    assert.strictEqual(out.closed, true);
+    assert.strictEqual(out.pid, 77);
+    assert.ok(signals.includes("SIGTERM"));
+    assert.ok(out.killed);
+    assert.match(out.method, /sigterm|sigkill|close/i);
+    assert.strictEqual(closed, true);
+  });
+
+  await checkAsync("forceCloseMcpTransport closes SSE-like transport without child", async () => {
+    let closed = false;
+    const transport = {
+      close: async function () {
+        closed = true;
+      }
+    };
+    const out = await forceCloseMcpTransport(transport, { graceMs: 40 });
+    assert.strictEqual(out.closed, true);
+    assert.strictEqual(out.killed, false);
+    assert.strictEqual(out.method, "close");
+    assert.strictEqual(closed, true);
   });
 
   if (failed) {

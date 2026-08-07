@@ -406,7 +406,7 @@ if (!fs.existsSync(mcpHelpersPath)) {
   failed += 1;
 } else {
   const mcpHelpers = fs.readFileSync(mcpHelpersPath, "utf8");
-  if (!/function\s+createCancellableTimedMcpCall\s*\(/.test(mcpHelpers) || !/function\s+summarizeMcpCallFailure\s*\(/.test(mcpHelpers) || !/function\s+summarizeMcpListToolsFailure\s*\(/.test(mcpHelpers) || !/function\s+withMcpTimeout\s*\(/.test(mcpHelpers) || !/MCP_TOOL_TIMEOUT_MS/.test(mcpHelpers) || !/MCP_LIST_TIMEOUT_MS/.test(mcpHelpers)) {
+  if (!/function\s+createCancellableTimedMcpCall\s*\(/.test(mcpHelpers) || !/function\s+summarizeMcpCallFailure\s*\(/.test(mcpHelpers) || !/function\s+summarizeMcpListToolsFailure\s*\(/.test(mcpHelpers) || !/function\s+withMcpTimeout\s*\(/.test(mcpHelpers) || !/function\s+forceCloseMcpTransport\s*\(/.test(mcpHelpers) || !/function\s+getMcpTransportChild\s*\(/.test(mcpHelpers) || !/MCP_TOOL_TIMEOUT_MS/.test(mcpHelpers) || !/MCP_LIST_TIMEOUT_MS/.test(mcpHelpers) || !/MCP_STDIO_KILL_GRACE_MS/.test(mcpHelpers)) {
     console.error("MISSING core helpers in lib/mcp-helpers.js");
     failed += 1;
   }
@@ -428,7 +428,7 @@ if (!/mcpListTools CANCELED/.test(html)) {
   failed += 1;
 }
 const mcpClient = fs.readFileSync(path.join(root, "mcp", "client-manager.js"), "utf8");
-if (!/withMcpTimeout/.test(mcpClient) || !/disconnect\s*\(/.test(mcpClient) || !/opts\.runTimed/.test(mcpClient) || !/_safeDisconnect/.test(mcpClient) || !/listAllTools/.test(mcpClient)) {
+if (!/withMcpTimeout/.test(mcpClient) || !/forceCloseMcpTransport/.test(mcpClient) || !/pendingTransports/.test(mcpClient) || !/disconnect\s*\(/.test(mcpClient) || !/opts\.runTimed/.test(mcpClient) || !/_safeDisconnect/.test(mcpClient) || !/_forceClosePending/.test(mcpClient) || !/listAllTools/.test(mcpClient)) {
   console.error("MISSING cancellable/timeout support in mcp/client-manager.js");
   failed += 1;
 }
@@ -445,8 +445,21 @@ if (!/isMcpCanceledError\(e\) \|\| isMcpTimeoutError\(e\)[\s\S]*?_safeDisconnect
   console.error("MISSING callExternal _safeDisconnect on cancel/timeout in mcp/client-manager.js");
   failed += 1;
 }
+// pending transport must be registered before connect await so Stop can kill stdio child
+if (!/pendingTransports\.set\(serverName,\s*transport\)/.test(mcpClient) || !/_forceClosePending/.test(mcpClient)) {
+  console.error("MISSING pendingTransports force-close wiring in mcp/client-manager.js");
+  failed += 1;
+}
+if (!/forceCloseMcpTransport\(entry\.transport\)/.test(mcpClient)) {
+  console.error("MISSING forceCloseMcpTransport in disconnect() in mcp/client-manager.js");
+  failed += 1;
+}
 if (!/mcp connect aborted/.test(html) || !/connect\+callTool/.test(html)) {
   console.error("MISSING agent connect+callTool cancel copy in ORACLE.html");
+  failed += 1;
+}
+if (!/stdio child|force-close|force close|kill stdio/i.test(html)) {
+  console.error("MISSING agent MCP stdio force-close cancel copy in ORACLE.html");
   failed += 1;
 }
 

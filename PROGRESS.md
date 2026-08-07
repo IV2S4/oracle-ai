@@ -26,8 +26,9 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | GitHub / npm API cancel + timeout | Working (`createCancellableTimedFetchJson` + `summarizeApiSearchFailure`; 12s default; same `webAbortRegistry`) |
 | Media / download cancel + timeout | Working (`createCancellableTimedFetchBinary` + `summarizeMediaFetchFailure`; 45s default / 120s max; same `webAbortRegistry`) |
 | Generic `httpRequest` / MCP `http_request` cancel + timeout | Working (`createCancellableTimedFetchHttp` + `summarizeHttpRequestFailure`; 30s default / 120s max; same `webAbortRegistry`) |
-| External MCP `callTool` cancel + timeout | Working (`createCancellableTimedMcpCall` + `summarizeMcpCallFailure`; 60s default / 180s max; `mcpAbortRegistry`; **connect + callTool under one race**; `_safeDisconnect` on cancel/timeout) |
-| External MCP `listTools` cancel + timeout | Working (`runMcpListCancellableTimed` + `summarizeMcpListToolsFailure`; 8s default; same `mcpAbortRegistry`; cancel aborts listing; per-server timeout stubs + continues) |
+| External MCP `callTool` cancel + timeout | Working (`createCancellableTimedMcpCall` + `summarizeMcpCallFailure`; 60s default / 180s max; `mcpAbortRegistry`; **connect + callTool under one race**; `_safeDisconnect` **force-closes pending stdio child** on cancel/timeout) |
+| External MCP `listTools` cancel + timeout | Working (`runMcpListCancellableTimed` + `summarizeMcpListToolsFailure`; 8s default; same `mcpAbortRegistry`; cancel aborts listing + **stdio kill**; per-server timeout stubs + continues) |
+| MCP stdio child force-close | Working (`forceCloseMcpTransport` / `pendingTransports`: SIGTERM → 500ms grace → SIGKILL; no wait for full connect timeout) |
 | Exec timeouts report `timedOut` / exit 124 (not fake success) | Working |
 | Web search / fetch / media download | Working (**pure helpers** in `lib/web-helpers.js`: stripHtml, DDG/Bing parse, media save source, GitHub/npm mappers, **timed/cancellable text + JSON + binary + generic HTTP fetch**) |
 | GitHub / npm search helpers | Working (shared mappers + timed/cancellable JSON; agent reports CANCELED\|TIMEOUT) |
@@ -36,7 +37,7 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Settings Models tab: key badges + local provider readiness | Working (preferred-missing streak/expire + live relative last-check / last-error age + retry countdown + **soft health-chip refresh / 30s soft re-probe**) |
 | Settings General: screenshot permission guidance | Working (**macOS Screen Recording deep-link**; **Wayland portal/PipeWire stack chips + recheck**) |
 | Settings General: Accessibility permission guidance | Working (**macOS Accessibility TCC deep-link**; prepare for future AX UI automation) |
-| MCP client manager + bridge + install configs | Working (`oracle_git_commit` + `oracle_git_stash` branch/rename/restoreIndex; status shares IPC path; web_search/web_fetch use timed cascade; download_file + **http_request** share cancellable paths; **external callTool + listTools timed/cancellable with connect inside race**) |
+| MCP client manager + bridge + install configs | Working (`oracle_git_commit` + `oracle_git_stash` branch/rename/restoreIndex; status shares IPC path; web_search/web_fetch use timed cascade; download_file + **http_request** share cancellable paths; **external callTool + listTools timed/cancellable with connect inside race + aggressive stdio kill**) |
 | Automations tick + cloud sync (Supabase) | Working |
 | Desktop openPath / openUrl / wait | Cross-platform (`openUrl` allows http(s) + macOS Screen Recording **and Accessibility** privacy URLs only) |
 | Desktop openScreenshotSettings | macOS → System Settings Privacy → Screen Recording |
@@ -47,16 +48,16 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Workspace Wayland fail actions | After Wayland screenshot failure, status line offers **Recheck portal / PipeWire** + **Capture screen** retry; **cleared when unrelated workspace status overwrites** via `setWorkspaceStatus` |
 | Desktop mouse/keyboard | Windows-only (clear error elsewhere; **macOS DESKTOP_UI_UNSUPPORTED includes Accessibility deep-link hint**) |
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
-| Smoke tests | `npm run check` (HTML JS + preload API + git incl. **stash branch/rename agent dry-run** + desktop + local-model + provider-helpers + web-helpers + **mcp-helpers** callTool + **listTools** + **connect-inside-callTool race** cancel + timeout) |
+| Smoke tests | `npm run check` (HTML JS + preload API + git incl. **stash branch/rename agent dry-run** + desktop + local-model + provider-helpers + web-helpers + **mcp-helpers** callTool + **listTools** + **connect-inside-callTool race** + **stdio force-close** cancel + timeout) |
 
-## Done this run (v2.9.54)
-- External MCP `callExternal` now races **connect + callTool** under the same `runTimed` / `mcpAbortRegistry` path (Stop no longer waits on an uncancellable connect before the tool race starts).
-- Cancel/timeout cleanup uses `_safeDisconnect` so in-flight connect promises are awaited then torn down.
-- `isMcpCanceledError` recognizes `mcp connect aborted`; agent prompt notes connect+callTool / connect+listTools cancel.
-- Extended `npm run check:mcp` + preload wiring asserts for the connect-inside-race shape; version → 2.9.54.
+## Done this run (v2.9.55)
+- Aggressive MCP stdio teardown on Stop/timeout: `forceCloseMcpTransport` / `getMcpTransportChild` / `waitForMcpChildExit` in `lib/mcp-helpers.js` (SIGTERM → 500ms grace → SIGKILL; shorter than SDK close ladder).
+- `McpClientManager` tracks `pendingTransports` before connect completes; `_safeDisconnect` / `_forceClosePending` kill the child immediately instead of awaiting the full connect timeout.
+- `disconnect` / `disconnectAll` use `forceCloseMcpTransport` for registered clients too.
+- Extended `npm run check:mcp` + preload asserts; agent prompt notes stdio force-close; version → 2.9.55.
 
 ## Next priorities
 1. Surface `setWorkspaceStatus` for any remaining agent-driven workspace status toasts if added later.
 2. Keep stash/git dry-run helpers in sync if new stash actions are added.
 3. Future: real macOS AX mouse/keyboard automation once Accessibility is granted (still Windows-only today).
-4. Optional: cancel underlying stdio MCP child more aggressively than disconnect-after-race (SDK transport close).
+4. Optional: process-group kill for MCP stdio grandchildren (`detached` / negative PID) on Linux/macOS.
