@@ -39,7 +39,7 @@ cp oracle-local-keys.example.js oracle-local-keys.js
 | `main.js` | Electron main process, IPC tools, MCP bridge, Google APIs |
 | `preload.js` | Secure `window.oracleLocal` bridge |
 | `ORACLE.html` | Full UI + agent loop |
-| `lib/git-helpers.js` | Pure git ref sanitizer + pull/fetch error classification |
+| `lib/git-helpers.js` | Pure git ref/status helpers + pull/fetch/commit/amend classification |
 | `lib/desktop-helpers.js` | Pure exec timeout summary + display/screenshot helpers |
 | `lib/local-model.js` | Preferred Ollama/LM model resolution across model-card presets |
 | `mcp/` | MCP client manager + Oracle MCP server |

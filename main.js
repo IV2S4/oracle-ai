@@ -11,8 +11,11 @@ try { McpClientManager = require("./mcp/client-manager.js").McpClientManager; } 
 const {
   sanitizeGitRef,
   summarizeGitSyncResult,
+  parsePorcelainLine,
+  summarizePorcelainFiles,
   resolveGitCommitPlan,
   emptyStagedCommitResult,
+  emptyAmendNoopResult,
   summarizeGitCommitResult
 } = require("./lib/git-helpers.js");
 const {
@@ -845,11 +848,19 @@ ipcMain.handle("git:status", async () => {
   if (r.timedOut) return { ok: false, isRepo: true, error: "TIMEOUT", stderr: r.stderr };
   if (r.canceled) return { ok: false, isRepo: true, error: "CANCELED", stderr: r.stderr };
   const branchLine = (r.stdout.split("\n").find((l) => l.startsWith("##")) || "").replace(/^##\s*/, "");
-  const files = r.stdout.split("\n").filter((l) => l && !l.startsWith("##")).map((l) => ({
-    status: l.slice(0, 2).trim(),
-    path: l.slice(3).trim()
-  }));
-  return { ok: true, isRepo: true, branch: branchLine, files, raw: r.stdout };
+  const files = r.stdout.split("\n").map(parsePorcelainLine).filter(Boolean);
+  const counts = summarizePorcelainFiles(files);
+  return {
+    ok: true,
+    isRepo: true,
+    branch: branchLine,
+    files,
+    counts,
+    stagedCount: counts.staged,
+    unstagedCount: counts.unstaged,
+    untrackedCount: counts.untracked,
+    raw: r.stdout
+  };
 });
 
 ipcMain.handle("git:diff", async (_evt, opts = {}) => {
@@ -870,7 +881,7 @@ async function runGitCommit(opts = {}) {
   if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
   if (!workspaceRoot) throw new Error("NO_WORKSPACE");
   const plan = resolveGitCommitPlan(opts);
-  if (!plan.message) throw new Error("NO_MESSAGE");
+  if (!plan.message && !plan.noEdit) throw new Error("NO_MESSAGE");
   if (plan.mode === "all") {
     const add = await gitExec(workspaceRoot, "add -A");
     if (add.timedOut || add.canceled || add.code !== 0) {
@@ -884,12 +895,24 @@ async function runGitCommit(opts = {}) {
       }
     }
   } else {
-    // stagedOnly: require a non-empty index (diff --cached --quiet → exit 1 when staged changes exist)
+    // stagedOnly: require a non-empty index unless amend can reword HEAD
     const staged = await gitExec(workspaceRoot, "diff --cached --quiet");
     if (staged.timedOut || staged.canceled) return summarizeGitCommitResult(staged, plan);
-    if (staged.code === 0) return emptyStagedCommitResult();
+    if (staged.code === 0) {
+      if (plan.amend && plan.noEdit) return emptyAmendNoopResult();
+      if (!plan.amend) return emptyStagedCommitResult();
+      // amend + new message with empty index → message-only reword
+    }
   }
-  const r = await gitExec(workspaceRoot, "commit -m " + JSON.stringify(plan.message));
+  if (plan.amend && plan.noEdit && plan.mode !== "staged") {
+    const staged = await gitExec(workspaceRoot, "diff --cached --quiet");
+    if (staged.timedOut || staged.canceled) return summarizeGitCommitResult(staged, plan);
+    if (staged.code === 0) return emptyAmendNoopResult();
+  }
+  const commitArgs = plan.amend
+    ? (plan.noEdit ? "commit --amend --no-edit" : "commit --amend -m " + JSON.stringify(plan.message))
+    : "commit -m " + JSON.stringify(plan.message);
+  const r = await gitExec(workspaceRoot, commitArgs);
   return summarizeGitCommitResult(r, plan);
 }
 
@@ -2001,7 +2024,7 @@ const ORACLE_BUILTIN_MCP_TOOLS = [
   { name: "git_branch", description: "Rama actual y lista de ramas", server: "oracle-builtin" },
   { name: "git_pull", description: "git pull --ff-only (Full Access; sin push; errores tipados NON_FF/CONFLICT/DIRTY…)", server: "oracle-builtin" },
   { name: "git_fetch", description: "git fetch --prune (Full Access; sin merge ni push)", server: "oracle-builtin" },
-  { name: "git_commit", description: "Commit git (Full Access; stagedOnly omite add -A; errores tipados NO_STAGED/NOTHING_TO_COMMIT)", server: "oracle-builtin" },
+  { name: "git_commit", description: "Commit git (Full Access; stagedOnly omite add -A; amend=true → --amend; noEdit con amend; errores tipados NO_STAGED/AMEND_NOOP/NOTHING_TO_COMMIT; sin push)", server: "oracle-builtin" },
   { name: "cancel_exec", description: "Cancelar comandos locales en curso", server: "oracle-builtin" },
   { name: "desktop_action", description: "Control de escritorio (Full Access)", server: "oracle-builtin" },
   { name: "open_preview", description: "Servir carpeta estatica y abrir navegador", server: "oracle-builtin" },
@@ -2064,7 +2087,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.24",
+          version: "2.9.25",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -2289,11 +2312,13 @@ async function executeBuiltinMcpTool(tool, args) {
   }
   if (tool === "git_commit") {
     return await runGitCommit({
-      message: args.message || args.msg || "oracle commit",
+      message: args.message || args.msg || (args.amend ? "" : "oracle commit"),
       stagedOnly: args.stagedOnly === true || args.staged === true,
       addAll: args.addAll,
       path: args.path,
-      paths: args.paths
+      paths: args.paths,
+      amend: args.amend === true,
+      noEdit: args.noEdit === true
     });
   }
   if (tool === "desktop_action") {
@@ -2399,7 +2424,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.24",
+      version: "2.9.25",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,

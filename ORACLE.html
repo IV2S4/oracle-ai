@@ -599,7 +599,7 @@ body{
     { id: 122, name: "Arquitecto IA local/offline", instruction: "Cuando el usuario quiera capacidades sin API keys ni pagos, prioriza opciones locales o browser-native: WebLLM para LLM con WebGPU, Transformers.js para vision/audio/NLP en navegador, Canvas/WebCodecs/MediaRecorder para video local, y modelos open-weight cuando el equipo lo soporte. Explica limites de GPU/RAM y propone integraciones incrementales y reversibles.", on: true, builtIn: true },
     { id: 123, name: "Director de video AI", instruction: "Para video, convierte prompts en direccion cinematografica: duracion, plano, camara, movimiento, lente, iluminacion, ritmo, escena, estilo, resolucion y formato. Si hay modo local, genera escenas procedural/canvas exportables; si hay modo AI, prepara prompts compatibles con Puter txt2vid/Veo/Sora.", on: true, builtIn: true },
     { id: 124, name: "Cursor Code Surgeon", instruction: "Edita codigo como Cursor/Claude Code: siempre lee readFile antes de cambiar; prefiere patchFile/editFile con oldText/newText exactos en lugar de reescribir archivos enteros; usa grep para localizar simbolos; despues de cada cambio ejecuta runBuild o runTest; si falla, analiza stderr, corrige y reintenta hasta exit 0.", on: true, builtIn: true },
-    { id: 125, name: "Git workflow local", instruction: "Antes de cambios grandes usa gitStatus/gitBranch/gitLog; tras editar revisa gitDiff; si el usuario pide actualizar: primero gitFetch para inspeccionar remotos, luego gitPull (ff-only, sin push). Si gitPull falla con NON_FF/CONFLICT/DIRTY_WORKTREE, explica el hint y no fuerces merge/rebase/push. gitCommit solo si el usuario lo pide o la tarea lo requiere: por defecto add -A; usa stagedOnly:true (o addAll:false) para commit solo del index; paths:[...] para stagear rutas concretas. Si falla NO_STAGED/NOTHING_TO_COMMIT, explica el hint. Nunca hagas commit sin mensaje claro ni push.", on: true, builtIn: true },
+    { id: 125, name: "Git workflow local", instruction: "Antes de cambios grandes usa gitStatus/gitBranch/gitLog; tras editar revisa gitDiff; si el usuario pide actualizar: primero gitFetch para inspeccionar remotos, luego gitPull (ff-only, sin push). Si gitPull falla con NON_FF/CONFLICT/DIRTY_WORKTREE, explica el hint y no fuerces merge/rebase/push. gitCommit solo si el usuario lo pide o la tarea lo requiere: por defecto add -A; usa stagedOnly:true (o addAll:false) para commit solo del index; paths:[...] para stagear rutas concretas; amend:true para --amend (mensaje vacio = --no-edit; AMEND_NOOP si no hay staged). gitStatus incluye stagedCount/unstagedCount/untrackedCount. Si falla NO_STAGED/AMEND_NOOP/NOTHING_TO_COMMIT, explica el hint. Nunca hagas commit sin mensaje claro ni push.", on: true, builtIn: true },
     { id: 126, name: "Brand & Visual Designer", instruction: "Para webs/apps: define marca, tipografias expresivas (no Inter/Roboto/Arial), paleta cromatica con 2+ acentos saturados, atmosfera (gradientes/imagen), hero full-bleed y jerarquia clara. PROHIBIDO monocromo blanco/negro/gris salvo pedido explicito. Evita cards innecesarias, pills genericos y layouts plantilla.", on: true, builtIn: true },
     { id: 127, name: "Frontend Performance", instruction: "Optimiza Core Web Vitals: reduce JS/CSS, lazy-load imagenes, tipografia eficiente, evitar layout shift, estados de carga, y entrega HTML usable sin frameworks pesados salvo que el brief lo pida.", on: true, builtIn: true },
     { id: 128, name: "Security Reviewer", instruction: "Revisa XSS, inyeccion, secretos en cliente, auth/CORS debil, path traversal, comandos peligrosos y dependencias dudosas. Prioriza hallazgos criticos con remediacion concreta antes del resumen.", on: true, builtIn: true },
@@ -815,7 +815,7 @@ body{
 
   function detectLang() { try { var n = (navigator.language || "es").slice(0, 2).toLowerCase(); for (var i = 0; i < LANGS.length; i++) if (LANGS[i].code === n) return n; return "es"; } catch (e) { return "es"; } }
 
-  var ORACLE_FALLBACK_VERSION = "2.9.23";
+  var ORACLE_FALLBACK_VERSION = "2.9.25";
   var activeProviderAbort = null;
 
   function beginProviderRequest() {
@@ -862,12 +862,37 @@ body{
     }
     var code = r.error || (r.timedOut ? "TIMEOUT" : (r.canceled ? "CANCELED" : null));
     var mode = r.mode || (r.stagedOnly ? "staged" : (r.addAll === false ? "staged" : "all"));
-    var head = "gitCommit" + (r.ok ? " OK" : (" FAIL" + (code ? " [" + code + "]" : ""))) + " [" + mode + "]";
+    var amendTag = r.amend ? "+amend" : "";
+    var head = "gitCommit" + (r.ok ? " OK" : (" FAIL" + (code ? " [" + code + "]" : ""))) + " [" + mode + amendTag + "]";
     var parts = [head + " (exit " + (r.code != null ? r.code : "?") + ")"];
     if (r.hint) parts.push("hint: " + r.hint);
     if (r.stdout) parts.push(String(r.stdout).slice(0, 2000));
-    if (r.stderr && r.stderr !== "NO_STAGED") parts.push("[stderr]\n" + String(r.stderr).slice(0, 1000));
+    if (r.stderr && r.stderr !== "NO_STAGED" && r.stderr !== "AMEND_NOOP") parts.push("[stderr]\n" + String(r.stderr).slice(0, 1000));
     return parts.join("\n");
+  }
+  function displayAgentStatus() {
+    if (S.busy && S.agentStatus) return S.agentStatus;
+    if (S.agentAbortSticky) return "Cancelado · provider/exec abortados";
+    return S.agentStatus || "";
+  }
+  function clearAgentAbortSticky() {
+    S.agentAbortSticky = false;
+  }
+  function gitStatusCounts(gs) {
+    gs = gs || S.gitStatus || {};
+    if (gs.counts) return gs.counts;
+    var staged = typeof gs.stagedCount === "number" ? gs.stagedCount : 0;
+    var unstaged = typeof gs.unstagedCount === "number" ? gs.unstagedCount : 0;
+    var untracked = typeof gs.untrackedCount === "number" ? gs.untrackedCount : 0;
+    if (!gs.counts && (gs.files || []).length && !staged && !unstaged && !untracked) {
+      // Fallback for older status payloads without xy
+      (gs.files || []).forEach(function (f) {
+        var st = String((f && f.status) || "");
+        if (st === "??" || st === "!") untracked += 1;
+        else if (st) staged += 1;
+      });
+    }
+    return { staged: staged, unstaged: unstaged, untracked: untracked, total: (gs.files || []).length, dirty: staged + unstaged + untracked > 0 };
   }
   function formatGitSyncChip(sync) {
     if (!sync) return "";
@@ -1001,7 +1026,7 @@ body{
     authed: false, user: null, authMode: "login", af: { u: "", p: "", email: "" }, authErr: "",
     convs: [{ id: 1, title: "", msgs: [], project: "General" }], activeId: 1, input: "", convSearch: "", projectFilter: "",
     busy: false, stopRequested: false, mode: "chat", agentEnabled: false, autoSkills: true, lastAutoSkills: [], imgStyle: "vector", videoStyle: "real", modelId: "auto", modelOpen: false, coreId: "general",
-    sbOpen: false, panel: null, settingsTab: "general", preview: null, canvasOpen: false, lastBuildIndexPath: "", activeProjectDir: "", activeSiteTheme: null, streaming: true, agentStep: 0, agentTools: [], agentStatus: "", agentEditedFiles: [], agentDiffs: [], agentLastExit: 0, agentTerminal: "", agentAutoBuild: true, agentPlanMode: false, gitStatus: null, gitBranches: null, gitSync: null, lastProviderUsed: "", activeProvider: "", activeProviderTrying: false,
+    sbOpen: false, panel: null, settingsTab: "general", preview: null, canvasOpen: false, lastBuildIndexPath: "", activeProjectDir: "", activeSiteTheme: null, streaming: true, agentStep: 0, agentTools: [], agentStatus: "", agentEditedFiles: [], agentDiffs: [], agentLastExit: 0, agentTerminal: "", agentAutoBuild: true, agentPlanMode: false, agentAbortSticky: false, gitStatus: null, gitBranches: null, gitSync: null, lastProviderUsed: "", activeProvider: "", activeProviderTrying: false,
     aiName: "ORACLE", memory: "", userRules: "", maxHistory: 40, temp: 0.7, webSearch: true, persist: true, incognito: false,
     focusMode: "balanced", personaId: "", thinkForced: false, citeForced: false, compareNext: false, atPickerOpen: false, atPickerIdx: 0, followUps: [],
     focusMenuOpen: false, toolsMenuOpen: false, pendingPlan: null, agentResume: null, expandedDiffs: {},
@@ -1014,7 +1039,7 @@ body{
     local: { ollamaBase: "http://127.0.0.1:11434", ollamaReady: false, ollamaModels: [], ollamaError: "", ollamaHint: "", ollamaModel: "", ollamaPreferredMissing: false, lmBase: "http://127.0.0.1:1234/v1", lmReady: false, lmModels: [], lmError: "", lmHint: "", lmModel: "", lmPreferredMissing: false, probing: false, lastProbeAt: 0 },
     google: { connected: false, email: "" }, skills: mergeDefaultSkills([]), newSkill: { name: "", instruction: "" }, attachments: [],
     mcpInfo: null, mcpTools: [], mcpStatus: "",
-    workspace: { root: "", query: "", hits: [], filePath: "", fileText: "", status: "", fullAccess: false, command: "", commandOutput: "", newDir: "", commitMessage: "", commitStagedOnly: false },
+    workspace: { root: "", query: "", hits: [], filePath: "", fileText: "", status: "", fullAccess: false, command: "", commandOutput: "", newDir: "", commitMessage: "", commitStagedOnly: false, commitAmend: false },
     providerBlocked: {},
     dragOver: false,
     saved: false, ttsOn: false, listening: false, voices: [], voiceURI: "", lang: detectLang()
@@ -2836,6 +2861,7 @@ body{
     h += '<button data-act="toggle-terminal-expand">' + (S.terminalExpanded ? "−" : "+") + '</button>';
     h += '<button data-act="toggle-terminal">' + icon("x", 14) + '</button>';
     h += '</div></div>';
+    if (S.agentAbortSticky) h += '<div class="note" style="color:var(--amber);margin:0 0 6px;font-size:11px">Stop sticky: Cancelado · provider/exec abortados (se limpia en la proxima generacion exitosa)</div>';
     h += '<pre class="term-out" id="term-out">' + esc(stripAnsi((S.terminalHistory.length ? S.terminalHistory : [S.agentTerminal]).filter(Boolean).join("\n").slice(-12000) || "(terminal vacío)")) + '</pre>';
     h += '<div class="term-in"><input data-field="terminalInput" type="text" placeholder="npm test · git status · dir · powershell ..." value="' + esc(S.terminalInput) + '" data-enter="terminal"/><button class="mini-btn" data-act="run-terminal">' + icon("play", 14) + '</button></div>';
     h += '</div>';
@@ -2867,7 +2893,7 @@ body{
     s += "\n\nMODELO LOCAL PREFERIDO: " + activeLocalModelSelection() + ". La preferencia del selector Ollama/LM Studio persiste al cambiar model-cards; usa esos nombres al hablar de modelos locales (no asumas solo el preset del card).";
     if (isAgentMode()) {
       s += "\n\nMODO AGENTE BUILDER (como Cursor/Claude Code): Eres un ingeniero autonomo que EJECUTA, no un planificador. Flujo: 1) si hay proyecto, listFiles/readFile; 2) escribe o parchea codigo REAL completo; 3) runBuild/runTest; 4) si falla, patch y reintenta. Maximo 24 pasos. Prioriza ACCIONES sobre texto.";
-      s += "\n\nACCIONES BUILDER: {\"type\":\"detectProject\"}, {\"type\":\"grep\",\"pattern\":\"funcName\"}, {\"type\":\"readFile\",\"path\":\"...\"}, {\"type\":\"readFiles\",\"paths\":[\"a.ts\",\"b.ts\"]}, {\"type\":\"patchFile\",\"path\":\"...\",\"oldText\":\"...\",\"newText\":\"...\"}, {\"type\":\"editFile\",...} (alias patch), {\"type\":\"writeFile\",\"path\":\"...\",\"text\":\"...\"} (solo archivos nuevos), {\"type\":\"runBuild\"}, {\"type\":\"runTest\"}, {\"type\":\"runBuild\",\"kind\":\"install\"}, {\"type\":\"runBuild\",\"kind\":\"lint\"}, {\"type\":\"parseErrors\",\"text\":\"stderr...\"}, {\"type\":\"gitStatus\"}, {\"type\":\"gitDiff\",\"path\":\"...\"}, {\"type\":\"gitLog\",\"limit\":20}, {\"type\":\"gitBranch\"}, {\"type\":\"gitFetch\"} (inspeccionar remotos sin merge), {\"type\":\"gitPull\"} (solo si el usuario pide actualizar; ff-only, sin push; errores tipados NON_FF/CONFLICT/DIRTY…), {\"type\":\"gitCommit\",\"message\":\"...\"} (solo si el usuario lo pide; add -A por defecto; {\"stagedOnly\":true} o {\"addAll\":false} = solo index; {\"paths\":[\"a.js\"]} stagea rutas), {\"type\":\"runCommand\",\"command\":\"...\",\"cwd\":\"...\",\"timeout\":90000}.";
+      s += "\n\nACCIONES BUILDER: {\"type\":\"detectProject\"}, {\"type\":\"grep\",\"pattern\":\"funcName\"}, {\"type\":\"readFile\",\"path\":\"...\"}, {\"type\":\"readFiles\",\"paths\":[\"a.ts\",\"b.ts\"]}, {\"type\":\"patchFile\",\"path\":\"...\",\"oldText\":\"...\",\"newText\":\"...\"}, {\"type\":\"editFile\",...} (alias patch), {\"type\":\"writeFile\",\"path\":\"...\",\"text\":\"...\"} (solo archivos nuevos), {\"type\":\"runBuild\"}, {\"type\":\"runTest\"}, {\"type\":\"runBuild\",\"kind\":\"install\"}, {\"type\":\"runBuild\",\"kind\":\"lint\"}, {\"type\":\"parseErrors\",\"text\":\"stderr...\"}, {\"type\":\"gitStatus\"}, {\"type\":\"gitDiff\",\"path\":\"...\"}, {\"type\":\"gitLog\",\"limit\":20}, {\"type\":\"gitBranch\"}, {\"type\":\"gitFetch\"} (inspeccionar remotos sin merge), {\"type\":\"gitPull\"} (solo si el usuario pide actualizar; ff-only, sin push; errores tipados NON_FF/CONFLICT/DIRTY…), {\"type\":\"gitCommit\",\"message\":\"...\"} (solo si el usuario lo pide; add -A por defecto; {\"stagedOnly\":true} o {\"addAll\":false} = solo index; {\"paths\":[\"a.js\"]} stagea rutas; {\"amend\":true} = --amend, message vacio = --no-edit), {\"type\":\"runCommand\",\"command\":\"...\",\"cwd\":\"...\",\"timeout\":90000}.";
       s += "\n\nREGLA CURSOR: NUNCA escribas 'Paso 1/Paso 2' ni bloques ```json sueltos con una accion. Emite UN solo bloque ```oracle-actions con {\"actions\":[...]} y el contenido COMPLETO de cada archivo. EJECUTA: crea, edita, instala, compila, arregla errores en bucle. En updates: PRESERVA lo que funciona — usa patchFile, NO deletePath ni reescribas el proyecto entero salvo que el usuario lo pida.";
       s += "\n\nCALIDAD UI PRO + ORIGINALIDAD (CRITICO — builds feos = FALLO):\n"
         + "OBLIGATORIO en cada web: 1) <link> Google Fonts expresivas (NO Inter/Roboto/Arial/system), 2) CSS embebido >=400 lineas utiles O styles.css completo con :root variables, flex/grid, clamp(), gradientes, 3) hero full-bleed con imagen Unsplash https://images.unsplash.com/... (nunca rutas relativas img/, ./assets, fotos locales), 4) paleta cromatica (2+ acentos saturados; PROHIBIDO solo blanco/gris), 5) tipografia display + body distintas, 6) espaciado generoso (padding secciones 64–96px), 7) formularios estilizados (inputs con border-radius, focus ring, boton CTA con gradiente), 8) minimo 4 secciones + nav + footer, 9) JS de interaccion (menu/filtros/form).\n"
@@ -3437,8 +3463,9 @@ body{
             else if (!gs.isRepo) lines.push("No es repositorio git");
             else {
               S.gitStatus = gs;
-              lines.push("Git branch: " + (gs.branch || "?"));
-              (gs.files || []).slice(0, 40).forEach(function (f) { lines.push(" " + f.status + " " + f.path); });
+              var gc = gitStatusCounts(gs);
+              lines.push("Git branch: " + (gs.branch || "?") + " · staged " + gc.staged + " · unstaged " + gc.unstaged + " · untracked " + gc.untracked);
+              (gs.files || []).slice(0, 40).forEach(function (f) { lines.push(" " + (f.xy || f.status) + " " + f.path); });
               if (!(gs.files || []).length) lines.push("(working tree clean)");
             }
           }
@@ -3457,7 +3484,9 @@ body{
               stagedOnly: a.stagedOnly === true || a.staged === true,
               addAll: a.addAll,
               path: a.path,
-              paths: a.paths
+              paths: a.paths,
+              amend: a.amend === true,
+              noEdit: a.noEdit === true
             };
             var gc = await api.gitCommit(gcOpts).catch(function (e) { return { error: String(e.message || e) }; });
             lines.push(formatGitCommitResult(gc));
@@ -4131,23 +4160,32 @@ body{
       return;
     }
     var message = String(S.workspace.commitMessage || "").trim();
-    if (!message) {
-      S.gitSync = { ok: false, op: "commit", error: "EMPTY_MESSAGE", hint: "Escribe un mensaje de commit.", at: Date.now() };
+    var amend = S.workspace.commitAmend === true;
+    if (!message && !amend) {
+      S.gitSync = { ok: false, op: "commit", error: "EMPTY_MESSAGE", hint: "Escribe un mensaje de commit (o activa Amend para --no-edit).", at: Date.now() };
       render();
       return;
     }
     var onlyStaged = stagedOnly === true || S.workspace.commitStagedOnly === true;
-    S.gitSync = { ok: null, op: "commit", error: null, hint: onlyStaged ? "Commit staged…" : "Commit (add -A)…", at: Date.now() };
+    var hintBusy = amend
+      ? (message ? "Amend…" : "Amend --no-edit…")
+      : (onlyStaged ? "Commit staged…" : "Commit (add -A)…");
+    S.gitSync = { ok: null, op: amend ? "amend" : "commit", error: null, hint: hintBusy, at: Date.now() };
     render();
     var r = await api.gitCommit({
       message: message,
       stagedOnly: onlyStaged,
-      addAll: onlyStaged ? false : true
+      addAll: onlyStaged ? false : true,
+      amend: amend,
+      noEdit: amend && !message
     }).catch(function (e) {
       return { ok: false, error: String(e.message || e), hint: String(e.message || e) };
     });
-    S.gitSync = Object.assign({ op: "commit", at: Date.now() }, r || {});
-    if (r && r.ok) S.workspace.commitMessage = "";
+    S.gitSync = Object.assign({ op: amend ? "amend" : "commit", at: Date.now() }, r || {});
+    if (r && r.ok) {
+      S.workspace.commitMessage = "";
+      S.workspace.commitAmend = false;
+    }
     var line = formatGitCommitResult(r);
     S.agentTerminal = S.agentTerminal ? (String(S.agentTerminal).replace(/\s+$/, "") + "\n" + line) : line;
     await refreshGitStatus();
@@ -4632,6 +4670,7 @@ body{
     S.stopRequested = true;
     S.busy = false;
     S.activeProviderTrying = false;
+    S.agentAbortSticky = true;
     S.agentStatus = "Cancelado · provider/exec abortados";
     var stopLine = "[stop] Provider chat + exec cancelados (" + new Date().toLocaleTimeString() + ")";
     S.agentTerminal = S.agentTerminal ? (String(S.agentTerminal).replace(/\s+$/, "") + "\n" + stopLine) : stopLine;
@@ -5307,6 +5346,7 @@ body{
       }
     }
     if (getModel().provider === "auto" && S.lastProviderUsed) setActiveProvider(S.lastProviderUsed, false);
+    if (!S.stopRequested) clearAgentAbortSticky();
     S.busy = false; S.citeForced = false; S.thinkForced = false; render(); saveState();
   }
 
@@ -5577,8 +5617,8 @@ body{
     } else {
       h += '<div class="thread">';
       if (S.pendingPlan) h += planPanelHTML();
-      if (isAgentMode() && (S.busy || S.agentStatus || S.agentTerminal)) {
-        h += '<div class="agent-banner"><span class="agent-badge">' + icon("zap", 12) + ' ' + esc(t("agent")) + '</span><span>' + esc(S.agentStatus || t("agentSub")) + '</span>';
+      if (isAgentMode() && (S.busy || S.agentStatus || S.agentAbortSticky || S.agentTerminal)) {
+        h += '<div class="agent-banner"><span class="agent-badge">' + icon("zap", 12) + ' ' + esc(t("agent")) + '</span><span>' + esc(displayAgentStatus() || t("agentSub")) + '</span>';
         if (S.workspace.root) h += '<span style="margin-left:auto;font-family:JetBrains Mono,monospace;font-size:10px;opacity:.7">' + esc(S.workspace.root.slice(-48)) + '</span>';
         h += '</div>';
         if (S.agentEditedFiles.length) {
@@ -5973,7 +6013,9 @@ body{
       h += '<div class="workspace-path">' + esc(S.workspace.root || t("noWorkspace")) + '</div>';
       if (S.gitStatus && S.gitStatus.isRepo) {
         var curBr = (S.gitBranches && S.gitBranches.current) || S.gitStatus.branch || "?";
-        h += '<div class="note" style="font-family:JetBrains Mono,monospace;font-size:11px">Git: ' + esc(curBr) + ' · ' + ((S.gitStatus.files || []).length ? (S.gitStatus.files.length + " cambios") : "clean") + '</div>';
+        var gsc = gitStatusCounts(S.gitStatus);
+        var gscLine = gsc.dirty ? (gsc.staged + " staged · " + gsc.unstaged + " unstaged · " + gsc.untracked + " untracked") : "clean";
+        h += '<div class="note" style="font-family:JetBrains Mono,monospace;font-size:11px">Git: ' + esc(curBr) + ' · ' + esc(gscLine) + '</div>';
         if (S.gitBranches && (S.gitBranches.branches || []).length) {
           h += '<div class="git-branch-list">';
           (S.gitBranches.branches || []).filter(function (b) { return !b.remote; }).slice(0, 12).forEach(function (b) {
@@ -5992,12 +6034,13 @@ body{
       h += '<button class="mini-btn" data-act="git-pull"' + (S.workspace.fullAccess ? "" : " disabled title=\"Full Access required\"") + '>' + icon("download", 14) + ' Pull ff-only</button>';
       h += '</div>';
       if (S.gitStatus && S.gitStatus.isRepo) {
-        h += '<div class="field" style="margin-top:8px"><label>Commit message</label><input data-field="workspace.commitMessage" type="text" placeholder="Mensaje de commit" value="' + esc(S.workspace.commitMessage || "") + '"/></div>';
+        h += '<div class="field" style="margin-top:8px"><label>Commit message' + (gsc.staged ? ' <span style="opacity:.7">(' + gsc.staged + ' staged)</span>' : '') + '</label><input data-field="workspace.commitMessage" type="text" placeholder="' + (S.workspace.commitAmend ? 'Amend message (vacio = --no-edit)' : 'Mensaje de commit') + '" value="' + esc(S.workspace.commitMessage || "") + '"/></div>';
+        h += '<button class="mini-btn' + (S.workspace.commitAmend ? ' on' : '') + '" data-act="toggle-commit-amend" style="margin:6px 0 2px">' + (S.workspace.commitAmend ? '●' : '○') + ' Amend last commit (sin push)</button>';
         h += '<div class="workspace-actions">';
-        h += '<button class="mini-btn" data-act="git-commit-all"' + (S.workspace.fullAccess ? "" : " disabled title=\"Full Access required\"") + '>' + icon("save", 14) + ' Commit all</button>';
-        h += '<button class="mini-btn" data-act="git-commit-staged"' + (S.workspace.fullAccess ? "" : " disabled title=\"Full Access required\"") + '>' + icon("save", 14) + ' Commit staged</button>';
+        h += '<button class="mini-btn" data-act="git-commit-all"' + (S.workspace.fullAccess ? "" : " disabled title=\"Full Access required\"") + '>' + icon("save", 14) + (S.workspace.commitAmend ? ' Amend all' : ' Commit all') + '</button>';
+        h += '<button class="mini-btn" data-act="git-commit-staged"' + (S.workspace.fullAccess ? "" : " disabled title=\"Full Access required\"") + '>' + icon("save", 14) + (S.workspace.commitAmend ? ' Amend staged' : ' Commit staged') + (gsc.staged ? ' (' + gsc.staged + ')' : '') + '</button>';
         h += '</div>';
-        h += '<div class="note" style="font-size:10.5px;margin-top:2px">Commit all = add -A · Commit staged = solo index (sin push)</div>';
+        h += '<div class="note" style="font-size:10.5px;margin-top:2px">Commit all = add -A · Commit staged = solo index · Amend = --amend (sin push)</div>';
       }
       if (S.gitSync) {
         h += '<div class="git-sync-chip' + (S.gitSync.ok ? " ok" : (S.gitSync.ok === false ? " err" : "")) + '">' + esc(formatGitSyncChip(S.gitSync)) + '</div>';
@@ -6115,6 +6158,7 @@ body{
     else if (act === "refresh-git") { refreshGitStatus().then(function () { render(); }); }
     else if (act === "git-fetch") { runWorkspaceGitSync("fetch"); }
     else if (act === "git-pull") { runWorkspaceGitSync("pull"); }
+    else if (act === "toggle-commit-amend") { S.workspace.commitAmend = !S.workspace.commitAmend; render(); }
     else if (act === "git-commit-all") { S.workspace.commitStagedOnly = false; runWorkspaceGitCommit(false); }
     else if (act === "git-commit-staged") { S.workspace.commitStagedOnly = true; runWorkspaceGitCommit(true); }
     else if (act === "toggle-full-access") { setFullAccess(el.classList.contains("full-access-chip")); }

@@ -122,8 +122,16 @@ if (!/function\s+runWorkspaceGitCommit\s*\(/.test(html) || !/data-act=\"git-comm
   console.error("MISSING workspace git commit message UI in ORACLE.html");
   failed += 1;
 }
+if (!/data-act=\"toggle-commit-amend\"/.test(html) || !/commitAmend/.test(html) || !/function\s+gitStatusCounts\s*\(/.test(html)) {
+  console.error("MISSING workspace amend / staged-count UI in ORACLE.html");
+  failed += 1;
+}
 if (!/Cancelado · provider\/exec abortados/.test(html)) {
   console.error("MISSING Stop abort status messaging in ORACLE.html");
+  failed += 1;
+}
+if (!/agentAbortSticky/.test(html) || !/function\s+displayAgentStatus\s*\(/.test(html) || !/function\s+clearAgentAbortSticky\s*\(/.test(html) || !/Stop sticky:/.test(html)) {
+  console.error("MISSING sticky abort status helpers in ORACLE.html");
   failed += 1;
 }
 const localModelHelpers = fs.readFileSync(path.join(root, "lib", "local-model.js"), "utf8");
@@ -139,13 +147,17 @@ if (!/resolveGitCommitPlan/.test(main) || !/summarizeGitCommitResult/.test(main)
   console.error("MISSING staged-only git commit helpers wiring in main.js");
   failed += 1;
 }
+if (!/emptyAmendNoopResult/.test(main) || !/summarizePorcelainFiles/.test(main) || !/commit --amend/.test(main)) {
+  console.error("MISSING git amend / porcelain count wiring in main.js");
+  failed += 1;
+}
 if (!/git_fetch/.test(main)) {
   console.error("MISSING git_fetch MCP builtin in main.js");
   failed += 1;
 }
 const mcpServer = fs.readFileSync(path.join(root, "mcp", "oracle-mcp-server.mjs"), "utf8");
-if (!/oracle_git_commit/.test(mcpServer)) {
-  console.error("MISSING oracle_git_commit in mcp/oracle-mcp-server.mjs");
+if (!/oracle_git_commit/.test(mcpServer) || !/amend/.test(mcpServer)) {
+  console.error("MISSING oracle_git_commit amend support in mcp/oracle-mcp-server.mjs");
   failed += 1;
 }
 
