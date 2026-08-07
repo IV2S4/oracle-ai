@@ -37,7 +37,7 @@ const TOOLS = [
   { name: "oracle_grep", description: "Busca patron regex en el codigo del workspace", inputSchema: { type: "object", properties: { pattern: { type: "string" } }, required: ["pattern"] } },
   { name: "oracle_detect_project", description: "Detecta tipo de proyecto (node/python/rust/go) y comandos build/test", inputSchema: { type: "object", properties: { cwd: { type: "string" } } } },
   { name: "oracle_build", description: "Ejecuta build/install/test en el proyecto", inputSchema: { type: "object", properties: { kind: { type: "string" }, cwd: { type: "string" }, command: { type: "string" } } } },
-  { name: "oracle_git_status", description: "Estado git del workspace", inputSchema: { type: "object", properties: {} } },
+  { name: "oracle_git_status", description: "Estado git del workspace (counts, ahead/behind, amendSafety summary)", inputSchema: { type: "object", properties: {} } },
   { name: "oracle_git_log", description: "Historial git del workspace", inputSchema: { type: "object", properties: { limit: { type: "number" }, path: { type: "string" } } } },
   { name: "oracle_git_branch", description: "Rama actual y lista de ramas", inputSchema: { type: "object", properties: {} } },
   { name: "oracle_git_pull", description: "git pull --ff-only (Full Access; sin push; errores tipados NON_FF/CONFLICT/DIRTY…)", inputSchema: { type: "object", properties: { remote: { type: "string" }, branch: { type: "string" } } } },

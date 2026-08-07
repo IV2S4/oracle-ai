@@ -17,6 +17,7 @@ const {
   summarizeGitCommitResult,
   parseBranchStatusLine,
   assessAmendSafety,
+  summarizeGitStatus,
   sanitizeStashRef,
   resolveGitStashPlan,
   parseStashList,
@@ -206,6 +207,43 @@ check("assessAmendSafety published vs local tip", () => {
   assert.strictEqual(refused.ok, false);
   assert.strictEqual(refused.error, "AMEND_PUBLISHED");
   assert.strictEqual(refused.published, true);
+});
+
+check("summarizeGitStatus amendSafety + ahead/behind summary", () => {
+  const published = summarizeGitStatus({
+    ok: true,
+    isRepo: true,
+    branch: "main...origin/main",
+    branchRaw: "main...origin/main",
+    tracking: parseBranchStatusLine("## main...origin/main"),
+    files: [parsePorcelainLine("M  a.js")],
+    counts: summarizePorcelainFiles([parsePorcelainLine("M  a.js")])
+  });
+  assert.strictEqual(published.branchName, "main");
+  assert.strictEqual(published.upstream, "origin/main");
+  assert.strictEqual(published.ahead, 0);
+  assert.strictEqual(published.behind, 0);
+  assert.strictEqual(published.amendSafety.safe, false);
+  assert.strictEqual(published.amendSafety.error, "AMEND_PUBLISHED");
+  assert.match(published.summary, /AMEND_PUBLISHED/);
+  assert.match(published.summary, /ahead 0/);
+  assert.match(published.summaryLines[0], /staged 1/);
+
+  const localTip = summarizeGitStatus({
+    ok: true,
+    isRepo: true,
+    branchRaw: "feat...origin/feat [ahead 2]",
+    tracking: parseBranchStatusLine("## feat...origin/feat [ahead 2]"),
+    files: []
+  });
+  assert.strictEqual(localTip.amendSafety.safe, true);
+  assert.strictEqual(localTip.ahead, 2);
+  assert.match(localTip.summary, /amend: OK \(local tip\)/);
+  assert.match(localTip.summary, /\(working tree clean\)/);
+
+  const noRepo = summarizeGitStatus({ isRepo: false, error: "NOT_GIT_REPO" });
+  assert.strictEqual(noRepo.isRepo, false);
+  assert.match(noRepo.summary, /No es repositorio git/);
 });
 
 check("parsePorcelainLine + summarizePorcelainFiles counts", () => {

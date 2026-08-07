@@ -13,6 +13,7 @@ const {
   summarizeGitSyncResult,
   parseBranchStatusLine,
   assessAmendSafety,
+  summarizeGitStatus,
   emptyAmendPublishedResult,
   parsePorcelainLine,
   summarizePorcelainFiles,
@@ -848,20 +849,24 @@ function gitExec(cwd, args, timeout = 60000) {
   });
 }
 
-ipcMain.handle("git:status", async () => {
+async function runGitStatus() {
   if (!workspaceRoot) throw new Error("NO_WORKSPACE");
   const r = await gitExec(workspaceRoot, "status --porcelain -b");
-  if (r.code !== 0 && /not a git repository/i.test(r.stderr)) return { ok: false, isRepo: false, error: "NOT_GIT_REPO" };
-  if (r.timedOut) return { ok: false, isRepo: true, error: "TIMEOUT", stderr: r.stderr };
-  if (r.canceled) return { ok: false, isRepo: true, error: "CANCELED", stderr: r.stderr };
+  if (r.code !== 0 && /not a git repository/i.test(r.stderr)) {
+    return summarizeGitStatus({ ok: false, isRepo: false, error: "NOT_GIT_REPO" });
+  }
+  if (r.timedOut) return summarizeGitStatus({ ok: false, isRepo: true, error: "TIMEOUT", stderr: r.stderr });
+  if (r.canceled) return summarizeGitStatus({ ok: false, isRepo: true, error: "CANCELED", stderr: r.stderr });
   const branchLine = (r.stdout.split("\n").find((l) => l.startsWith("##")) || "").replace(/^##\s*/, "");
   const tracking = parseBranchStatusLine(branchLine);
   const files = r.stdout.split("\n").map(parsePorcelainLine).filter(Boolean);
   const counts = summarizePorcelainFiles(files);
-  return {
+  return summarizeGitStatus({
     ok: true,
     isRepo: true,
     branch: branchLine,
+    branchRaw: branchLine,
+    branchName: tracking.branch || null,
     tracking,
     ahead: tracking.ahead,
     behind: tracking.behind,
@@ -872,8 +877,10 @@ ipcMain.handle("git:status", async () => {
     unstagedCount: counts.unstaged,
     untrackedCount: counts.untracked,
     raw: r.stdout
-  };
-});
+  });
+}
+
+ipcMain.handle("git:status", async () => runGitStatus());
 
 ipcMain.handle("git:diff", async (_evt, opts = {}) => {
   if (!workspaceRoot) throw new Error("NO_WORKSPACE");
@@ -2117,7 +2124,7 @@ const ORACLE_BUILTIN_MCP_TOOLS = [
   { name: "grep", description: "Buscar regex en codigo del workspace", server: "oracle-builtin" },
   { name: "detect_project", description: "Detectar tipo de proyecto y comandos build/test", server: "oracle-builtin" },
   { name: "build", description: "Ejecutar build/install/test del proyecto", server: "oracle-builtin" },
-  { name: "git_status", description: "Estado git del workspace", server: "oracle-builtin" },
+  { name: "git_status", description: "Estado git del workspace (counts, ahead/behind, amendSafety)", server: "oracle-builtin" },
   { name: "git_diff", description: "Diff git del workspace", server: "oracle-builtin" },
   { name: "git_log", description: "Historial git (log) del workspace", server: "oracle-builtin" },
   { name: "git_branch", description: "Rama actual y lista de ramas", server: "oracle-builtin" },
@@ -2187,7 +2194,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.27",
+          version: "2.9.28",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -2348,12 +2355,7 @@ async function executeBuiltinMcpTool(tool, args) {
     return Object.assign({ command: cmd, cwd: relPath(workspaceRoot, cwd) }, result);
   }
   if (tool === "git_status") {
-    if (!workspaceRoot) throw new Error("NO_WORKSPACE");
-    const r = await gitExec(workspaceRoot, "status --porcelain -b");
-    if (r.code !== 0 && /not a git repository/i.test(r.stderr)) return { isRepo: false };
-    const branchLine = (r.stdout.split("\n").find((l) => l.startsWith("##")) || "").replace(/^##\s*/, "");
-    const files = r.stdout.split("\n").filter((l) => l && !l.startsWith("##")).map((l) => ({ status: l.slice(0, 2).trim(), path: l.slice(3).trim() }));
-    return { isRepo: true, branch: branchLine, files, timedOut: !!r.timedOut, canceled: !!r.canceled };
+    return runGitStatus();
   }
   if (tool === "git_diff") {
     if (!workspaceRoot) throw new Error("NO_WORKSPACE");
@@ -2536,7 +2538,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.27",
+      version: "2.9.28",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,

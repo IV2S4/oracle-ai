@@ -599,7 +599,7 @@ body{
     { id: 122, name: "Arquitecto IA local/offline", instruction: "Cuando el usuario quiera capacidades sin API keys ni pagos, prioriza opciones locales o browser-native: WebLLM para LLM con WebGPU, Transformers.js para vision/audio/NLP en navegador, Canvas/WebCodecs/MediaRecorder para video local, y modelos open-weight cuando el equipo lo soporte. Explica limites de GPU/RAM y propone integraciones incrementales y reversibles.", on: true, builtIn: true },
     { id: 123, name: "Director de video AI", instruction: "Para video, convierte prompts en direccion cinematografica: duracion, plano, camara, movimiento, lente, iluminacion, ritmo, escena, estilo, resolucion y formato. Si hay modo local, genera escenas procedural/canvas exportables; si hay modo AI, prepara prompts compatibles con Puter txt2vid/Veo/Sora.", on: true, builtIn: true },
     { id: 124, name: "Cursor Code Surgeon", instruction: "Edita codigo como Cursor/Claude Code: siempre lee readFile antes de cambiar; prefiere patchFile/editFile con oldText/newText exactos en lugar de reescribir archivos enteros; usa grep para localizar simbolos; despues de cada cambio ejecuta runBuild o runTest; si falla, analiza stderr, corrige y reintenta hasta exit 0.", on: true, builtIn: true },
-    { id: 125, name: "Git workflow local", instruction: "Antes de cambios grandes usa gitStatus/gitBranch/gitLog; tras editar revisa gitDiff; si el usuario pide actualizar: primero gitFetch para inspeccionar remotos, luego gitPull (ff-only, sin push). Si gitPull falla con DIRTY_WORKTREE: gitStash action:push (includeUntracked si hace falta), luego gitPull, luego pop/apply. Si NON_FF/CONFLICT, explica el hint y no fuerces merge/rebase/push. gitCommit solo si el usuario lo pide: add -A por defecto; stagedOnly/amend tipados. Si amend falla con AMEND_PUBLISHED (HEAD ya en upstream), NO uses forceAmend salvo que el usuario lo pida explicitamente. gitStash: list/show (lectura) o push/pop/apply/drop (Full Access). Nunca hagas commit sin mensaje claro ni push remoto.", on: true, builtIn: true },
+    { id: 125, name: "Git workflow local", instruction: "Antes de cambios grandes usa gitStatus/gitBranch/gitLog; tras editar revisa gitDiff; si el usuario pide actualizar: primero gitFetch para inspeccionar remotos, luego gitPull (ff-only, sin push). Si gitPull falla con DIRTY_WORKTREE: gitStash action:push (includeUntracked si hace falta), luego gitPull, luego pop/apply. Si NON_FF/CONFLICT, explica el hint y no fuerces merge/rebase/push. gitStatus ya incluye ahead/behind/upstream y una linea amend: OK|AMEND_PUBLISHED — usala antes de gitCommit amend. gitCommit solo si el usuario lo pide: add -A por defecto; stagedOnly/amend tipados. Si amend falla con AMEND_PUBLISHED (HEAD ya en upstream), NO uses forceAmend salvo que el usuario lo pida explicitamente. gitStash: list/show (lectura) o push/pop/apply/drop (Full Access). Nunca hagas commit sin mensaje claro ni push remoto.", on: true, builtIn: true },
     { id: 126, name: "Brand & Visual Designer", instruction: "Para webs/apps: define marca, tipografias expresivas (no Inter/Roboto/Arial), paleta cromatica con 2+ acentos saturados, atmosfera (gradientes/imagen), hero full-bleed y jerarquia clara. PROHIBIDO monocromo blanco/negro/gris salvo pedido explicito. Evita cards innecesarias, pills genericos y layouts plantilla.", on: true, builtIn: true },
     { id: 127, name: "Frontend Performance", instruction: "Optimiza Core Web Vitals: reduce JS/CSS, lazy-load imagenes, tipografia eficiente, evitar layout shift, estados de carga, y entrega HTML usable sin frameworks pesados salvo que el brief lo pida.", on: true, builtIn: true },
     { id: 128, name: "Security Reviewer", instruction: "Revisa XSS, inyeccion, secretos en cliente, auth/CORS debil, path traversal, comandos peligrosos y dependencias dudosas. Prioriza hallazgos criticos con remediacion concreta antes del resumen.", on: true, builtIn: true },
@@ -815,7 +815,7 @@ body{
 
   function detectLang() { try { var n = (navigator.language || "es").slice(0, 2).toLowerCase(); for (var i = 0; i < LANGS.length; i++) if (LANGS[i].code === n) return n; return "es"; } catch (e) { return "es"; } }
 
-  var ORACLE_FALLBACK_VERSION = "2.9.27";
+  var ORACLE_FALLBACK_VERSION = "2.9.28";
   var activeProviderAbort = null;
 
   function beginProviderRequest() {
@@ -871,6 +871,45 @@ body{
     if (r.error === "AMEND_PUBLISHED" && r.upstream) parts.push("upstream: " + r.upstream + (r.ahead != null ? (" ahead=" + r.ahead) : "") + (r.behind != null ? (" behind=" + r.behind) : ""));
     return parts.join("\n");
   }
+  /** Agent-facing gitStatus lines (mirrors lib/git-helpers summarizeGitStatus). */
+  function formatGitStatusResult(gs) {
+    gs = gs || {};
+    if (gs.error === "NOT_GIT_REPO" || gs.isRepo === false) return "No es repositorio git";
+    if (gs.error) return "gitStatus error: " + gs.error;
+    if (Array.isArray(gs.summaryLines) && gs.summaryLines.length) return gs.summaryLines.join("\n");
+    if (gs.summary) return String(gs.summary);
+    var gc = gitStatusCounts(gs);
+    var track = gs.tracking || {};
+    var branchName = gs.branchName || track.branch || gs.branch || "?";
+    var upstream = gs.upstream != null ? gs.upstream : track.upstream;
+    var ahead = gs.ahead != null ? gs.ahead : track.ahead;
+    var behind = gs.behind != null ? gs.behind : track.behind;
+    var bits = [];
+    if (upstream) bits.push("upstream " + upstream);
+    else if (track.detached) bits.push("detached");
+    else bits.push("no upstream");
+    if (ahead != null) bits.push("ahead " + ahead);
+    if (behind != null) bits.push("behind " + behind);
+    var lines = [
+      "Git branch: " + branchName + " · " + bits.join(" · ") +
+      " · staged " + gc.staged + " · unstaged " + gc.unstaged + " · untracked " + gc.untracked
+    ];
+    var safety = gs.amendSafety || assessAmendSafetyUi(gs);
+    if (safety && safety.published) {
+      lines.push("amend: AMEND_PUBLISHED — " + (safety.hint || "HEAD ya en upstream; necesita forceAmend."));
+    } else if (safety && safety.hint) {
+      lines.push("amend: OK — " + safety.hint);
+    } else if (upstream && ahead != null && Number(ahead) > 0) {
+      lines.push("amend: OK (local tip) — ahead " + ahead + "; tip local no publicado.");
+    } else {
+      lines.push("amend: OK — amend local permitido; sin push.");
+    }
+    (gs.files || []).slice(0, 40).forEach(function (f) {
+      lines.push(" " + (f.xy || f.status || "??") + " " + (f.path || ""));
+    });
+    if (!(gs.files || []).length) lines.push("(working tree clean)");
+    return lines.join("\n");
+  }
   function formatGitStashResult(r) {
     r = r || {};
     if (r.error && r.ok == null && r.code == null && r.timedOut == null && r.canceled == null && !r.stderr && !r.stdout && !(r.entries || []).length) {
@@ -923,13 +962,28 @@ body{
   /** Mirror of lib/git-helpers assessAmendSafety for workspace UI. */
   function assessAmendSafetyUi(gs) {
     gs = gs || S.gitStatus || {};
+    var force = S.workspace && S.workspace.commitForceAmend === true;
+    if (!force && gs.amendSafety && typeof gs.amendSafety === "object") {
+      var as = gs.amendSafety;
+      return {
+        safe: !!as.safe,
+        published: !!as.published,
+        force: !!as.force,
+        ahead: as.ahead,
+        behind: as.behind,
+        upstream: as.upstream,
+        error: as.error || null,
+        hint: as.hint || (as.published
+          ? ("HEAD ya en " + (as.upstream || "upstream") + ". Activa Force amend solo si quieres reescribir un commit publicado (sin push).")
+          : "")
+      };
+    }
     var t = gs.tracking || {};
     var upstream = gs.upstream != null ? gs.upstream : t.upstream;
     var ahead = gs.ahead != null ? gs.ahead : t.ahead;
     var behind = gs.behind != null ? gs.behind : t.behind;
     var gone = !!(t.gone);
     var detached = !!(t.detached);
-    var force = S.workspace && S.workspace.commitForceAmend === true;
     if (force) return { safe: true, published: false, force: true, hint: "Amend forzado (puede reescribir publicado)." };
     if (detached || !upstream) return { safe: true, published: false, force: false, hint: "" };
     if (gone) return { safe: true, published: false, force: false, hint: "" };
@@ -3521,15 +3575,8 @@ body{
           if (!api.gitStatus) lines.push("gitStatus no disponible");
           else {
             var gs = await api.gitStatus().catch(function (e) { return { error: String(e.message || e) }; });
-            if (gs.error) lines.push("gitStatus error: " + gs.error);
-            else if (!gs.isRepo) lines.push("No es repositorio git");
-            else {
-              S.gitStatus = gs;
-              var gc = gitStatusCounts(gs);
-              lines.push("Git branch: " + (gs.branch || "?") + " · staged " + gc.staged + " · unstaged " + gc.unstaged + " · untracked " + gc.untracked);
-              (gs.files || []).slice(0, 40).forEach(function (f) { lines.push(" " + (f.xy || f.status) + " " + f.path); });
-              if (!(gs.files || []).length) lines.push("(working tree clean)");
-            }
+            if (gs && gs.isRepo) S.gitStatus = gs;
+            lines.push(formatGitStatusResult(gs));
           }
         } else if (ty === "gitDiff") {
           if (!api.gitDiff) lines.push("gitDiff no disponible");
@@ -6134,7 +6181,7 @@ body{
       h += '<div class="workspace-actions"><button class="mini-btn" data-act="use-home">' + icon("folder", 15) + ' ' + esc(t("useHome")) + '</button><button class="mini-btn" data-act="toggle-full-access">' + icon("shield", 15) + ' ' + esc(t("fullAccess")) + ': ' + (S.workspace.fullAccess ? "ON" : "OFF") + '</button></div>';
       h += '<div class="workspace-path">' + esc(S.workspace.root || t("noWorkspace")) + '</div>';
       if (S.gitStatus && S.gitStatus.isRepo) {
-        var curBr = (S.gitBranches && S.gitBranches.current) || S.gitStatus.branch || "?";
+        var curBr = (S.gitBranches && S.gitBranches.current) || S.gitStatus.branchName || (S.gitStatus.tracking && S.gitStatus.tracking.branch) || S.gitStatus.branch || "?";
         var gsc = gitStatusCounts(S.gitStatus);
         var track = S.gitStatus.tracking || {};
         var aheadN = S.gitStatus.ahead != null ? S.gitStatus.ahead : track.ahead;
