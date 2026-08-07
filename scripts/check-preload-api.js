@@ -94,12 +94,29 @@ if (!/function\s+formatGitSyncResult\s*\(/.test(html) || !/\bgitFetch\b/.test(ht
   console.error("MISSING gitFetch / formatGitSyncResult wiring in ORACLE.html");
   failed += 1;
 }
+if (!/function\s+formatGitCommitResult\s*\(/.test(html) || !/stagedOnly/.test(html)) {
+  console.error("MISSING formatGitCommitResult / stagedOnly wiring in ORACLE.html");
+  failed += 1;
+}
+if (!/git-sync-chip/.test(html) || !/runWorkspaceGitSync/.test(html) || !/data-act=\"git-fetch\"/.test(html)) {
+  console.error("MISSING workspace git sync chip / fetch-pull UI in ORACLE.html");
+  failed += 1;
+}
 if (!/summarizeGitSyncResult/.test(main) || !/lib\/git-helpers\.js/.test(main)) {
   console.error("MISSING summarizeGitSyncResult / lib/git-helpers.js wiring in main.js");
   failed += 1;
 }
+if (!/resolveGitCommitPlan/.test(main) || !/summarizeGitCommitResult/.test(main) || !/emptyStagedCommitResult/.test(main)) {
+  console.error("MISSING staged-only git commit helpers wiring in main.js");
+  failed += 1;
+}
 if (!/git_fetch/.test(main)) {
   console.error("MISSING git_fetch MCP builtin in main.js");
+  failed += 1;
+}
+const mcpServer = fs.readFileSync(path.join(root, "mcp", "oracle-mcp-server.mjs"), "utf8");
+if (!/oracle_git_commit/.test(mcpServer)) {
+  console.error("MISSING oracle_git_commit in mcp/oracle-mcp-server.mjs");
   failed += 1;
 }
 
