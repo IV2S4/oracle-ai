@@ -188,24 +188,36 @@ check("pickLinuxScreenshotCli prefers grim on Wayland", () => {
     grim: true,
     "gnome-screenshot": true,
     spectacle: true,
+    flameshot: true,
     import: true,
-    scrot: true
+    scrot: true,
+    maim: true
   }, { wayland: true }), "grim");
   assert.strictEqual(pickLinuxScreenshotCli({
     "gnome-screenshot": true,
     spectacle: true,
+    flameshot: true,
     import: true
   }, { wayland: true }), "gnome-screenshot");
   assert.strictEqual(pickLinuxScreenshotCli({
     spectacle: true,
+    flameshot: true,
     import: true,
     scrot: true
   }, { wayland: true }), "spectacle");
   assert.strictEqual(pickLinuxScreenshotCli({
+    flameshot: true,
     import: true,
-    scrot: true
+    scrot: true,
+    maim: true
+  }, { wayland: true }), "flameshot");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    import: true,
+    scrot: true,
+    maim: true
   }, { wayland: true }), "import");
-  assert.strictEqual(pickLinuxScreenshotCli({ scrot: true }, { wayland: true }), "scrot");
+  assert.strictEqual(pickLinuxScreenshotCli({ scrot: true, maim: true }, { wayland: true }), "scrot");
+  assert.strictEqual(pickLinuxScreenshotCli({ maim: true }, { wayland: true }), "maim");
   assert.strictEqual(pickLinuxScreenshotCli({}, { wayland: true }), null);
 });
 
@@ -214,20 +226,37 @@ check("pickLinuxScreenshotCli prefers gnome-screenshot on X11", () => {
     grim: true,
     "gnome-screenshot": true,
     spectacle: true,
+    flameshot: true,
     import: true,
-    scrot: true
+    scrot: true,
+    maim: true
   }, { wayland: false, x11: true }), "gnome-screenshot");
   assert.strictEqual(pickLinuxScreenshotCli({
     grim: true,
     import: true,
+    maim: true,
     spectacle: true,
+    flameshot: true,
     scrot: true
   }, { wayland: false, x11: true }), "import");
   assert.strictEqual(pickLinuxScreenshotCli({
     grim: true,
+    maim: true,
     spectacle: true,
+    flameshot: true,
+    scrot: true
+  }, { wayland: false, x11: true }), "maim");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    grim: true,
+    spectacle: true,
+    flameshot: true,
     scrot: true
   }, { wayland: false, x11: true }), "spectacle");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    grim: true,
+    flameshot: true,
+    scrot: true
+  }, { wayland: false, x11: true }), "flameshot");
   assert.strictEqual(pickLinuxScreenshotCli({
     grim: true,
     scrot: true
@@ -237,7 +266,7 @@ check("pickLinuxScreenshotCli prefers gnome-screenshot on X11", () => {
   }, { wayland: false, x11: true }), "grim");
 });
 
-check("buildLinuxScreenshotArgs for grim/gnome/spectacle/import/scrot", () => {
+check("buildLinuxScreenshotArgs for grim/gnome/spectacle/flameshot/import/scrot/maim", () => {
   assert.deepStrictEqual(buildLinuxScreenshotArgs("grim", "/tmp/a.png"), {
     tool: "grim", bin: "grim", args: ["/tmp/a.png"]
   });
@@ -247,11 +276,17 @@ check("buildLinuxScreenshotArgs for grim/gnome/spectacle/import/scrot", () => {
   assert.deepStrictEqual(buildLinuxScreenshotArgs("spectacle", "/tmp/s.png"), {
     tool: "spectacle", bin: "spectacle", args: ["-b", "-n", "-o", "/tmp/s.png"]
   });
+  assert.deepStrictEqual(buildLinuxScreenshotArgs("flameshot", "/tmp/f.png"), {
+    tool: "flameshot", bin: "flameshot", args: ["full", "-p", "/tmp/f.png"]
+  });
   assert.deepStrictEqual(buildLinuxScreenshotArgs("import", "/tmp/c.png"), {
     tool: "import", bin: "import", args: ["-window", "root", "/tmp/c.png"]
   });
   assert.deepStrictEqual(buildLinuxScreenshotArgs("scrot", "/tmp/d.png"), {
     tool: "scrot", bin: "scrot", args: ["/tmp/d.png"]
+  });
+  assert.deepStrictEqual(buildLinuxScreenshotArgs("maim", "/tmp/m.png"), {
+    tool: "maim", bin: "maim", args: ["/tmp/m.png"]
   });
   assert.strictEqual(buildLinuxScreenshotArgs("grim", ""), null);
   assert.strictEqual(buildLinuxScreenshotArgs("nope", "/tmp/x.png"), null);
@@ -265,10 +300,12 @@ check("pngFileLooksCaptureWorthy size heuristic", () => {
   assert.strictEqual(pngFileLooksCaptureWorthy(null), false);
 });
 
-check("waylandScreenshotHint mentions grim CLI fallback", () => {
+check("waylandScreenshotHint mentions grim/flameshot/maim CLI fallback", () => {
   assert.match(waylandScreenshotHint(), /grim/i);
   assert.match(waylandScreenshotHint(), /spectacle/i);
   assert.match(waylandScreenshotHint(), /scrot/i);
+  assert.match(waylandScreenshotHint(), /flameshot/i);
+  assert.match(waylandScreenshotHint(), /maim/i);
 });
 
 if (failed) {

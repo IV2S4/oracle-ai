@@ -30,20 +30,21 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | MCP client manager + bridge + install configs | Working (`oracle_git_commit` + `oracle_git_stash`; status shares IPC path) |
 | Automations tick + cloud sync (Supabase) | Working |
 | Desktop openPath / openUrl / wait | Cross-platform |
-| Desktop screenshot | Electron `desktopCapturer` (+ Windows PowerShell; Linux `grim` / `gnome-screenshot` / `spectacle` / ImageMagick `import` / `scrot` fallback) |
+| Desktop screenshot | Electron `desktopCapturer` (+ Windows PowerShell; Linux `grim` / `gnome-screenshot` / `spectacle` / `flameshot` / ImageMagick `import` / `scrot` / `maim` fallback) |
 | Desktop mouse/keyboard | Windows-only (clear error elsewhere) |
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
 | Smoke tests | `npm run check` (HTML JS + preload API + git + desktop + local-model + **provider-helpers**) |
 
-## Done this run (v2.9.35)
-- Live Models-tab probe timing ticker: while Settings → Models is open and probe/error timestamps exist, refresh last-check age, last-error age, and debounced retry countdown every 1s.
-- Surgical DOM updates (`#local-probe-timing`, `data-local-error-age`) so the tick does not full-re-render (preserves URL/key input focus).
-- Pure helpers in `lib/provider-helpers.js`: `LOCAL_PROBE_AGE_TICK_MS`, `formatProviderProbeTimingNote`, `shouldRunProviderProbeAgeTick`, `createProviderProbeAgeTicker` (mirrored in `ORACLE.html`).
-- Extended `npm run check:provider` coverage for the ticker helpers + HTML wiring.
-- Version → 2.9.35.
+## Done this run (v2.9.36)
+- Linux screenshot CLI fallbacks now also discover `flameshot` and `maim` (niche/X11 distros + portal-friendly flameshot).
+- Wayland order: `grim` → `gnome-screenshot` → `spectacle` → `flameshot` → `import` → `scrot` → `maim`.
+- X11 order: `gnome-screenshot` → `import` → `maim` → `spectacle` → `flameshot` → `scrot` → `grim`.
+- Args: `flameshot full -p <png>`; `maim <png>`.
+- Updated Wayland hints (UI + agent prompt + `waylandScreenshotHint`) and `npm run check:desktop` / preload assertions.
+- Version → 2.9.36.
 
 ## Next priorities
-1. Optional `maim` / `flameshot` CLI candidates only if still needed on niche distros.
+1. Soft-refresh Models health chips on the same probe-age tick (optional; ages already update).
 2. Optional stash rename / apply+index / branch-from-stash helpers if demand appears.
 3. Extract more pure helpers from remaining `main.js` IPC paths (web/media) when next touching them.
-4. Soft-refresh Models health chips on the same probe-age tick (optional; ages already update).
+4. Optional macOS `screencapture` CLI fallback if Electron capture fails on Darwin.

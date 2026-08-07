@@ -90,8 +90,16 @@ if (!/\bspectacle\b/.test(desktopHelpers) || !/\bscrot\b/.test(desktopHelpers)) 
   console.error("MISSING spectacle/scrot Linux screenshot CLI candidates in lib/desktop-helpers.js");
   failed += 1;
 }
+if (!/\bflameshot\b/.test(desktopHelpers) || !/\bmaim\b/.test(desktopHelpers)) {
+  console.error("MISSING flameshot/maim Linux screenshot CLI candidates in lib/desktop-helpers.js");
+  failed += 1;
+}
 if (!/whichBinary\("spectacle"\)/.test(main) || !/whichBinary\("scrot"\)/.test(main)) {
   console.error("MISSING spectacle/scrot whichBinary discovery in main.js");
+  failed += 1;
+}
+if (!/whichBinary\("flameshot"\)/.test(main) || !/whichBinary\("maim"\)/.test(main)) {
+  console.error("MISSING flameshot/maim whichBinary discovery in main.js");
   failed += 1;
 }
 if (!/tool === "screenshot"[\s\S]*captureScreenshotWithFallback/.test(main)) {
@@ -102,6 +110,10 @@ if (!/tool === "screenshot"[\s\S]*captureScreenshotWithFallback/.test(main)) {
 const html = fs.readFileSync(path.join(root, "ORACLE.html"), "utf8");
 if (!/spectacle/.test(html) || !/scrot/.test(html)) {
   console.error("MISSING spectacle/scrot screenshot hints in ORACLE.html");
+  failed += 1;
+}
+if (!/flameshot/.test(html) || !/\bmaim\b/.test(html)) {
+  console.error("MISSING flameshot/maim screenshot hints in ORACLE.html");
   failed += 1;
 }
 if (!/function\s+abortProviderRequest\s*\(/.test(html) || !/function\s+beginProviderRequest\s*\(/.test(html)) {
