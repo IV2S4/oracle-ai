@@ -811,7 +811,7 @@ body{
 
   function detectLang() { try { var n = (navigator.language || "es").slice(0, 2).toLowerCase(); for (var i = 0; i < LANGS.length; i++) if (LANGS[i].code === n) return n; return "es"; } catch (e) { return "es"; } }
 
-  var ORACLE_FALLBACK_VERSION = "2.9.18";
+  var ORACLE_FALLBACK_VERSION = "2.9.22";
   var activeProviderAbort = null;
 
   function beginProviderRequest() {
@@ -874,6 +874,93 @@ body{
     else if (sync.stderr) line += "\n" + String(sync.stderr).slice(0, 180);
     return line;
   }
+  /** Preferred dropdown model wins over model-card presets (mirrors lib/local-model.js). */
+  function resolvePreferredModel(opts) {
+    opts = opts || {};
+    var avail = Array.isArray(opts.available)
+      ? opts.available.map(function (x) { return String(x || "").trim(); }).filter(Boolean)
+      : [];
+    var pref = String(opts.preferred || "").trim();
+    var card = String(opts.cardDefault || "").trim();
+    var fb = String(opts.fallback || "").trim();
+    function accept(name, source) {
+      if (!name) return null;
+      if (!avail.length || avail.indexOf(name) >= 0) return { model: name, source: source };
+      return null;
+    }
+    return accept(pref, "preferred") || accept(card, "card") || (avail[0] ? { model: avail[0], source: "available" } : null) || { model: fb || card || pref || "", source: "fallback" };
+  }
+  function nextPreferredAfterCardSelect(opts) {
+    opts = opts || {};
+    var pref = String(opts.preferred || "").trim();
+    var card = String(opts.cardModel || "").trim();
+    var avail = Array.isArray(opts.available)
+      ? opts.available.map(function (x) { return String(x || "").trim(); }).filter(Boolean)
+      : [];
+    if (pref) {
+      if (!avail.length || avail.indexOf(pref) >= 0) return pref;
+      if (card && avail.indexOf(card) >= 0) return card;
+      return pref;
+    }
+    if (card) return card;
+    return avail[0] || "";
+  }
+  function describeLocalModelSelection(opts) {
+    opts = opts || {};
+    var o = resolvePreferredModel({ preferred: opts.ollamaPreferred, cardDefault: opts.ollamaCard, available: opts.ollamaModels, fallback: "llama3.2" });
+    var l = resolvePreferredModel({ preferred: opts.lmPreferred, cardDefault: opts.lmCard, available: opts.lmModels, fallback: "local-model" });
+    var parts = [
+      "ollama:" + (o.model || "?") + " (" + (opts.ollamaReady ? "ready" : "offline") + ", source=" + o.source + ")",
+      "lmstudio:" + (l.model || "?") + " (" + (opts.lmReady ? "ready" : "offline") + ", source=" + l.source + ")"
+    ];
+    var active = String(opts.activeProvider || "").toLowerCase();
+    if (active === "ollama" || active === "lmstudio") parts.push("activeProvider=" + active);
+    return parts.join(" · ");
+  }
+  function activeLocalModelSelection() {
+    var m = getModel();
+    return describeLocalModelSelection({
+      ollamaPreferred: S.local.ollamaModel,
+      ollamaReady: S.local.ollamaReady,
+      ollamaModels: S.local.ollamaModels,
+      ollamaCard: m && m.provider === "ollama" ? m.ollamaModel : "",
+      lmPreferred: S.local.lmModel,
+      lmReady: S.local.lmReady,
+      lmModels: S.local.lmModels,
+      lmCard: m && m.provider === "lmstudio" ? m.lmModel : "",
+      activeProvider: (m && m.provider) || S.activeProvider || ""
+    });
+  }
+  function resolveOllamaChatModel(m) {
+    m = m || getModel();
+    return resolvePreferredModel({
+      preferred: S.local.ollamaModel,
+      cardDefault: m && m.ollamaModel,
+      available: S.local.ollamaModels,
+      fallback: "llama3.2"
+    }).model;
+  }
+  function resolveLmChatModel(m) {
+    m = m || getModel();
+    return resolvePreferredModel({
+      preferred: S.local.lmModel,
+      cardDefault: m && m.lmModel,
+      available: S.local.lmModels,
+      fallback: "local-model"
+    }).model;
+  }
+  function displayModelLabel(m) {
+    m = m || getModel();
+    if (m.provider === "ollama") {
+      var om = resolveOllamaChatModel(m);
+      return om ? (m.label + " · " + om) : m.label;
+    }
+    if (m.provider === "lmstudio") {
+      var lm = resolveLmChatModel(m);
+      return lm ? (m.label + " · " + lm) : m.label;
+    }
+    return m.label;
+  }
   function cancelError() {
     var err = new Error("Cancelado");
     err.code = "CANCELED";
@@ -916,7 +1003,7 @@ body{
     local: { ollamaBase: "http://127.0.0.1:11434", ollamaReady: false, ollamaModels: [], ollamaError: "", ollamaHint: "", ollamaModel: "", lmBase: "http://127.0.0.1:1234/v1", lmReady: false, lmModels: [], lmError: "", lmHint: "", lmModel: "", probing: false, lastProbeAt: 0 },
     google: { connected: false, email: "" }, skills: mergeDefaultSkills([]), newSkill: { name: "", instruction: "" }, attachments: [],
     mcpInfo: null, mcpTools: [], mcpStatus: "",
-    workspace: { root: "", query: "", hits: [], filePath: "", fileText: "", status: "", fullAccess: false, command: "", commandOutput: "", newDir: "" },
+    workspace: { root: "", query: "", hits: [], filePath: "", fileText: "", status: "", fullAccess: false, command: "", commandOutput: "", newDir: "", commitMessage: "", commitStagedOnly: false },
     providerBlocked: {},
     dragOver: false,
     saved: false, ttsOn: false, listening: false, voices: [], voiceURI: "", lang: detectLang()
@@ -2766,6 +2853,7 @@ body{
   }
   function buildSystem(userText) {
     var s = getCore().sys.replace(/ORACLE/g, S.aiName);
+    s += "\n\nMODELO LOCAL PREFERIDO: " + activeLocalModelSelection() + ". La preferencia del selector Ollama/LM Studio persiste al cambiar model-cards; usa esos nombres al hablar de modelos locales (no asumas solo el preset del card).";
     if (isAgentMode()) {
       s += "\n\nMODO AGENTE BUILDER (como Cursor/Claude Code): Eres un ingeniero autonomo que EJECUTA, no un planificador. Flujo: 1) si hay proyecto, listFiles/readFile; 2) escribe o parchea codigo REAL completo; 3) runBuild/runTest; 4) si falla, patch y reintenta. Maximo 24 pasos. Prioriza ACCIONES sobre texto.";
       s += "\n\nACCIONES BUILDER: {\"type\":\"detectProject\"}, {\"type\":\"grep\",\"pattern\":\"funcName\"}, {\"type\":\"readFile\",\"path\":\"...\"}, {\"type\":\"readFiles\",\"paths\":[\"a.ts\",\"b.ts\"]}, {\"type\":\"patchFile\",\"path\":\"...\",\"oldText\":\"...\",\"newText\":\"...\"}, {\"type\":\"editFile\",...} (alias patch), {\"type\":\"writeFile\",\"path\":\"...\",\"text\":\"...\"} (solo archivos nuevos), {\"type\":\"runBuild\"}, {\"type\":\"runTest\"}, {\"type\":\"runBuild\",\"kind\":\"install\"}, {\"type\":\"runBuild\",\"kind\":\"lint\"}, {\"type\":\"parseErrors\",\"text\":\"stderr...\"}, {\"type\":\"gitStatus\"}, {\"type\":\"gitDiff\",\"path\":\"...\"}, {\"type\":\"gitLog\",\"limit\":20}, {\"type\":\"gitBranch\"}, {\"type\":\"gitFetch\"} (inspeccionar remotos sin merge), {\"type\":\"gitPull\"} (solo si el usuario pide actualizar; ff-only, sin push; errores tipados NON_FF/CONFLICT/DIRTY…), {\"type\":\"gitCommit\",\"message\":\"...\"} (solo si el usuario lo pide; add -A por defecto; {\"stagedOnly\":true} o {\"addAll\":false} = solo index; {\"paths\":[\"a.js\"]} stagea rutas), {\"type\":\"runCommand\",\"command\":\"...\",\"cwd\":\"...\",\"timeout\":90000}.";
@@ -3536,8 +3624,8 @@ body{
     }
     if (m.provider === "puter") return await callPuter({ system: system, messages: msgs, temperature: S.temp, model: m.puterModel });
     if (m.provider === "pollinations") return await callPollinations({ system: system, messages: msgs, temperature: S.temp, model: m.pollModel || "openai" });
-    if (m.provider === "ollama") return await callOllama({ system: system, messages: msgs, temperature: S.temp, model: S.local.ollamaModel || m.ollamaModel || ((S.local.ollamaModels || [])[0] || "llama3.2") });
-    if (m.provider === "lmstudio") return await callLmStudio({ system: system, messages: msgs, temperature: S.temp, base: m.lmBase, model: S.local.lmModel || m.lmModel || ((S.local.lmModels || [])[0] || "local-model") });
+    if (m.provider === "ollama") return await callOllama({ system: system, messages: msgs, temperature: S.temp, model: resolveOllamaChatModel(m) });
+    if (m.provider === "lmstudio") return await callLmStudio({ system: system, messages: msgs, temperature: S.temp, base: m.lmBase, model: resolveLmChatModel(m) });
     if (m.provider === "groq") return await callGroq({ system: system, messages: msgs, temperature: S.temp, model: m.groqModel });
     if (m.provider === "openrouter") return await callOpenRouter({ system: system, messages: msgs, temperature: S.temp, model: m.orModel });
     if (m.provider === "mcp-bridge") return await callMcpBridge({ system: system, messages: msgs, temperature: S.temp });
@@ -4012,6 +4100,37 @@ body{
       return { ok: false, error: String(e.message || e), hint: String(e.message || e) };
     });
     S.gitSync = Object.assign({ op: op, at: Date.now() }, r || {});
+    await refreshGitStatus();
+    render();
+  }
+  async function runWorkspaceGitCommit(stagedOnly) {
+    var api = localApi();
+    if (!api || !api.gitCommit || !S.workspace.root) return;
+    if (!S.workspace.fullAccess) {
+      S.gitSync = { ok: false, op: "commit", error: "FULL_ACCESS_REQUIRED", hint: "Activa Full Access para gitCommit.", at: Date.now() };
+      render();
+      return;
+    }
+    var message = String(S.workspace.commitMessage || "").trim();
+    if (!message) {
+      S.gitSync = { ok: false, op: "commit", error: "EMPTY_MESSAGE", hint: "Escribe un mensaje de commit.", at: Date.now() };
+      render();
+      return;
+    }
+    var onlyStaged = stagedOnly === true || S.workspace.commitStagedOnly === true;
+    S.gitSync = { ok: null, op: "commit", error: null, hint: onlyStaged ? "Commit staged…" : "Commit (add -A)…", at: Date.now() };
+    render();
+    var r = await api.gitCommit({
+      message: message,
+      stagedOnly: onlyStaged,
+      addAll: onlyStaged ? false : true
+    }).catch(function (e) {
+      return { ok: false, error: String(e.message || e), hint: String(e.message || e) };
+    });
+    S.gitSync = Object.assign({ op: "commit", at: Date.now() }, r || {});
+    if (r && r.ok) S.workspace.commitMessage = "";
+    var line = formatGitCommitResult(r);
+    S.agentTerminal = S.agentTerminal ? (String(S.agentTerminal).replace(/\s+$/, "") + "\n" + line) : line;
     await refreshGitStatus();
     render();
   }
@@ -4494,7 +4613,10 @@ body{
     S.stopRequested = true;
     S.busy = false;
     S.activeProviderTrying = false;
-    S.agentStatus = "Cancelando…";
+    S.agentStatus = "Cancelado · provider/exec abortados";
+    var stopLine = "[stop] Provider chat + exec cancelados (" + new Date().toLocaleTimeString() + ")";
+    S.agentTerminal = S.agentTerminal ? (String(S.agentTerminal).replace(/\s+$/, "") + "\n" + stopLine) : stopLine;
+    if (S.terminalHistory && S.terminalHistory.length) S.terminalHistory.push(stopLine);
     if (window.speechSynthesis) window.speechSynthesis.cancel();
     abortProviderRequest();
     var apiStop = localApi();
@@ -5418,8 +5540,8 @@ body{
     h += '<button class="mini-btn" data-act="create-site" title="' + esc(t("createSite")) + '" style="margin-left:6px">' + icon("sparkles", 14) + ' ' + esc(t("createSite")) + '</button>';
     h += '<div class="top-right">' + langSelectHTML(true);
     h += toolsDropHTML();
-    h += '<div class="model-quick"><button class="model-btn" data-act="toggle-model-quick">' + icon("cpu", 15) + esc(model.label) + icon("chevron", 14) + '</button>';
-    if (S.modelOpen) { h += '<div class="model-quick-menu">'; MODELS.forEach(function (m) { h += '<div class="model-item' + (m.id === S.modelId ? " on" : "") + '" data-act="set-model" data-id="' + m.id + '">' + icon("cpu", 14) + esc(m.label) + '</div>'; }); h += '</div>'; }
+    h += '<div class="model-quick"><button class="model-btn" data-act="toggle-model-quick">' + icon("cpu", 15) + esc(displayModelLabel(model)) + icon("chevron", 14) + '</button>';
+    if (S.modelOpen) { h += '<div class="model-quick-menu">'; MODELS.forEach(function (m) { h += '<div class="model-item' + (m.id === S.modelId ? " on" : "") + '" data-act="set-model" data-id="' + m.id + '">' + icon("cpu", 14) + esc(displayModelLabel(m)) + '</div>'; }); h += '</div>'; }
     h += '</div></div></div>';
     /* scroll */
     if (S.mode === "image") h += '<div class="img-style-bar"><span class="isb-label">' + esc(t("styleLabel")) + '</span>' + imageStyleHTML() + '</div>';
@@ -5429,7 +5551,7 @@ body{
       h += '<div class="hero">' + coreHTML(S.busy, false);
       h += '<div class="hero-title">' + esc(t("welcome")) + ' <b>' + esc(S.aiName) + '</b></div>';
       h += '<div class="hero-sub">' + esc(t("heroSub")) + '</div>';
-      h += '<div class="hero-tags"><span class="hero-tag">' + icon("cpu", 13) + ' ' + esc(model.label) + '</span><span class="hero-tag">' + icon("zap", 13) + ' ' + esc(core.name) + '</span><span class="hero-tag">' + icon("languages", 13) + ' ' + esc(li.native) + '</span></div>';
+      h += '<div class="hero-tags"><span class="hero-tag">' + icon("cpu", 13) + ' ' + esc(displayModelLabel(model)) + '</span><span class="hero-tag">' + icon("zap", 13) + ' ' + esc(core.name) + '</span><span class="hero-tag">' + icon("languages", 13) + ' ' + esc(li.native) + '</span></div>';
       h += '<div class="chips">';
       ["s1", "s2", "s3", "s4"].forEach(function (k) { h += '<button class="chip" data-act="chip" data-text="' + esc(t(k)) + '">' + esc(t(k)) + '</button>'; });
       h += '</div></div>';
@@ -5565,6 +5687,13 @@ body{
     MODELS.forEach(function (m) {
       var avail = modelAvailability(m);
       h += '<div class="model-card' + (m.id === S.modelId ? " on" : "") + '" data-act="set-model" data-id="' + m.id + '">' + icon("cpu", 16, m.id === S.modelId ? "var(--cyan)" : "var(--muted)") + '<div class="mc-label">' + esc(m.label) + '</div><div class="mc-sub">' + esc(m.provider) + '</div>';
+      if (m.provider === "ollama") {
+        var om = resolveOllamaChatModel(m);
+        if (om) h += '<div class="mc-sub">pref: ' + esc(om) + '</div>';
+      } else if (m.provider === "lmstudio") {
+        var lm = resolveLmChatModel(m);
+        if (lm) h += '<div class="mc-sub">pref: ' + esc(lm) + '</div>';
+      }
       h += '<div class="' + (avail.ready ? "mc-ready" : "mc-miss") + '">' + esc(avail.note) + '</div></div>';
     });
     return h + '</div>';
@@ -5601,7 +5730,8 @@ body{
     } else if (tab === "models") {
       var bk = bundledKeysInfo();
       h += '<div class="sec-label">' + esc(t("models")) + '</div>';
-      h += '<div class="note" style="margin-bottom:12px">' + icon("cpu", 12) + ' Modelo activo: <b>' + esc(getModel().label) + '</b></div>';
+      h += '<div class="note" style="margin-bottom:12px">' + icon("cpu", 12) + ' Modelo activo: <b>' + esc(displayModelLabel(getModel())) + '</b></div>';
+      h += '<div class="note" style="margin-bottom:12px">' + icon("sparkles", 12) + ' Preferencia local: ' + esc(activeLocalModelSelection()) + '</div>';
       h += modelGridHTML();
       h += '<div class="sec-label">' + esc(t("modelStatus")) + '</div>';
       h += '<div class="model-health">';
@@ -5832,6 +5962,14 @@ body{
       h += '<button class="mini-btn" data-act="git-fetch"' + (S.workspace.fullAccess ? "" : " disabled title=\"Full Access required\"") + '>' + icon("download", 14) + ' Fetch</button>';
       h += '<button class="mini-btn" data-act="git-pull"' + (S.workspace.fullAccess ? "" : " disabled title=\"Full Access required\"") + '>' + icon("download", 14) + ' Pull ff-only</button>';
       h += '</div>';
+      if (S.gitStatus && S.gitStatus.isRepo) {
+        h += '<div class="field" style="margin-top:8px"><label>Commit message</label><input data-field="workspace.commitMessage" type="text" placeholder="Mensaje de commit" value="' + esc(S.workspace.commitMessage || "") + '"/></div>';
+        h += '<div class="workspace-actions">';
+        h += '<button class="mini-btn" data-act="git-commit-all"' + (S.workspace.fullAccess ? "" : " disabled title=\"Full Access required\"") + '>' + icon("save", 14) + ' Commit all</button>';
+        h += '<button class="mini-btn" data-act="git-commit-staged"' + (S.workspace.fullAccess ? "" : " disabled title=\"Full Access required\"") + '>' + icon("save", 14) + ' Commit staged</button>';
+        h += '</div>';
+        h += '<div class="note" style="font-size:10.5px;margin-top:2px">Commit all = add -A · Commit staged = solo index (sin push)</div>';
+      }
       if (S.gitSync) {
         h += '<div class="git-sync-chip' + (S.gitSync.ok ? " ok" : (S.gitSync.ok === false ? " err" : "")) + '">' + esc(formatGitSyncChip(S.gitSync)) + '</div>';
       }
@@ -5948,6 +6086,8 @@ body{
     else if (act === "refresh-git") { refreshGitStatus().then(function () { render(); }); }
     else if (act === "git-fetch") { runWorkspaceGitSync("fetch"); }
     else if (act === "git-pull") { runWorkspaceGitSync("pull"); }
+    else if (act === "git-commit-all") { S.workspace.commitStagedOnly = false; runWorkspaceGitCommit(false); }
+    else if (act === "git-commit-staged") { S.workspace.commitStagedOnly = true; runWorkspaceGitCommit(true); }
     else if (act === "toggle-full-access") { setFullAccess(el.classList.contains("full-access-chip")); }
     else if (act === "toggle-agent") { setAgentEnabled(!S.agentEnabled); saveState(); render(); }
     else if (act === "use-home") { useHomeWorkspace(); }
@@ -5969,7 +6109,26 @@ body{
     else if (act === "videostyle") { S.videoStyle = el.getAttribute("data-style"); render(); saveState(); }
     else if (act === "tts") { S.ttsOn = !S.ttsOn; if (window.speechSynthesis) window.speechSynthesis.cancel(); render(); }
     else if (act === "settings-tab") { S.settingsTab = id || "general"; if (id === "mcp") refreshMcpPanel().then(function () { render(); }); else render(); }
-    else if (act === "set-model") { S.modelId = id; S.modelOpen = false; render(); saveState(); }
+    else if (act === "set-model") {
+      S.modelId = id;
+      S.modelOpen = false;
+      var picked = getModel();
+      if (picked.provider === "ollama") {
+        S.local.ollamaModel = nextPreferredAfterCardSelect({
+          preferred: S.local.ollamaModel,
+          cardModel: picked.ollamaModel,
+          available: S.local.ollamaModels
+        });
+      } else if (picked.provider === "lmstudio") {
+        S.local.lmModel = nextPreferredAfterCardSelect({
+          preferred: S.local.lmModel,
+          cardModel: picked.lmModel,
+          available: S.local.lmModels
+        });
+      }
+      render();
+      saveState();
+    }
     else if (act === "set-core") { S.coreId = id; render(); }
     else if (act === "toggle") { var k = el.getAttribute("data-key"); if (k === "cloud.auto") { S.cloud.auto = !S.cloud.auto; saveState(); } else { S[k] = !S[k]; if (k === "autoSkills" || k === "webSearch" || k === "streaming" || k === "agentPlanMode") saveState(); } render(); }
     else if (act === "toggle-skill") { var sid = parseInt(id, 10); S.skills.forEach(function (x) { if (x.id === sid) x.on = !x.on; }); render(); }

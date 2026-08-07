@@ -1961,7 +1961,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.21",
+          version: "2.9.22",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -2296,7 +2296,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.21",
+      version: "2.9.22",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,
