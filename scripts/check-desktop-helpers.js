@@ -14,8 +14,13 @@ const {
   macosScreenshotHint,
   MACOS_SCREEN_RECORDING_SETTINGS_URL,
   macosScreenRecordingSettingsUrl,
+  MACOS_ACCESSIBILITY_SETTINGS_URL,
+  macosAccessibilitySettingsUrl,
+  macosAccessibilityHint,
   isSafeDesktopExternalUrl,
   describeScreenshotPermissionGuidance,
+  describeAccessibilityPermissionGuidance,
+  describeDesktopUiUnsupported,
   pickLinuxScreenshotCli,
   buildLinuxScreenshotArgs,
   buildMacosScreenshotArgs,
@@ -372,18 +377,63 @@ check("macosScreenRecordingSettingsUrl is x-apple privacy deep-link", () => {
   assert.strictEqual(MACOS_SCREEN_RECORDING_SETTINGS_URL, macosScreenRecordingSettingsUrl());
 });
 
-check("isSafeDesktopExternalUrl allows http(s) and Screen Recording deep-link only", () => {
+check("isSafeDesktopExternalUrl allows http(s) and Screen Recording / Accessibility deep-links only", () => {
   assert.strictEqual(isSafeDesktopExternalUrl("https://example.com/a"), true);
   assert.strictEqual(isSafeDesktopExternalUrl("http://127.0.0.1:3000"), true);
   assert.strictEqual(isSafeDesktopExternalUrl(MACOS_SCREEN_RECORDING_SETTINGS_URL), true);
+  assert.strictEqual(isSafeDesktopExternalUrl(MACOS_ACCESSIBILITY_SETTINGS_URL), true);
   assert.strictEqual(
     isSafeDesktopExternalUrl("x-apple.systempreferences:com.apple.Settings.extension?Privacy_ScreenCapture"),
+    true
+  );
+  assert.strictEqual(
+    isSafeDesktopExternalUrl("x-apple.systempreferences:com.apple.Settings.extension?Privacy_Accessibility"),
     true
   );
   assert.strictEqual(isSafeDesktopExternalUrl("file:///etc/passwd"), false);
   assert.strictEqual(isSafeDesktopExternalUrl("javascript:alert(1)"), false);
   assert.strictEqual(isSafeDesktopExternalUrl("x-apple.systempreferences:com.apple.preference.security"), false);
   assert.strictEqual(isSafeDesktopExternalUrl(""), false);
+});
+
+check("macosAccessibilitySettingsUrl is x-apple privacy deep-link", () => {
+  assert.strictEqual(
+    macosAccessibilitySettingsUrl(),
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+  );
+  assert.strictEqual(MACOS_ACCESSIBILITY_SETTINGS_URL, macosAccessibilitySettingsUrl());
+  assert.match(macosAccessibilityHint(), /Accessibility/i);
+  assert.match(macosAccessibilityHint(), /Privacy_Accessibility/);
+  assert.match(macosAccessibilityHint(), /Windows-only/i);
+});
+
+check("describeAccessibilityPermissionGuidance darwin opens Accessibility", () => {
+  const g = describeAccessibilityPermissionGuidance({}, "darwin");
+  assert.strictEqual(g.kind, "macos-accessibility");
+  assert.strictEqual(g.canOpenSettings, true);
+  assert.strictEqual(g.settingsUrl, MACOS_ACCESSIBILITY_SETTINGS_URL);
+  assert.match(g.hint, /Accessibility/i);
+});
+
+check("describeAccessibilityPermissionGuidance win32 has no deep-link", () => {
+  const g = describeAccessibilityPermissionGuidance({}, "win32");
+  assert.strictEqual(g.kind, "windows-ui");
+  assert.strictEqual(g.canOpenSettings, false);
+  assert.strictEqual(g.settingsUrl, "");
+});
+
+check("describeDesktopUiUnsupported enriches darwin with Accessibility URL", () => {
+  const d = describeDesktopUiUnsupported("darwin");
+  assert.strictEqual(d.ok, false);
+  assert.strictEqual(d.code, "DESKTOP_UI_UNSUPPORTED");
+  assert.match(d.error, /DESKTOP_UI_UNSUPPORTED/);
+  assert.match(d.error, /MACOS_ACCESSIBILITY/);
+  assert.strictEqual(d.accessibilitySettingsUrl, MACOS_ACCESSIBILITY_SETTINGS_URL);
+  assert.match(d.hint, /openAccessibilitySettings/);
+  const linux = describeDesktopUiUnsupported("linux");
+  assert.strictEqual(linux.ok, false);
+  assert.strictEqual(linux.code, "DESKTOP_UI_UNSUPPORTED");
+  assert.strictEqual(linux.accessibilitySettingsUrl, undefined);
 });
 
 check("describeScreenshotPermissionGuidance darwin opens Screen Recording", () => {

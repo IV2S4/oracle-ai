@@ -82,6 +82,10 @@ if (!/function\s+macosScreenRecordingSettingsUrl\s*\(/.test(desktopHelpers) || !
   console.error("MISSING macOS Screen Recording deep-link / safe openUrl helpers in lib/desktop-helpers.js");
   failed += 1;
 }
+if (!/function\s+macosAccessibilitySettingsUrl\s*\(/.test(desktopHelpers) || !/function\s+describeAccessibilityPermissionGuidance\s*\(/.test(desktopHelpers) || !/function\s+describeDesktopUiUnsupported\s*\(/.test(desktopHelpers) || !/Privacy_Accessibility/.test(desktopHelpers)) {
+  console.error("MISSING macOS Accessibility deep-link / DESKTOP_UI_UNSUPPORTED helpers in lib/desktop-helpers.js");
+  failed += 1;
+}
 if (!/function\s+summarizeWaylandCaptureStack\s*\(/.test(desktopHelpers) || !/WAYLAND_PORTAL_BACKENDS/.test(desktopHelpers) || !/function\s+formatWaylandCaptureStackNote\s*\(/.test(desktopHelpers)) {
   console.error("MISSING Wayland portal/PipeWire stack helpers in lib/desktop-helpers.js");
   failed += 1;
@@ -115,6 +119,10 @@ if (!/function\s+captureScreenshotMacosCli\s*\(/.test(main) || !/buildMacosScree
 }
 if (!/openScreenshotSettings/.test(main) || !/isSafeDesktopExternalUrl/.test(main) || !/screenshotSettingsUrl/.test(main)) {
   console.error("MISSING openScreenshotSettings / safe external URL / envInfo screenshotSettingsUrl in main.js");
+  failed += 1;
+}
+if (!/openAccessibilitySettings/.test(main) || !/accessibilitySettingsUrl/.test(main) || !/describeDesktopUiUnsupported/.test(main) || !/describeAccessibilityPermissionGuidance/.test(main)) {
+  console.error("MISSING openAccessibilitySettings / envInfo accessibilitySettingsUrl / DESKTOP_UI_UNSUPPORTED wiring in main.js");
   failed += 1;
 }
 if (!/resolveMacosScreenshotBin/.test(main) || !/\/usr\/sbin\/screencapture/.test(main)) {
@@ -165,6 +173,10 @@ if (!/shotMacosHint/.test(html) || !/MACOS_SCREEN_CAPTURE/.test(html) || !/scree
 }
 if (!/open-screenshot-settings/.test(html) || !/openScreenshotSettings/.test(html) || !/shotOpenSettings/.test(html) || !/function\s+openScreenshotSettingsPane\s*\(/.test(html)) {
   console.error("MISSING Settings Screen Recording deep-link UI in ORACLE.html");
+  failed += 1;
+}
+if (!/open-accessibility-settings/.test(html) || !/openAccessibilitySettings/.test(html) || !/accessOpenSettings/.test(html) || !/function\s+openAccessibilitySettingsPane\s*\(/.test(html)) {
+  console.error("MISSING Settings Accessibility deep-link UI in ORACLE.html");
   failed += 1;
 }
 if (!/refresh-wayland-stack/.test(html) || !/function\s+refreshWaylandCaptureStack\s*\(/.test(html) || !/shotWaylandStackTitle/.test(html) || !/waylandCapture/.test(html)) {

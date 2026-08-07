@@ -34,27 +34,30 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Local models (Ollama, LM Studio, Groq, OpenRouter, Pollinations) | Working |
 | Settings Models tab: key badges + local provider readiness | Working (preferred-missing streak/expire + live relative last-check / last-error age + retry countdown + **soft health-chip refresh / 30s soft re-probe**) |
 | Settings General: screenshot permission guidance | Working (**macOS Screen Recording deep-link**; **Wayland portal/PipeWire stack chips + recheck**) |
+| Settings General: Accessibility permission guidance | Working (**macOS Accessibility TCC deep-link**; prepare for future AX UI automation) |
 | MCP client manager + bridge + install configs | Working (`oracle_git_commit` + `oracle_git_stash` branch/rename/restoreIndex; status shares IPC path; web_search/web_fetch use timed cascade; download_file + **http_request** share cancellable paths; **external callTool timed/cancellable**) |
 | Automations tick + cloud sync (Supabase) | Working |
-| Desktop openPath / openUrl / wait | Cross-platform (`openUrl` allows http(s) + macOS Screen Recording privacy URL only) |
+| Desktop openPath / openUrl / wait | Cross-platform (`openUrl` allows http(s) + macOS Screen Recording **and Accessibility** privacy URLs only) |
 | Desktop openScreenshotSettings | macOS → System Settings Privacy → Screen Recording |
+| Desktop openAccessibilitySettings | macOS → System Settings Privacy → Accessibility |
 | Desktop screenshot | Electron `desktopCapturer` (+ Windows PowerShell; Linux `grim` / `gnome-screenshot` / `spectacle` / `flameshot` / ImageMagick `import` / `scrot` / `maim`; **macOS `screencapture` CLI fallback**) |
 | Wayland capture stack probe | Detects `xdg-desktop-portal` + backends (gnome/kde/wlr/hyprland/gtk) + PipeWire socket/CLI; exposed via `envInfo.waylandCapture` |
 | Screenshot failure toast | Workspace status + agent lines include **portal/PipeWire stack note** (embedded Stack: / live `waylandCapture` / summary) |
 | Workspace Wayland fail actions | After Wayland screenshot failure, status line offers **Recheck portal / PipeWire** + **Capture screen** retry; **cleared when unrelated workspace status overwrites** via `setWorkspaceStatus` |
-| Desktop mouse/keyboard | Windows-only (clear error elsewhere) |
+| Desktop mouse/keyboard | Windows-only (clear error elsewhere; **macOS DESKTOP_UI_UNSUPPORTED includes Accessibility deep-link hint**) |
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
 | Smoke tests | `npm run check` (HTML JS + preload API + git incl. **stash branch/rename agent dry-run** + desktop + local-model + provider-helpers + web-helpers + **mcp-helpers** cancel + timeout) |
 
-## Done this run (v2.9.51)
-- Extracted `lib/mcp-helpers.js`: `createCancellableTimedMcpCall`, `summarizeMcpCallFailure`, `withMcpTimeout`, cancel/timeout classifiers (60s default / 180s max).
-- Wired `mcpAbortRegistry` in `main.js`; Stop (`cancelAllProviderChats` / `cancelAllTrackedExecs`) also aborts in-flight external MCP calls.
-- `McpClientManager.callExternal` accepts `runTimed` + timeout; disconnects the server best-effort on cancel/timeout.
-- IPC `mcp:callTool` + bridge `call_mcp` return structured `canceled` / `timedOut` / `code`; agent reports `mcpTool CANCELED|TIMEOUT`.
-- Sticky Stop copy now mentions mcp; added `npm run check:mcp` + preload wiring asserts; version → 2.9.51.
+## Done this run (v2.9.52)
+- Added macOS Accessibility TCC deep-link helpers in `lib/desktop-helpers.js` (`MACOS_ACCESSIBILITY_SETTINGS_URL`, `macosAccessibilitySettingsUrl`, `macosAccessibilityHint`, `describeAccessibilityPermissionGuidance`, `describeDesktopUiUnsupported`).
+- `isSafeDesktopExternalUrl` now allows `Privacy_Accessibility` x-apple deep-links (alongside Screen Recording).
+- Wired `desktopAction` / MCP bridge `openAccessibilitySettings`; envInfo exposes `accessibilitySettingsUrl` / `canOpenAccessibilitySettings` / `macosAccessibilityUrl`.
+- Non-Windows mouse/keyboard failures use `describeDesktopUiUnsupported` (darwin appends `MACOS_ACCESSIBILITY` + settings URL + hint).
+- Settings → General: Accessibility section + **Open Accessibility** button; agent prompts + error lines surface the deep-link.
+- Version → 2.9.52; desktop/preload checks cover Accessibility wiring.
 
 ## Next priorities
-1. Optional Accessibility TCC deep-link on macOS for future UI automation (still Windows-only today).
+1. Optional MCP listTools cancel (currently short connect/list timeouts only via `withMcpTimeout`).
 2. Surface `setWorkspaceStatus` for any remaining agent-driven workspace status toasts if added later.
 3. Keep stash/git dry-run helpers in sync if new stash actions are added.
-4. Optional MCP listTools cancel (currently short connect/list timeouts only).
+4. Future: real macOS AX mouse/keyboard automation once Accessibility is granted (still Windows-only today).

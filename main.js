@@ -34,8 +34,11 @@ const {
   summarizeExecError,
   detectDisplayServer,
   macosScreenRecordingSettingsUrl,
+  macosAccessibilitySettingsUrl,
   isSafeDesktopExternalUrl,
   describeScreenshotPermissionGuidance,
+  describeAccessibilityPermissionGuidance,
+  describeDesktopUiUnsupported,
   pickLinuxScreenshotCli,
   buildLinuxScreenshotArgs,
   buildMacosScreenshotArgs,
@@ -1611,7 +1614,7 @@ ipcMain.handle("desktop:action", async (_evt, opts = {}) => {
     const err = await shell.openPath(target);
     return { ok: !err, path: target, error: err || "" };
   }
-  if (type === "openUrl" || type === "openScreenshotSettings") {
+  if (type === "openUrl" || type === "openScreenshotSettings" || type === "openAccessibilitySettings") {
     let url = String(opts.url || "");
     if (type === "openScreenshotSettings" || opts.screenshotSettings || opts.privacyScreenRecording) {
       const guide = describeScreenshotPermissionGuidance();
@@ -1625,10 +1628,28 @@ ipcMain.handle("desktop:action", async (_evt, opts = {}) => {
         };
       }
       url = guide.settingsUrl;
+    } else if (type === "openAccessibilitySettings" || opts.accessibilitySettings || opts.privacyAccessibility) {
+      const guide = describeAccessibilityPermissionGuidance();
+      if (!guide.canOpenSettings || !guide.settingsUrl) {
+        return {
+          ok: false,
+          type: "openAccessibilitySettings",
+          error: "ACCESSIBILITY_SETTINGS_UNSUPPORTED",
+          hint: guide.hint || "No OS deep-link for Accessibility permissions on this platform.",
+          kind: guide.kind
+        };
+      }
+      url = guide.settingsUrl;
     }
     if (!isSafeDesktopExternalUrl(url)) throw new Error("BAD_URL");
     await shell.openExternal(url);
-    return { ok: true, type: type === "openScreenshotSettings" ? "openScreenshotSettings" : "openUrl", url };
+    const openedType =
+      type === "openScreenshotSettings"
+        ? "openScreenshotSettings"
+        : type === "openAccessibilitySettings"
+          ? "openAccessibilitySettings"
+          : "openUrl";
+    return { ok: true, type: openedType, url };
   }
   if (type === "wait") {
     const ms = Math.min(Math.max(Number(opts.ms) || 500, 0), 30000);
@@ -1637,11 +1658,7 @@ ipcMain.handle("desktop:action", async (_evt, opts = {}) => {
   }
   const uiActions = type === "moveMouse" || type === "click" || type === "typeText" || type === "hotkey";
   if (uiActions && process.platform !== "win32") {
-    return {
-      ok: false,
-      type,
-      error: "DESKTOP_UI_UNSUPPORTED: mouse/keyboard automation is Windows-only. Use openPath, openUrl, wait, or screenshot on " + process.platform + "."
-    };
+    return Object.assign({ type }, describeDesktopUiUnsupported(process.platform));
   }
   if (type === "moveMouse" || type === "click") {
     const x = Math.max(0, Math.round(Number(opts.x) || 0));
@@ -2394,7 +2411,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.51",
+          version: "2.9.52",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -2639,7 +2656,7 @@ async function executeBuiltinMcpTool(tool, args) {
       await shell.openPath(String(args.path || ""));
       return { ok: true, action, path: args.path };
     }
-    if (action === "openUrl" || action === "openScreenshotSettings") {
+    if (action === "openUrl" || action === "openScreenshotSettings" || action === "openAccessibilitySettings") {
       let url = String(args.url || "");
       if (action === "openScreenshotSettings" || args.screenshotSettings || args.privacyScreenRecording) {
         const guide = describeScreenshotPermissionGuidance();
@@ -2653,12 +2670,30 @@ async function executeBuiltinMcpTool(tool, args) {
           };
         }
         url = guide.settingsUrl;
+      } else if (action === "openAccessibilitySettings" || args.accessibilitySettings || args.privacyAccessibility) {
+        const guide = describeAccessibilityPermissionGuidance();
+        if (!guide.canOpenSettings || !guide.settingsUrl) {
+          return {
+            ok: false,
+            action: "openAccessibilitySettings",
+            error: "ACCESSIBILITY_SETTINGS_UNSUPPORTED",
+            hint: guide.hint || "No OS deep-link for Accessibility permissions on this platform.",
+            kind: guide.kind
+          };
+        }
+        url = guide.settingsUrl;
       }
       if (!isSafeDesktopExternalUrl(url)) throw new Error("BAD_URL");
       await shell.openExternal(url);
-      return { ok: true, action: action === "openScreenshotSettings" ? "openScreenshotSettings" : "openUrl", url };
+      const openedAction =
+        action === "openScreenshotSettings"
+          ? "openScreenshotSettings"
+          : action === "openAccessibilitySettings"
+            ? "openAccessibilitySettings"
+            : "openUrl";
+      return { ok: true, action: openedAction, url };
     }
-    return { ok: false, error: "desktop_action limited remotely: use openPath/openUrl/openScreenshotSettings" };
+    return { ok: false, error: "desktop_action limited remotely: use openPath/openUrl/openScreenshotSettings/openAccessibilitySettings" };
   }
   if (tool === "open_preview") {
     return await openProjectPreview(args);
@@ -2722,7 +2757,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.51",
+      version: "2.9.52",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,
@@ -3028,6 +3063,7 @@ ipcMain.handle("system:envInfo", async () => {
   const shotGuide = describeScreenshotPermissionGuidance(process.env, process.platform, {
     waylandStack: display.wayland ? waylandStack : null
   });
+  const accessGuide = describeAccessibilityPermissionGuidance(process.env, process.platform);
   const [node, npm, python, git] = await Promise.all([
     run("node -v"),
     run("npm -v"),
@@ -3054,6 +3090,12 @@ ipcMain.handle("system:envInfo", async () => {
     screenshotSettingsTitle: shotGuide.title || "",
     canOpenScreenshotSettings: !!shotGuide.canOpenSettings,
     macosScreenRecordingUrl: display.platform === "darwin" ? macosScreenRecordingSettingsUrl() : "",
+    accessibilityHint: accessGuide.hint || "",
+    accessibilityPermissionKind: accessGuide.kind,
+    accessibilitySettingsUrl: accessGuide.settingsUrl || "",
+    accessibilitySettingsTitle: accessGuide.title || "",
+    canOpenAccessibilitySettings: !!accessGuide.canOpenSettings,
+    macosAccessibilityUrl: display.platform === "darwin" ? macosAccessibilitySettingsUrl() : "",
     waylandCapture: display.wayland ? waylandStack : null,
     waylandCaptureReady: display.wayland ? (waylandStack && waylandStack.ready) || "missing" : "n/a",
     waylandCaptureSummary: display.wayland ? ((waylandStack && waylandStack.summary) || "") : ""
