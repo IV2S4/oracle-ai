@@ -1219,15 +1219,19 @@ function whichBinary(bin) {
 
 async function resolveLinuxScreenshotTool() {
   const display = detectDisplayServer();
-  const [grim, gnome, magickImport] = await Promise.all([
+  const [grim, gnome, spectacle, magickImport, scrot] = await Promise.all([
     whichBinary("grim"),
     whichBinary("gnome-screenshot"),
-    whichBinary("import")
+    whichBinary("spectacle"),
+    whichBinary("import"),
+    whichBinary("scrot")
   ]);
   return pickLinuxScreenshotCli({
     grim: !!grim,
     "gnome-screenshot": !!gnome,
-    import: !!magickImport
+    spectacle: !!spectacle,
+    import: !!magickImport,
+    scrot: !!scrot
   }, display);
 }
 
@@ -1240,7 +1244,7 @@ async function captureScreenshotLinuxCli() {
   if (!tool) {
     throw enrichScreenshotError(
       "LINUX_CLI_SCREENSHOT_UNAVAILABLE",
-      "install grim (Wayland), gnome-screenshot, or ImageMagick import for CLI capture fallback"
+      "install grim (Wayland), gnome-screenshot, KDE spectacle, ImageMagick import, or scrot for CLI capture fallback"
     );
   }
   const tmp = path.join(os.tmpdir(), "oracle-shot-" + Date.now() + ".png");
@@ -2194,7 +2198,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.29",
+          version: "2.9.30",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -2538,7 +2542,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.29",
+      version: "2.9.30",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,

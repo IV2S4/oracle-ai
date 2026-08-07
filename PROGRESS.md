@@ -30,21 +30,21 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | MCP client manager + bridge + install configs | Working (`oracle_git_commit` + `oracle_git_stash`; status shares IPC path) |
 | Automations tick + cloud sync (Supabase) | Working |
 | Desktop openPath / openUrl / wait | Cross-platform |
-| Desktop screenshot | Electron `desktopCapturer` (+ Windows PowerShell; Linux `grim` / `gnome-screenshot` / ImageMagick `import` fallback) |
+| Desktop screenshot | Electron `desktopCapturer` (+ Windows PowerShell; Linux `grim` / `gnome-screenshot` / `spectacle` / ImageMagick `import` / `scrot` fallback) |
 | Desktop mouse/keyboard | Windows-only (clear error elsewhere) |
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
 | Smoke tests | `npm run check` (HTML JS + preload API + git + desktop + local-model helpers) |
 
-## Done this run (v2.9.29)
-- Pure helper `formatAmendSafetyChip` in `lib/git-helpers.js` (states `ok` / `warn` / `err`; codes `OK` / `LOCAL_TIP` / `AMEND_PUBLISHED` / `FORCE`).
-- Workspace panel always shows an amend-safety chip under the Git status line (not only when Amend is toggled).
-- Force amend toggle flips the chip to `AMEND · FORCE` (warn) while keeping PUBLISHED visible until forced.
-- Unit tests + preload wiring asserts for the chip helper/UI; CSS `.git-sync-chip.warn` + `.git-amend-chip`.
-- Version → 2.9.29.
+## Done this run (v2.9.30)
+- Extended Linux CLI screenshot fallbacks with KDE `spectacle` (`-b -n -o`) and classic `scrot`.
+- Preference order: Wayland → grim > gnome-screenshot > spectacle > import > scrot; X11 → gnome-screenshot > import > spectacle > scrot > grim.
+- `resolveLinuxScreenshotTool` discovers spectacle/scrot via `which`; hint strings + agent/UI copy updated.
+- Unit + preload wiring asserts for the new CLI candidates.
+- Version → 2.9.30.
 
 ## Next priorities
 1. Extract more pure helpers from `main.js` (e.g. provider cancel/fetch) as unit-tested libs when touching those paths.
-2. Optional `spectacle` / `scrot` CLI candidates if present on more distros.
-3. Soft-expire preferred-missing after N consecutive probes (optional UX polish).
-4. Stash `show` preview in workspace UI / keepIndex toggle for advanced stash push.
-5. Click-to-toggle Force amend from the amendSafety chip (optional UX shortcut).
+2. Soft-expire preferred-missing after N consecutive probes (optional UX polish).
+3. Stash `show` preview in workspace UI / keepIndex toggle for advanced stash push.
+4. Click-to-toggle Force amend from the amendSafety chip (optional UX shortcut).
+5. Optional `maim` / `flameshot` CLI candidates only if still needed on niche distros.
