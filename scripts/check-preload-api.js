@@ -1,0 +1,355 @@
+#!/usr/bin/env node
+/**
+ * Smoke test: assert preload oracleLocal surface + matching main.js IPC handlers.
+ * Does not launch Electron.
+ */
+const fs = require("fs");
+const path = require("path");
+
+const root = path.join(__dirname, "..");
+const preload = fs.readFileSync(path.join(root, "preload.js"), "utf8");
+const main = fs.readFileSync(path.join(root, "main.js"), "utf8");
+
+const requiredApis = [
+  ["chooseWorkspace", "workspace:choose"],
+  ["runCommand", "workspace:exec"],
+  ["cancelExec", "workspace:cancelExec"],
+  ["cancelChat", "provider:cancelChat"],
+  ["runBuild", "workspace:build"],
+  ["gitStatus", "git:status"],
+  ["gitDiff", "git:diff"],
+  ["gitCommit", "git:commit"],
+  ["gitLog", "git:log"],
+  ["gitBranch", "git:branch"],
+  ["gitPull", "git:pull"],
+  ["gitFetch", "git:fetch"],
+  ["gitStash", "git:stash"],
+  ["captureScreenshot", "desktop:screenshot"],
+  ["desktopAction", "desktop:action"],
+  ["mcpListTools", "mcp:listTools"],
+  ["ollamaStatus", "local:ollamaStatus"],
+  ["envInfo", "system:envInfo"]
+];
+
+let failed = 0;
+for (const [api, channel] of requiredApis) {
+  const apiRe = new RegExp("\\b" + api + "\\s*:");
+  if (!apiRe.test(preload)) {
+    console.error("MISSING preload API:", api);
+    failed += 1;
+  }
+  const chRe = new RegExp("ipcMain\\.handle\\(\\s*[\"']" + channel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[\"']");
+  if (!chRe.test(main)) {
+    console.error("MISSING main handler:", channel);
+    failed += 1;
+  }
+}
+
+if (!/trackedExec\s*\(/.test(main) || !/cancelAllTrackedExecs\s*\(/.test(main)) {
+  console.error("MISSING tracked exec / cancel helpers in main.js");
+  failed += 1;
+}
+
+if (!/summarizeExecError/.test(main) || !/lib\/desktop-helpers\.js/.test(main)) {
+  console.error("MISSING summarizeExecError / lib/desktop-helpers.js wiring in main.js");
+  failed += 1;
+}
+
+if (!/cancelAllProviderChats\s*\(/.test(main) || !/fetchJsonCancellable\s*\(/.test(main)) {
+  console.error("MISSING provider chat cancel helpers in main.js");
+  failed += 1;
+}
+
+if (!/lib\/provider-helpers\.js/.test(main) || !/createChatAbortRegistry/.test(main) || !/createCancellableFetchJson/.test(main)) {
+  console.error("MISSING lib/provider-helpers.js wiring in main.js");
+  failed += 1;
+}
+
+if (!/detectDisplayServer/.test(main) || !/function\s+captureScreenshotWithFallback\s*\(/.test(main)) {
+  console.error("MISSING Wayland/display screenshot helpers in main.js");
+  failed += 1;
+}
+const desktopHelpers = fs.readFileSync(path.join(root, "lib", "desktop-helpers.js"), "utf8");
+if (!/function\s+waylandScreenshotHint\s*\(/.test(desktopHelpers) || !/function\s+thumbnailLooksBlank\s*\(/.test(desktopHelpers)) {
+  console.error("MISSING screenshot blank/Wayland hint helpers in lib/desktop-helpers.js");
+  failed += 1;
+}
+if (!/function\s+macosScreenshotHint\s*\(/.test(desktopHelpers) || !/function\s+buildMacosScreenshotArgs\s*\(/.test(desktopHelpers)) {
+  console.error("MISSING macOS screencapture helpers in lib/desktop-helpers.js");
+  failed += 1;
+}
+if (!/function\s+macosScreenRecordingSettingsUrl\s*\(/.test(desktopHelpers) || !/function\s+isSafeDesktopExternalUrl\s*\(/.test(desktopHelpers) || !/function\s+describeScreenshotPermissionGuidance\s*\(/.test(desktopHelpers)) {
+  console.error("MISSING macOS Screen Recording deep-link / safe openUrl helpers in lib/desktop-helpers.js");
+  failed += 1;
+}
+if (!/function\s+summarizeWaylandCaptureStack\s*\(/.test(desktopHelpers) || !/WAYLAND_PORTAL_BACKENDS/.test(desktopHelpers) || !/function\s+formatWaylandCaptureStackNote\s*\(/.test(desktopHelpers)) {
+  console.error("MISSING Wayland portal/PipeWire stack helpers in lib/desktop-helpers.js");
+  failed += 1;
+}
+if (!/function\s+shouldOfferWaylandPortalRecheck\s*\(/.test(desktopHelpers) || !/function\s+nextShotFailOffer\s*\(/.test(desktopHelpers) || !/function\s+describeWorkspaceShotFailActions\s*\(/.test(desktopHelpers) || !/function\s+refreshShotFailOfferFromEnv\s*\(/.test(desktopHelpers)) {
+  console.error("MISSING Wayland portal recheck offer helpers in lib/desktop-helpers.js");
+  failed += 1;
+}
+if (!/function\s+probeWaylandCaptureStack\s*\(/.test(main) || !/waylandCapture/.test(main) || !/summarizeWaylandCaptureStack/.test(main)) {
+  console.error("MISSING probeWaylandCaptureStack / envInfo waylandCapture wiring in main.js");
+  failed += 1;
+}
+if (!/summarizeScreenshotFailure/.test(main) || !/waylandStack:\s*\(e\s*&&\s*e\.waylandStack\)\s*\|\|\s*cachedWaylandCaptureStack/.test(main)) {
+  console.error("MISSING summarizeScreenshotFailure / structured screenshot error return in main.js");
+  failed += 1;
+}if (!/function\s+pickLinuxScreenshotCli\s*\(/.test(desktopHelpers) || !/function\s+buildLinuxScreenshotArgs\s*\(/.test(desktopHelpers)) {
+  console.error("MISSING Linux CLI screenshot helpers in lib/desktop-helpers.js");
+  failed += 1;
+}
+if (!/thumbnailLooksBlank\s*\(/.test(main) || !/enrichScreenshotError\s*\(/.test(main)) {
+  console.error("MISSING thumbnailLooksBlank / enrichScreenshotError usage in main.js");
+  failed += 1;
+}
+if (!/function\s+captureScreenshotLinuxCli\s*\(/.test(main) || !/pickLinuxScreenshotCli/.test(main) || !/describeScreenshotPermissionGuidance/.test(main)) {
+  console.error("MISSING captureScreenshotLinuxCli / grim fallback wiring in main.js");
+  failed += 1;
+}
+if (!/function\s+captureScreenshotMacosCli\s*\(/.test(main) || !/buildMacosScreenshotArgs/.test(main) || !/shouldTryMacosScreenshotFallback/.test(main) || !/describeScreenshotPermissionGuidance/.test(main)) {
+  console.error("MISSING captureScreenshotMacosCli / screencapture fallback / TCC guidance wiring in main.js");
+  failed += 1;
+}
+if (!/openScreenshotSettings/.test(main) || !/isSafeDesktopExternalUrl/.test(main) || !/screenshotSettingsUrl/.test(main)) {
+  console.error("MISSING openScreenshotSettings / safe external URL / envInfo screenshotSettingsUrl in main.js");
+  failed += 1;
+}
+if (!/resolveMacosScreenshotBin/.test(main) || !/\/usr\/sbin\/screencapture/.test(main)) {
+  console.error("MISSING resolveMacosScreenshotBin /usr/sbin/screencapture path in main.js");
+  failed += 1;
+}
+if (!/\bspectacle\b/.test(desktopHelpers) || !/\bscrot\b/.test(desktopHelpers)) {
+  console.error("MISSING spectacle/scrot Linux screenshot CLI candidates in lib/desktop-helpers.js");
+  failed += 1;
+}
+if (!/\bflameshot\b/.test(desktopHelpers) || !/\bmaim\b/.test(desktopHelpers)) {
+  console.error("MISSING flameshot/maim Linux screenshot CLI candidates in lib/desktop-helpers.js");
+  failed += 1;
+}
+if (!/whichBinary\("spectacle"\)/.test(main) || !/whichBinary\("scrot"\)/.test(main)) {
+  console.error("MISSING spectacle/scrot whichBinary discovery in main.js");
+  failed += 1;
+}
+if (!/whichBinary\("flameshot"\)/.test(main) || !/whichBinary\("maim"\)/.test(main)) {
+  console.error("MISSING flameshot/maim whichBinary discovery in main.js");
+  failed += 1;
+}
+if (!/tool === "screenshot"[\s\S]*captureScreenshotWithFallback/.test(main)) {
+  console.error("MCP screenshot tool must use captureScreenshotWithFallback (not PowerShell-only)");
+  failed += 1;
+}
+
+const html = fs.readFileSync(path.join(root, "ORACLE.html"), "utf8");
+if (!/spectacle/.test(html) || !/scrot/.test(html)) {
+  console.error("MISSING spectacle/scrot screenshot hints in ORACLE.html");
+  failed += 1;
+}
+if (!/flameshot/.test(html) || !/\bmaim\b/.test(html)) {
+  console.error("MISSING flameshot/maim screenshot hints in ORACLE.html");
+  failed += 1;
+}
+if (!/function\s+abortProviderRequest\s*\(/.test(html) || !/function\s+beginProviderRequest\s*\(/.test(html)) {
+  console.error("MISSING provider abort helpers in ORACLE.html");
+  failed += 1;
+}
+if (!/signal:\s*providerSignal\s*\(\s*\)/.test(html)) {
+  console.error("MISSING fetch signal wiring in ORACLE.html streams");
+  failed += 1;
+}
+if (!/shotMacosHint/.test(html) || !/MACOS_SCREEN_CAPTURE/.test(html) || !/screencapture/.test(html)) {
+  console.error("MISSING macOS screencapture / shotMacosHint hints in ORACLE.html");
+  failed += 1;
+}
+if (!/open-screenshot-settings/.test(html) || !/openScreenshotSettings/.test(html) || !/shotOpenSettings/.test(html) || !/function\s+openScreenshotSettingsPane\s*\(/.test(html)) {
+  console.error("MISSING Settings Screen Recording deep-link UI in ORACLE.html");
+  failed += 1;
+}
+if (!/refresh-wayland-stack/.test(html) || !/function\s+refreshWaylandCaptureStack\s*\(/.test(html) || !/shotWaylandStackTitle/.test(html) || !/waylandCapture/.test(html)) {
+  console.error("MISSING Wayland portal/PipeWire stack Settings UI in ORACLE.html");
+  failed += 1;
+}
+if (!/function\s+formatScreenshotError\s*\(/.test(html) || !/shotWaylandHint/.test(html)) {
+  console.error("MISSING screenshot Wayland UX helpers in ORACLE.html");
+  failed += 1;
+}
+if (!/function\s+describeScreenshotFailureToast\s*\(/.test(html) || !/function\s+resolveScreenshotWaylandStackNote\s*\(/.test(html) || !/shotStackPrefix/.test(html) || !/screenshot stack:/.test(html)) {
+  console.error("MISSING screenshot portal-stack toast helpers in ORACLE.html");
+  failed += 1;
+}
+if (!/function\s+shouldOfferWaylandPortalRecheck\s*\(/.test(html) || !/function\s+nextShotFailOffer\s*\(/.test(html) || !/function\s+workspaceShotStatusHTML\s*\(/.test(html) || !/workspace-shot-status/.test(html) || !/shotFailOffer/.test(html)) {
+  console.error("MISSING workspace Wayland portal recheck status-line affordance in ORACLE.html");
+  failed += 1;
+}
+if (!/function\s+refreshShotFailOfferFromEnv\s*\(/.test(html) || !/function\s+describeWorkspaceShotFailActions\s*\(/.test(html)) {
+  console.error("MISSING shot-fail offer refresh helpers in ORACLE.html");
+  failed += 1;
+}
+if (!/function\s+resolveWorkspaceStatusUpdate\s*\(/.test(html) || !/function\s+nextWorkspaceShotFailOffer\s*\(/.test(html) || !/function\s+setWorkspaceStatus\s*\(/.test(html)) {
+  console.error("MISSING setWorkspaceStatus / resolveWorkspaceStatusUpdate helpers in ORACLE.html");
+  failed += 1;
+}
+if (!/function\s+resolveWorkspaceStatusUpdate\s*\(/.test(desktopHelpers) || !/function\s+nextWorkspaceShotFailOffer\s*\(/.test(desktopHelpers)) {
+  console.error("MISSING resolveWorkspaceStatusUpdate helpers in lib/desktop-helpers.js");
+  failed += 1;
+}
+// Unrelated workspace status writes must go through setWorkspaceStatus (clears sticky offer).
+if (!/setWorkspaceStatus\s*\(\s*"Archivo abierto"\s*\)/.test(html) || !/setWorkspaceStatus\s*\(\s*toastInfo\.toast\s*,\s*\{\s*shotFailOffer:/.test(html)) {
+  console.error("MISSING setWorkspaceStatus wiring for workspace / shot-fail status in ORACLE.html");
+  failed += 1;
+}
+if (!/function\s+formatGitSyncResult\s*\(/.test(html) || !/\bgitFetch\b/.test(html)) {
+  console.error("MISSING gitFetch / formatGitSyncResult wiring in ORACLE.html");
+  failed += 1;
+}
+if (!/function\s+formatGitCommitResult\s*\(/.test(html) || !/stagedOnly/.test(html)) {
+  console.error("MISSING formatGitCommitResult / stagedOnly wiring in ORACLE.html");
+  failed += 1;
+}
+if (!/git-sync-chip/.test(html) || !/runWorkspaceGitSync/.test(html) || !/data-act=\"git-fetch\"/.test(html)) {
+  console.error("MISSING workspace git sync chip / fetch-pull UI in ORACLE.html");
+  failed += 1;
+}
+if (!/function\s+resolvePreferredModel\s*\(/.test(html) || !/MODELO LOCAL PREFERIDO/.test(html) || !/function\s+displayModelLabel\s*\(/.test(html)) {
+  console.error("MISSING preferred local-model helpers in ORACLE.html");
+  failed += 1;
+}
+if (!/function\s+nextPreferredAfterProbe\s*\(/.test(html) || !/localPreferredMissing/.test(html) || !/ollamaPreferredMissing/.test(html)) {
+  console.error("MISSING soft preferred-model probe retention in ORACLE.html");
+  failed += 1;
+}
+if (!/PREFERRED_MISSING_MAX_STREAK/.test(html) || !/ollamaPreferredMissStreak/.test(html) || !/localPreferredMissingStreakHint/.test(html) || !/localPreferredExpiredHint/.test(html) || !/function\s+preferredMissingHintText\s*\(/.test(html)) {
+  console.error("MISSING preferred-missing soft-expire streak UX in ORACLE.html");
+  failed += 1;
+}
+if (!/function\s+runWorkspaceGitCommit\s*\(/.test(html) || !/data-act=\"git-commit-all\"/.test(html) || !/data-act=\"git-commit-staged\"/.test(html)) {
+  console.error("MISSING workspace git commit message UI in ORACLE.html");
+  failed += 1;
+}
+if (!/data-act=\"toggle-commit-amend\"/.test(html) || !/commitAmend/.test(html) || !/function\s+gitStatusCounts\s*\(/.test(html)) {
+  console.error("MISSING workspace amend / staged-count UI in ORACLE.html");
+  failed += 1;
+}
+if (!/Cancelado · provider\/exec abortados/.test(html)) {
+  console.error("MISSING Stop abort status messaging in ORACLE.html");
+  failed += 1;
+}
+if (!/agentAbortSticky/.test(html) || !/function\s+displayAgentStatus\s*\(/.test(html) || !/function\s+clearAgentAbortSticky\s*\(/.test(html) || !/Stop sticky:/.test(html)) {
+  console.error("MISSING sticky abort status helpers in ORACLE.html");
+  failed += 1;
+}
+const localModelHelpers = fs.readFileSync(path.join(root, "lib", "local-model.js"), "utf8");
+if (!/function\s+resolvePreferredModel\s*\(/.test(localModelHelpers) || !/function\s+nextPreferredAfterCardSelect\s*\(/.test(localModelHelpers) || !/function\s+nextPreferredAfterProbe\s*\(/.test(localModelHelpers) || !/PREFERRED_MISSING_MAX_STREAK/.test(localModelHelpers) || !/function\s+describePreferredMissingState\s*\(/.test(localModelHelpers)) {
+  console.error("MISSING helpers in lib/local-model.js");
+  failed += 1;
+}
+if (!/summarizeGitSyncResult/.test(main) || !/lib\/git-helpers\.js/.test(main)) {
+  console.error("MISSING summarizeGitSyncResult / lib/git-helpers.js wiring in main.js");
+  failed += 1;
+}
+if (!/resolveGitCommitPlan/.test(main) || !/summarizeGitCommitResult/.test(main) || !/emptyStagedCommitResult/.test(main)) {
+  console.error("MISSING staged-only git commit helpers wiring in main.js");
+  failed += 1;
+}
+if (!/emptyAmendNoopResult/.test(main) || !/summarizePorcelainFiles/.test(main) || !/commit --amend/.test(main)) {
+  console.error("MISSING git amend / porcelain count wiring in main.js");
+  failed += 1;
+}
+if (!/assessAmendSafety/.test(main) || !/emptyAmendPublishedResult/.test(main) || !/parseBranchStatusLine/.test(main) || !/forceAmend/.test(main)) {
+  console.error("MISSING amend safety (AMEND_PUBLISHED / forceAmend) wiring in main.js");
+  failed += 1;
+}
+const gitHelpers = fs.readFileSync(path.join(root, "lib", "git-helpers.js"), "utf8");
+if (!/assessAmendSafety/.test(gitHelpers) || !/parseBranchStatusLine/.test(gitHelpers) || !/emptyAmendPublishedResult/.test(gitHelpers)) {
+  console.error("MISSING amend safety helpers in lib/git-helpers.js");
+  failed += 1;
+}
+if (!/function\s+assessAmendSafetyUi\s*\(/.test(html) || !/data-act=\"toggle-commit-force-amend\"/.test(html) || !/AMEND_PUBLISHED/.test(html) || !/commitForceAmend/.test(html)) {
+  console.error("MISSING amend safety UI in ORACLE.html");
+  failed += 1;
+}
+if (!/function\s+formatAmendSafetyChip\s*\(/.test(html) || !/function\s+amendSafetyChipFromStatus\s*\(/.test(html) || !/git-amend-chip/.test(html)) {
+  console.error("MISSING amendSafety chip UI in ORACLE.html");
+  failed += 1;
+}
+if (!/function\s+formatGitStatusResult\s*\(/.test(html) || !/summarizeGitStatus/.test(main) || !/function\s+runGitStatus\s*\(/.test(main)) {
+  console.error("MISSING formatGitStatusResult / summarizeGitStatus / runGitStatus wiring");
+  failed += 1;
+}
+if (!/amendSafety/.test(gitHelpers) || !/function\s+summarizeGitStatus\s*\(/.test(gitHelpers)) {
+  console.error("MISSING summarizeGitStatus helper in lib/git-helpers.js");
+  failed += 1;
+}
+if (!/function\s+formatAmendSafetyChip\s*\(/.test(gitHelpers)) {
+  console.error("MISSING formatAmendSafetyChip helper in lib/git-helpers.js");
+  failed += 1;
+}
+if (!/resolveGitStashPlan/.test(main) || !/summarizeGitStashResult/.test(main) || !/function\s+runGitStash\s*\(/.test(main) || !/buildGitStashArgs/.test(main)) {
+  console.error("MISSING git stash helpers wiring in main.js");
+  failed += 1;
+}
+if (!/stash push/.test(gitHelpers) || !/function\s+buildGitStashArgs\s*\(/.test(gitHelpers)) {
+  console.error("MISSING buildGitStashArgs / stash push args in lib/git-helpers.js");
+  failed += 1;
+}
+if (!/git_fetch/.test(main)) {
+  console.error("MISSING git_fetch MCP builtin in main.js");
+  failed += 1;
+}
+if (!/git_stash/.test(main)) {
+  console.error("MISSING git_stash MCP builtin in main.js");
+  failed += 1;
+}
+const mcpServer = fs.readFileSync(path.join(root, "mcp", "oracle-mcp-server.mjs"), "utf8");
+if (!/oracle_git_commit/.test(mcpServer) || !/amend/.test(mcpServer) || !/forceAmend/.test(mcpServer)) {
+  console.error("MISSING oracle_git_commit amend/forceAmend support in mcp/oracle-mcp-server.mjs");
+  failed += 1;
+}
+if (!/oracle_git_stash/.test(mcpServer)) {
+  console.error("MISSING oracle_git_stash in mcp/oracle-mcp-server.mjs");
+  failed += 1;
+}
+if (!/function\s+formatGitStashResult\s*\(/.test(html) || !/\bgitStash\b/.test(html) || !/data-act=\"git-stash-push\"/.test(html) || !/runWorkspaceGitStash/.test(html)) {
+  console.error("MISSING gitStash / workspace stash UI in ORACLE.html");
+  failed += 1;
+}
+if (!/data-act=\"git-stash-show\"/.test(html) || !/toggle-stash-keep-index/.test(html) || !/gitStashPreview/.test(html)) {
+  console.error("MISSING workspace stash show preview / keepIndex UI in ORACLE.html");
+  failed += 1;
+}
+if (!/data-act=\"git-stash-drop\"/.test(html) || !/data-field=\"workspace.stashMessage\"/.test(html)) {
+  console.error("MISSING workspace stash drop / stashMessage field in ORACLE.html");
+  failed += 1;
+}
+if (!/data-act=\"git-stash-branch\"/.test(html) || !/data-act=\"git-stash-rename\"/.test(html) || !/data-field=\"workspace.stashBranchName\"/.test(html)) {
+  console.error("MISSING workspace stash branch/rename UI in ORACLE.html");
+  failed += 1;
+}
+if (!/toggle-stash-restore-index/.test(html) || !/stashRestoreIndex/.test(html) || !/restoreIndex/.test(html)) {
+  console.error("MISSING workspace stash apply/pop --index (restoreIndex) UI in ORACLE.html");
+  failed += 1;
+}
+if (!/buildGitStashArgs/.test(main) || !/stashRefAfterStore/.test(main) || !/stash store/.test(main) || !/stash branch/.test(gitHelpers)) {
+  console.error("MISSING stash branch/rename helpers wiring in main.js / git-helpers");
+  failed += 1;
+}
+if (!/confirm\([\s\S]{0,120}Drop[\s\S]{0,80}permanently/.test(html)) {
+  console.error("MISSING stash drop confirm() in ORACLE.html");
+  failed += 1;
+}
+if (!/data-act=\"toggle-amend-chip\"/.test(html)) {
+  console.error("MISSING clickable amendSafety chip in ORACLE.html");
+  failed += 1;
+}
+if (!/truncateStashDiff/.test(main)) {
+  console.error("MISSING truncateStashDiff usage in main.js stash show");
+  failed += 1;
+}
+
+if (failed) {
+  console.error("preload API check FAILED (" + failed + ")");
+  process.exit(1);
+}
+console.log("preload API OK (" + requiredApis.length + " surfaces)");
