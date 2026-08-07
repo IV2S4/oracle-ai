@@ -7,8 +7,10 @@ const {
   summarizeExecError,
   detectDisplayServer,
   waylandScreenshotHint,
+  macosScreenshotHint,
   pickLinuxScreenshotCli,
   buildLinuxScreenshotArgs,
+  buildMacosScreenshotArgs,
   pngFileLooksCaptureWorthy,
   enrichScreenshotError,
   bitmapBufferLooksBlank,
@@ -137,6 +139,34 @@ check("enrichScreenshotError unknown linux session hint", () => {
   const err = enrichScreenshotError("NO_SCREEN_SOURCE", "none", {}, "linux");
   assert.match(err.message, /could not detect X11\/Wayland/i);
   assert.strictEqual(err.displayServer.sessionType, "unknown");
+});
+
+check("enrichScreenshotError adds MACOS_SCREEN_CAPTURE on darwin", () => {
+  const err = enrichScreenshotError(
+    "BLANK_SCREEN_THUMBNAIL",
+    "empty",
+    {},
+    "darwin"
+  );
+  assert.strictEqual(err.code, "BLANK_SCREEN_THUMBNAIL");
+  assert.match(err.message, /MACOS_SCREEN_CAPTURE/);
+  assert.match(err.message, /Screen Recording/i);
+  assert.strictEqual(err.displayServer.sessionType, "aqua");
+  assert.match(macosScreenshotHint(), /screencapture/i);
+});
+
+check("buildMacosScreenshotArgs uses silent PNG dump", () => {
+  assert.deepStrictEqual(buildMacosScreenshotArgs("/tmp/mac.png"), {
+    tool: "screencapture",
+    bin: "screencapture",
+    args: ["-x", "-t", "png", "/tmp/mac.png"]
+  });
+  assert.deepStrictEqual(buildMacosScreenshotArgs("/tmp/mac2.png", "/usr/sbin/screencapture"), {
+    tool: "screencapture",
+    bin: "/usr/sbin/screencapture",
+    args: ["-x", "-t", "png", "/tmp/mac2.png"]
+  });
+  assert.strictEqual(buildMacosScreenshotArgs(""), null);
 });
 
 check("bitmapBufferLooksBlank detects black vs lit pixels", () => {
@@ -306,6 +336,12 @@ check("waylandScreenshotHint mentions grim/flameshot/maim CLI fallback", () => {
   assert.match(waylandScreenshotHint(), /scrot/i);
   assert.match(waylandScreenshotHint(), /flameshot/i);
   assert.match(waylandScreenshotHint(), /maim/i);
+});
+
+check("macosScreenshotHint mentions Screen Recording + screencapture", () => {
+  assert.match(macosScreenshotHint(), /Screen Recording/i);
+  assert.match(macosScreenshotHint(), /screencapture/i);
+  assert.match(macosScreenshotHint(), /Privacy & Security/i);
 });
 
 if (failed) {

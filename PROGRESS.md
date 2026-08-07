@@ -30,21 +30,20 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | MCP client manager + bridge + install configs | Working (`oracle_git_commit` + `oracle_git_stash`; status shares IPC path) |
 | Automations tick + cloud sync (Supabase) | Working |
 | Desktop openPath / openUrl / wait | Cross-platform |
-| Desktop screenshot | Electron `desktopCapturer` (+ Windows PowerShell; Linux `grim` / `gnome-screenshot` / `spectacle` / `flameshot` / ImageMagick `import` / `scrot` / `maim` fallback) |
+| Desktop screenshot | Electron `desktopCapturer` (+ Windows PowerShell; Linux `grim` / `gnome-screenshot` / `spectacle` / `flameshot` / ImageMagick `import` / `scrot` / `maim`; **macOS `screencapture` CLI fallback**) |
 | Desktop mouse/keyboard | Windows-only (clear error elsewhere) |
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
 | Smoke tests | `npm run check` (HTML JS + preload API + git + desktop + local-model + **provider-helpers**) |
 
-## Done this run (v2.9.37)
-- Soft-refresh Models health chips + provider cards on the probe-age tick (`refreshLocalProviderHealthDom`).
-- Soft background re-probe every 30s while Settings → Models is open (`LOCAL_PROBE_SOFT_REFRESH_MS` + `shouldSoftProbeLocalProviders`).
-- Surgical DOM updates preserve focus on local URL / key / model inputs; full `render()` only when model lists / preferred state change and no Models input is focused.
-- Pure helpers: `describeLocalProviderCardStatus`, `describeLocalHealthChip`, `shouldSoftProbeLocalProviders`, `localProbeUiFingerprint` in `lib/provider-helpers.js` (mirrored in `ORACLE.html`).
-- Data attrs: `data-local-health`, `data-local-provider`, `data-model-local`, stable `data-local-meta` slots.
-- Extended `npm run check:provider` coverage; version → 2.9.37.
+## Done this run (v2.9.38)
+- macOS screenshot CLI fallback via built-in `screencapture -x -t png` when Electron `desktopCapturer` fails / returns blank.
+- Pure helpers: `macosScreenshotHint`, `buildMacosScreenshotArgs` in `lib/desktop-helpers.js`; `enrichScreenshotError` adds `MACOS_SCREEN_CAPTURE` on darwin.
+- Main wiring: `resolveMacosScreenshotBin` (PATH + `/usr/sbin/screencapture`), `captureScreenshotMacosCli`, `shouldTryMacosScreenshotFallback` in `captureScreenshotWithFallback`.
+- UI/agent: `shotMacosHint` (en/es), `formatScreenshotError` + agent VISION prompt for Screen Recording permission guidance; `system:envInfo.screenshotHint` on darwin.
+- Extended `npm run check:desktop` + preload assertions; version → 2.9.38.
 
 ## Next priorities
 1. Optional stash rename / apply+index / branch-from-stash helpers if demand appears.
 2. Extract more pure helpers from remaining `main.js` IPC paths (web/media) when next touching them.
-3. Optional macOS `screencapture` CLI fallback if Electron capture fails on Darwin.
-4. Linux Wayland screenshot permission guidance polish (portal UX).
+3. Linux Wayland screenshot permission guidance polish (portal UX).
+4. Optional macOS permission deep-link / TCC guidance surface in Settings.

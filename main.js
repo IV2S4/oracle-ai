@@ -31,8 +31,10 @@ const {
   summarizeExecError,
   detectDisplayServer,
   waylandScreenshotHint,
+  macosScreenshotHint,
   pickLinuxScreenshotCli,
   buildLinuxScreenshotArgs,
+  buildMacosScreenshotArgs,
   pngFileLooksCaptureWorthy,
   enrichScreenshotError,
   thumbnailLooksBlank
@@ -1160,7 +1162,7 @@ async function captureScreenshotElectron() {
   if (thumbnailLooksBlank(source.thumbnail)) {
     throw enrichScreenshotError(
       "BLANK_SCREEN_THUMBNAIL",
-      "capture looked empty/black (common when Wayland screen-share permission was denied)"
+      "capture looked empty/black (common when screen-share / Screen Recording permission was denied)"
     );
   }
   const png = source.thumbnail.toPNG ? source.thumbnail.toPNG() : null;
@@ -1291,10 +1293,90 @@ async function captureScreenshotLinuxCli() {
   };
 }
 
+async function resolveMacosScreenshotBin() {
+  const found = await whichBinary("screencapture");
+  if (found) return found;
+  const fallback = "/usr/sbin/screencapture";
+  try {
+    await fsp.access(fallback);
+    return fallback;
+  } catch (_) {
+    return "";
+  }
+}
+
+async function captureScreenshotMacosCli() {
+  if (process.platform !== "darwin") {
+    throw enrichScreenshotError("MACOS_CLI_SCREENSHOT_UNSUPPORTED", "screencapture CLI fallback is macOS-only");
+  }
+  const display = detectDisplayServer();
+  const bin = await resolveMacosScreenshotBin();
+  if (!bin) {
+    throw enrichScreenshotError(
+      "MACOS_CLI_SCREENSHOT_UNAVAILABLE",
+      "screencapture binary not found (expected /usr/sbin/screencapture)"
+    );
+  }
+  const tmp = path.join(os.tmpdir(), "oracle-shot-" + Date.now() + ".png");
+  const built = buildMacosScreenshotArgs(tmp, bin);
+  if (!built) {
+    throw enrichScreenshotError("MACOS_CLI_SCREENSHOT_UNSUPPORTED", "invalid screencapture args");
+  }
+  await new Promise((resolve, reject) => {
+    execFile(built.bin, built.args, {
+      timeout: 25000,
+      windowsHide: true,
+      env: process.env,
+      maxBuffer: 1024 * 1024
+    }, (error, _stdout, stderr) => {
+      if (error) {
+        reject(enrichScreenshotError(
+          "MACOS_CLI_SCREENSHOT_FAILED",
+          built.tool + ": " + String(stderr || error.message || error)
+        ));
+        return;
+      }
+      resolve();
+    });
+  });
+  let st = null;
+  try {
+    st = await fsp.stat(tmp);
+  } catch (e) {
+    throw enrichScreenshotError(
+      "MACOS_CLI_SCREENSHOT_FAILED",
+      built.tool + " produced no output file: " + String(e && e.message ? e.message : e)
+    );
+  }
+  if (!pngFileLooksCaptureWorthy(st.size)) {
+    await fsp.unlink(tmp).catch(() => {});
+    throw enrichScreenshotError(
+      "BLANK_SCREEN_THUMBNAIL",
+      built.tool + " wrote tiny/empty PNG (" + st.size + " bytes)"
+    );
+  }
+  const data = await fsp.readFile(tmp);
+  await fsp.unlink(tmp).catch(() => {});
+  return {
+    ok: true,
+    base64: data.toString("base64"),
+    mime: "image/png",
+    via: built.tool,
+    displayServer: display.sessionType,
+    wayland: false
+  };
+}
+
 function shouldTryLinuxScreenshotFallback(err) {
   const code = String((err && err.code) || "");
   const msg = String((err && err.message) || err || "");
   return /WAYLAND_SCREEN_CAPTURE|BLANK_|NO_SCREEN_|DESKTOP_CAPTURER_|EMPTY_SCREEN_|SCREENSHOT_FAILED|LINUX_CLI_/i.test(code + " " + msg);
+}
+
+function shouldTryMacosScreenshotFallback(err) {
+  const code = String((err && err.code) || "");
+  const msg = String((err && err.message) || err || "");
+  return /MACOS_SCREEN_CAPTURE|BLANK_|NO_SCREEN_|DESKTOP_CAPTURER_|EMPTY_SCREEN_|SCREENSHOT_FAILED|MACOS_CLI_/i.test(code + " " + msg);
 }
 
 async function captureScreenshotWithFallback() {
@@ -1320,7 +1402,16 @@ async function captureScreenshotWithFallback() {
         throw enrichScreenshotError("SCREENSHOT_FAILED", cliMsg + " | electron: " + electronMsg);
       }
     }
-    if (electronErr && electronErr.code && /WAYLAND_SCREEN_CAPTURE|BLANK_|NO_SCREEN_|DESKTOP_CAPTURER_|EMPTY_SCREEN_/i.test(String(electronErr.message || ""))) {
+    if (process.platform === "darwin" && shouldTryMacosScreenshotFallback(electronErr)) {
+      try {
+        return await captureScreenshotMacosCli();
+      } catch (cliErr) {
+        const cliMsg = String(cliErr && cliErr.message ? cliErr.message : cliErr);
+        const electronMsg = String(electronErr && electronErr.message ? electronErr.message : electronErr);
+        throw enrichScreenshotError("SCREENSHOT_FAILED", cliMsg + " | electron: " + electronMsg);
+      }
+    }
+    if (electronErr && electronErr.code && /WAYLAND_SCREEN_CAPTURE|MACOS_SCREEN_CAPTURE|BLANK_|NO_SCREEN_|DESKTOP_CAPTURER_|EMPTY_SCREEN_/i.test(String(electronErr.message || ""))) {
       throw electronErr;
     }
     throw enrichScreenshotError("SCREENSHOT_FAILED", electronErr && electronErr.message ? electronErr.message : electronErr);
@@ -2161,7 +2252,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.37",
+          version: "2.9.38",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -2505,7 +2596,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.37",
+      version: "2.9.38",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,
@@ -2797,7 +2888,9 @@ ipcMain.handle("system:envInfo", async () => {
     x11: !!display.x11,
     display: display.display || "",
     waylandDisplay: display.waylandDisplay || "",
-    screenshotHint: display.wayland ? waylandScreenshotHint() : ""
+    screenshotHint: display.wayland
+      ? waylandScreenshotHint()
+      : (display.platform === "darwin" ? macosScreenshotHint() : "")
   };
 });
 

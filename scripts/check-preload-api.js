@@ -74,6 +74,10 @@ if (!/function\s+waylandScreenshotHint\s*\(/.test(desktopHelpers) || !/function\
   console.error("MISSING screenshot blank/Wayland hint helpers in lib/desktop-helpers.js");
   failed += 1;
 }
+if (!/function\s+macosScreenshotHint\s*\(/.test(desktopHelpers) || !/function\s+buildMacosScreenshotArgs\s*\(/.test(desktopHelpers)) {
+  console.error("MISSING macOS screencapture helpers in lib/desktop-helpers.js");
+  failed += 1;
+}
 if (!/function\s+pickLinuxScreenshotCli\s*\(/.test(desktopHelpers) || !/function\s+buildLinuxScreenshotArgs\s*\(/.test(desktopHelpers)) {
   console.error("MISSING Linux CLI screenshot helpers in lib/desktop-helpers.js");
   failed += 1;
@@ -84,6 +88,14 @@ if (!/thumbnailLooksBlank\s*\(/.test(main) || !/enrichScreenshotError\s*\(/.test
 }
 if (!/function\s+captureScreenshotLinuxCli\s*\(/.test(main) || !/pickLinuxScreenshotCli/.test(main) || !/waylandScreenshotHint/.test(main)) {
   console.error("MISSING captureScreenshotLinuxCli / grim fallback wiring in main.js");
+  failed += 1;
+}
+if (!/function\s+captureScreenshotMacosCli\s*\(/.test(main) || !/buildMacosScreenshotArgs/.test(main) || !/shouldTryMacosScreenshotFallback/.test(main) || !/macosScreenshotHint/.test(main)) {
+  console.error("MISSING captureScreenshotMacosCli / screencapture fallback wiring in main.js");
+  failed += 1;
+}
+if (!/resolveMacosScreenshotBin/.test(main) || !/\/usr\/sbin\/screencapture/.test(main)) {
+  console.error("MISSING resolveMacosScreenshotBin /usr/sbin/screencapture path in main.js");
   failed += 1;
 }
 if (!/\bspectacle\b/.test(desktopHelpers) || !/\bscrot\b/.test(desktopHelpers)) {
@@ -122,6 +134,10 @@ if (!/function\s+abortProviderRequest\s*\(/.test(html) || !/function\s+beginProv
 }
 if (!/signal:\s*providerSignal\s*\(\s*\)/.test(html)) {
   console.error("MISSING fetch signal wiring in ORACLE.html streams");
+  failed += 1;
+}
+if (!/shotMacosHint/.test(html) || !/MACOS_SCREEN_CAPTURE/.test(html) || !/screencapture/.test(html)) {
+  console.error("MISSING macOS screencapture / shotMacosHint hints in ORACLE.html");
   failed += 1;
 }
 if (!/function\s+formatScreenshotError\s*\(/.test(html) || !/shotWaylandHint/.test(html)) {
