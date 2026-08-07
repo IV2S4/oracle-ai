@@ -713,7 +713,9 @@ body{
       localKeysFile:"Local keys file", localKeysFileD:"Optional: copy oracle-local-keys.example.js → oracle-local-keys.js (never commit). Fills empty key fields on launch.",
       localKeysLoaded:"Loaded · seeds empty fields", localKeysMissing:"Not found · use Settings fields or create the file",
       localProviders:"Local providers", probeLocal:"Detect Ollama / LM Studio", probingLocal:"Checking local providers…",
-      localReady:"Ready", localOffline:"Offline", localLastProbe:"Last check", localNoModels:"Server online but no models loaded",
+      localReady:"Ready", localOffline:"Offline", localLastProbe:"Last check", localLastProbeAge:"Last check: {age}", localLastErrorAge:"Last error: {age}", localRetryIn:"Retry in {n}s",
+      localAgeJustNow:"just now", localAgeSeconds:"{n}s ago", localAgeMinutes:"{n}m ago", localAgeHours:"{n}h ago",
+      localNoModels:"Server online but no models loaded",
       localPreferredMissing:"not in current list (kept)",
       localPreferredMissingHint:"Preferred model is temporarily missing from the server list; kept for a few probes, then cleared.",
       localPreferredMissingStreakHint:"Preferred model missing ({n}/{max} probes). Will switch to an installed model if still absent.",
@@ -775,7 +777,9 @@ body{
       localKeysFile:"Archivo de claves locales", localKeysFileD:"Opcional: copia oracle-local-keys.example.js → oracle-local-keys.js (nunca lo subas). Rellena campos vacíos al iniciar.",
       localKeysLoaded:"Cargado · rellena campos vacíos", localKeysMissing:"No encontrado · usa los campos o crea el archivo",
       localProviders:"Proveedores locales", probeLocal:"Detectar Ollama / LM Studio", probingLocal:"Comprobando proveedores locales…",
-      localReady:"Listo", localOffline:"Apagado", localLastProbe:"Última prueba", localNoModels:"Servidor online pero sin modelos cargados",
+      localReady:"Listo", localOffline:"Apagado", localLastProbe:"Última prueba", localLastProbeAge:"Última prueba: {age}", localLastErrorAge:"Último error: {age}", localRetryIn:"Reintento en {n}s",
+      localAgeJustNow:"ahora", localAgeSeconds:"hace {n}s", localAgeMinutes:"hace {n}m", localAgeHours:"hace {n}h",
+      localNoModels:"Servidor online pero sin modelos cargados",
       localPreferredMissing:"no está en la lista actual (se conserva)",
       localPreferredMissingHint:"El modelo preferido falta temporalmente en la lista del servidor; se conserva unos intentos y luego se limpia.",
       localPreferredMissingStreakHint:"Modelo preferido ausente ({n}/{max} pruebas). Se cambiará a un modelo instalado si sigue faltando.",
@@ -824,8 +828,9 @@ body{
 
   function detectLang() { try { var n = (navigator.language || "es").slice(0, 2).toLowerCase(); for (var i = 0; i < LANGS.length; i++) if (LANGS[i].code === n) return n; return "es"; } catch (e) { return "es"; } }
 
-  var ORACLE_FALLBACK_VERSION = "2.9.33";
+  var ORACLE_FALLBACK_VERSION = "2.9.34";
   var activeProviderAbort = null;
+  var LOCAL_PROBE_DEBOUNCE_MS = 450;
 
   function beginProviderRequest() {
     if (activeProviderAbort) {
@@ -850,6 +855,61 @@ body{
     if (e && e.code === "CANCELED") return true;
     var msg = String((e && e.message) || e || "");
     return /^(Cancelado|CANCELED)\b/i.test(msg) || /aborted|The user aborted|provider chat aborted/i.test(msg);
+  }
+  function formatRelativeAge(ts, now, labels) {
+    var t = Number(ts) || 0;
+    if (!t) return "";
+    var n = Number(now);
+    var at = isFinite(n) ? n : Date.now();
+    var L = labels || {};
+    var diff = Math.max(0, at - t);
+    var sec = Math.floor(diff / 1000);
+    if (sec < 5) return L.justNow || "just now";
+    if (sec < 60) return String(L.secondsAgo || "{n}s ago").replace(/\{n\}/g, String(sec));
+    var min = Math.floor(sec / 60);
+    if (min < 60) return String(L.minutesAgo || "{n}m ago").replace(/\{n\}/g, String(min));
+    var hr = Math.floor(min / 60);
+    return String(L.hoursAgo || "{n}h ago").replace(/\{n\}/g, String(hr));
+  }
+  function formatRetryCountdown(scheduledAt, now, debounceMs) {
+    var start = Number(scheduledAt) || 0;
+    if (!start) return 0;
+    var n = Number(now);
+    var at = isFinite(n) ? n : Date.now();
+    var wait = Math.max(0, Number(debounceMs) || LOCAL_PROBE_DEBOUNCE_MS);
+    var remainingMs = Math.max(0, start + wait - at);
+    return Math.ceil(remainingMs / 1000);
+  }
+  function describeProviderProbeTiming(opts) {
+    opts = opts || {};
+    var now = isFinite(Number(opts.now)) ? Number(opts.now) : Date.now();
+    var labels = opts.labels || {};
+    var ageLabels = {
+      justNow: labels.justNow,
+      secondsAgo: labels.secondsAgo,
+      minutesAgo: labels.minutesAgo,
+      hoursAgo: labels.hoursAgo
+    };
+    var probeAge = formatRelativeAge(opts.lastProbeAt, now, ageLabels);
+    var errorAge = formatRelativeAge(opts.lastErrorAt, now, ageLabels);
+    var retrySeconds = formatRetryCountdown(opts.probeScheduledAt, now, opts.debounceMs);
+    return {
+      lastProbeText: probeAge ? String(labels.lastProbe || "Last check: {age}").replace(/\{age\}/g, probeAge) : "",
+      lastErrorText: errorAge ? String(labels.lastError || "Last error: {age}").replace(/\{age\}/g, errorAge) : "",
+      retryText: retrySeconds > 0 ? String(labels.retryIn || "Retry in {n}s").replace(/\{n\}/g, String(retrySeconds)) : "",
+      retrySeconds: retrySeconds
+    };
+  }
+  function localProbeTimingLabels() {
+    return {
+      justNow: t("localAgeJustNow"),
+      secondsAgo: t("localAgeSeconds"),
+      minutesAgo: t("localAgeMinutes"),
+      hoursAgo: t("localAgeHours"),
+      lastProbe: t("localLastProbeAge"),
+      lastError: t("localLastErrorAge"),
+      retryIn: t("localRetryIn")
+    };
   }
   function formatGitSyncResult(label, r) {
     r = r || {};
@@ -1278,7 +1338,7 @@ body{
     savedPrompts: [], newPrompt: { title: "", text: "" }, projects: DEFAULT_PROJECTS.slice(),
     agentTimeline: [], automations: [], newAutomation: { title: "", prompt: "", cron: "daily 09:00", kind: "chat" }, newProjectName: "", dispatchReady: false, automationTickReady: false,
     keys: { anthropic: "", openai: "", google: "", googleClientId: "", github: "", groq: "", openrouter: "" },
-    local: { ollamaBase: "http://127.0.0.1:11434", ollamaReady: false, ollamaModels: [], ollamaError: "", ollamaHint: "", ollamaModel: "", ollamaPreferredMissing: false, ollamaPreferredMissStreak: 0, lmBase: "http://127.0.0.1:1234/v1", lmReady: false, lmModels: [], lmError: "", lmHint: "", lmModel: "", lmPreferredMissing: false, lmPreferredMissStreak: 0, probing: false, lastProbeAt: 0 },
+    local: { ollamaBase: "http://127.0.0.1:11434", ollamaReady: false, ollamaModels: [], ollamaError: "", ollamaErrorAt: 0, ollamaHint: "", ollamaModel: "", ollamaPreferredMissing: false, ollamaPreferredMissStreak: 0, lmBase: "http://127.0.0.1:1234/v1", lmReady: false, lmModels: [], lmError: "", lmErrorAt: 0, lmHint: "", lmModel: "", lmPreferredMissing: false, lmPreferredMissStreak: 0, probing: false, lastProbeAt: 0, probeScheduledAt: 0 },
     google: { connected: false, email: "" }, skills: mergeDefaultSkills([]), newSkill: { name: "", instruction: "" }, attachments: [],
     mcpInfo: null, mcpTools: [], mcpStatus: "",
     workspace: { root: "", query: "", hits: [], filePath: "", fileText: "", status: "", fullAccess: false, command: "", commandOutput: "", newDir: "", commitMessage: "", commitStagedOnly: false, commitAmend: false, commitForceAmend: false, stashMessage: "", stashKeepIndex: false },
@@ -2481,7 +2541,7 @@ body{
       if (d.skills) S.skills = mergeDefaultSkills(d.skills);
       if (typeof d.webSearch === "boolean") S.webSearch = d.webSearch;
       if (d.keys) S.keys = Object.assign({ anthropic: "", openai: "", google: "", googleClientId: "", github: "", groq: "", openrouter: "" }, d.keys);
-      if (d.local) S.local = Object.assign({ ollamaBase: "http://127.0.0.1:11434", ollamaReady: false, ollamaModels: [], ollamaError: "", ollamaHint: "", ollamaModel: "", ollamaPreferredMissing: false, ollamaPreferredMissStreak: 0, lmBase: "http://127.0.0.1:1234/v1", lmReady: false, lmModels: [], lmError: "", lmHint: "", lmModel: "", lmPreferredMissing: false, lmPreferredMissStreak: 0, probing: false, lastProbeAt: 0 }, d.local);
+      if (d.local) S.local = Object.assign({ ollamaBase: "http://127.0.0.1:11434", ollamaReady: false, ollamaModels: [], ollamaError: "", ollamaErrorAt: 0, ollamaHint: "", ollamaModel: "", ollamaPreferredMissing: false, ollamaPreferredMissStreak: 0, lmBase: "http://127.0.0.1:1234/v1", lmReady: false, lmModels: [], lmError: "", lmErrorAt: 0, lmHint: "", lmModel: "", lmPreferredMissing: false, lmPreferredMissStreak: 0, probing: false, lastProbeAt: 0, probeScheduledAt: 0 }, d.local);
       if (d.modelId) S.modelId = d.modelId;
       if (d.imgStyle) S.imgStyle = d.imgStyle;
       if (d.videoStyle) S.videoStyle = d.videoStyle;
@@ -4039,26 +4099,33 @@ body{
   var _probeLocalTimer = 0;
   function scheduleProbeLocalProviders() {
     if (_probeLocalTimer) clearTimeout(_probeLocalTimer);
+    S.local.probeScheduledAt = Date.now();
     _probeLocalTimer = setTimeout(function () {
       _probeLocalTimer = 0;
+      S.local.probeScheduledAt = 0;
       probeLocalProviders().then(function () { render(); saveState(); });
-    }, 450);
+    }, LOCAL_PROBE_DEBOUNCE_MS);
+    render();
   }
   async function probeLocalProviders() {
     var api = localApi();
     if (!api || !api.ollamaStatus) {
       S.local.ollamaReady = false; S.local.lmReady = false;
       S.local.ollamaError = "Local API no disponible"; S.local.lmError = "Local API no disponible";
+      S.local.ollamaErrorAt = Date.now(); S.local.lmErrorAt = Date.now();
+      S.local.probeScheduledAt = 0;
       S.local.probing = false;
       return;
     }
     S.local.probing = true;
+    S.local.probeScheduledAt = 0;
     try {
       var o = await api.ollamaStatus({ base: S.local.ollamaBase }).catch(function (e) { return { ok: false, error: String(e.message || e) }; });
       if (o && o.ok) {
         S.local.ollamaReady = true;
         S.local.ollamaModels = o.models || [];
         S.local.ollamaError = "";
+        S.local.ollamaErrorAt = 0;
         var oPref = nextPreferredAfterProbe({
           preferred: S.local.ollamaModel,
           available: S.local.ollamaModels,
@@ -4075,6 +4142,7 @@ body{
         S.local.ollamaModels = [];
         S.local.ollamaPreferredMissing = false;
         S.local.ollamaError = (o && o.error) || "offline";
+        S.local.ollamaErrorAt = Date.now();
         S.local.ollamaHint = (o && o.hint) || "";
       }
       var l = await api.lmStudioStatus({ base: S.local.lmBase }).catch(function (e) { return { ok: false, error: String(e.message || e) }; });
@@ -4082,6 +4150,7 @@ body{
         S.local.lmReady = true;
         S.local.lmModels = l.models || [];
         S.local.lmError = "";
+        S.local.lmErrorAt = 0;
         var lPref = nextPreferredAfterProbe({
           preferred: S.local.lmModel,
           available: S.local.lmModels,
@@ -4098,6 +4167,7 @@ body{
         S.local.lmModels = [];
         S.local.lmPreferredMissing = false;
         S.local.lmError = (l && l.error) || "offline";
+        S.local.lmErrorAt = Date.now();
         S.local.lmHint = (l && l.hint) || "";
       }
       S.local.lastProbeAt = Date.now();
@@ -6096,12 +6166,21 @@ body{
     if (note) h += '<div class="note">' + esc(note) + '</div>';
     return h + '</div>';
   }
-  function localProviderCardHTML(name, ready, models, error, hint) {
+  function localProviderCardHTML(name, ready, models, error, hint, errorAt) {
     var cls = S.local.probing ? "busy" : (ready ? "ok" : "miss");
     var status = S.local.probing ? t("probingLocal") : (ready ? (t("localReady") + (models && models.length ? (" · " + models.length + " models") : "")) : t("localOffline"));
     var h = '<div class="provider-card ' + cls + '"><div class="pc-head">' + icon(ready ? "check" : (S.local.probing ? "refresh" : "x"), 14) + ' ' + esc(name) + ' · ' + esc(status) + '</div>';
     if (ready && models && models.length) h += '<div class="pc-meta">' + esc(models.slice(0, 6).join(", ")) + (models.length > 6 ? "…" : "") + '</div>';
     if (!ready && error) h += '<div class="pc-meta">' + esc(String(error).slice(0, 160)) + '</div>';
+    if (!ready && errorAt) {
+      var errAge = formatRelativeAge(errorAt, Date.now(), {
+        justNow: t("localAgeJustNow"),
+        secondsAgo: t("localAgeSeconds"),
+        minutesAgo: t("localAgeMinutes"),
+        hoursAgo: t("localAgeHours")
+      });
+      if (errAge) h += '<div class="pc-meta">' + esc(String(t("localLastErrorAge") || "").replace(/\{age\}/g, errAge)) + '</div>';
+    }
     if (hint) h += '<div class="pc-hint">' + esc(hint) + '</div>';
     return h + '</div>';
   }
@@ -6145,10 +6224,24 @@ body{
       h += keyFieldHTML("OpenRouter API key", "keys.openrouter", "sk-or-...");
       h += '<div class="sec-label">' + esc(t("localProviders")) + '</div>';
       h += '<div class="provider-status">';
-      h += localProviderCardHTML("Ollama", !!S.local.ollamaReady, S.local.ollamaModels, S.local.ollamaError, S.local.ollamaHint);
-      h += localProviderCardHTML("LM Studio", !!S.local.lmReady, S.local.lmModels, S.local.lmError, S.local.lmHint);
+      h += localProviderCardHTML("Ollama", !!S.local.ollamaReady, S.local.ollamaModels, S.local.ollamaError, S.local.ollamaHint, S.local.ollamaErrorAt);
+      h += localProviderCardHTML("LM Studio", !!S.local.lmReady, S.local.lmModels, S.local.lmError, S.local.lmHint, S.local.lmErrorAt);
       h += '</div>';
-      if (S.local.lastProbeAt) h += '<div class="note" style="margin-bottom:8px">' + esc(t("localLastProbe")) + ': ' + esc(new Date(S.local.lastProbeAt).toLocaleTimeString()) + '</div>';
+      var timing = describeProviderProbeTiming({
+        lastProbeAt: S.local.lastProbeAt,
+        lastErrorAt: Math.max(Number(S.local.ollamaErrorAt) || 0, Number(S.local.lmErrorAt) || 0),
+        probeScheduledAt: S.local.probeScheduledAt,
+        now: Date.now(),
+        debounceMs: LOCAL_PROBE_DEBOUNCE_MS,
+        labels: localProbeTimingLabels()
+      });
+      if (timing.lastProbeText || timing.retryText) {
+        h += '<div class="note" style="margin-bottom:8px">';
+        if (timing.lastProbeText) h += esc(timing.lastProbeText);
+        if (timing.lastProbeText && timing.retryText) h += " · ";
+        if (timing.retryText) h += esc(timing.retryText);
+        h += '</div>';
+      }
       h += '<div class="field"><label>Ollama URL</label><input data-field="local.ollamaBase" type="text" placeholder="http://127.0.0.1:11434" value="' + esc(S.local.ollamaBase || "") + '"/></div>';
       if (S.local.ollamaReady && ((S.local.ollamaModels || []).length || S.local.ollamaModel)) {
         var oMiss = !!S.local.ollamaPreferredMissing || ((S.local.ollamaModels || []).length > 0 && S.local.ollamaModel && S.local.ollamaModels.indexOf(S.local.ollamaModel) < 0);

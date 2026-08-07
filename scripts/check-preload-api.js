@@ -60,6 +60,11 @@ if (!/cancelAllProviderChats\s*\(/.test(main) || !/fetchJsonCancellable\s*\(/.te
   failed += 1;
 }
 
+if (!/lib\/provider-helpers\.js/.test(main) || !/createChatAbortRegistry/.test(main) || !/createCancellableFetchJson/.test(main)) {
+  console.error("MISSING lib/provider-helpers.js wiring in main.js");
+  failed += 1;
+}
+
 if (!/detectDisplayServer/.test(main) || !/function\s+captureScreenshotWithFallback\s*\(/.test(main)) {
   console.error("MISSING Wayland/display screenshot helpers in main.js");
   failed += 1;

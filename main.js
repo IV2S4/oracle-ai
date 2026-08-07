@@ -37,6 +37,14 @@ const {
   enrichScreenshotError,
   thumbnailLooksBlank
 } = require("./lib/desktop-helpers.js");
+const {
+  isAbortError,
+  makeCanceledError,
+  createChatAbortRegistry,
+  createCancellableFetchJson,
+  createTimedFetchJson,
+  localProviderHint
+} = require("./lib/provider-helpers.js");
 
 let workspaceRoot = "";
 let fullAccess = false;
@@ -55,50 +63,26 @@ let storedAutomations = [];
 const ORACLE_PORT = 17830;
 const MCP_BRIDGE_PORT = 17831;
 const activeChildProcs = new Set();
-const activeChatAborts = new Set();
+const chatAbortRegistry = createChatAbortRegistry();
 
 function trackChatAbort() {
-  const ctrl = new AbortController();
-  activeChatAborts.add(ctrl);
-  return ctrl;
+  return chatAbortRegistry.track();
 }
 
 function releaseChatAbort(ctrl) {
-  if (ctrl) activeChatAborts.delete(ctrl);
+  chatAbortRegistry.release(ctrl);
 }
 
 function cancelAllProviderChats() {
-  let aborted = 0;
-  for (const ctrl of Array.from(activeChatAborts)) {
-    try {
-      ctrl.abort();
-      aborted += 1;
-    } catch (_) {}
-  }
-  activeChatAborts.clear();
-  return { ok: true, aborted };
+  return chatAbortRegistry.cancelAll();
 }
 
-function isAbortError(err) {
-  const msg = String((err && err.message) || err || "");
-  return (err && err.name === "AbortError") || /abort(ed)?|CANCELED:/i.test(msg);
-}
-
-async function fetchJsonCancellable(url, opts) {
-  const ctrl = trackChatAbort();
-  try {
-    return await fetchJson(url, Object.assign({}, opts || {}, { signal: ctrl.signal }));
-  } catch (e) {
-    if (ctrl.signal.aborted || isAbortError(e)) {
-      const err = new Error("CANCELED: provider chat aborted");
-      err.code = "CANCELED";
-      throw err;
-    }
-    throw e;
-  } finally {
-    releaseChatAbort(ctrl);
-  }
-}
+let fetchJsonCancellable = async function fetchJsonCancellableUnavailable() {
+  throw new Error("fetchJsonCancellable not initialized");
+};
+let fetchJsonTimed = async function fetchJsonTimedUnavailable() {
+  throw new Error("fetchJsonTimed not initialized");
+};
 
 function killChildTree(child) {
   if (!child || !child.pid) return;
@@ -1884,38 +1868,11 @@ async function fetchJson(url, opts) {
   return data;
 }
 
-function localProviderHint(err, kind) {
-  const msg = String(err || "").toLowerCase();
-  if (/abort|timed?\s*out|timeout/.test(msg)) {
-    return kind === "lmstudio"
-      ? "LM Studio no respondio a tiempo. Abre la app y activa el servidor local (puerto 1234)."
-      : "Ollama no respondio a tiempo. Ejecuta `ollama serve` o abre la app Ollama.";
-  }
-  if (/econnrefused|fetch failed|network|enotfound|ehostunreach|econnreset/.test(msg)) {
-    return kind === "lmstudio"
-      ? "No hay servidor en esa URL. En LM Studio: Developer → Start Server."
-      : "No hay servidor en esa URL. Instala Ollama y deja el servicio corriendo.";
-  }
-  if (/404|not found/.test(msg)) {
-    return kind === "lmstudio"
-      ? "URL tipica: http://127.0.0.1:1234/v1 (incluye /v1)."
-      : "URL tipica: http://127.0.0.1:11434 (sin /v1).";
-  }
-  return "";
-}
-
-async function fetchJsonTimed(url, opts, ms) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), Math.min(Number(ms) || 4000, 15000));
-  try {
-    return await fetchJson(url, Object.assign({}, opts || {}, { signal: ctrl.signal }));
-  } catch (e) {
-    if (ctrl.signal.aborted) throw new Error("timeout");
-    throw e;
-  } finally {
-    clearTimeout(timer);
-  }
-}
+fetchJsonCancellable = createCancellableFetchJson({
+  registry: chatAbortRegistry,
+  fetchJson
+});
+fetchJsonTimed = createTimedFetchJson({ fetchJson });
 
 ipcMain.handle("local:ollamaStatus", async (_evt, opts = {}) => {
   const base = String(opts.base || "http://127.0.0.1:11434").replace(/\/+$/, "");
@@ -2017,9 +1974,7 @@ ipcMain.handle("local:pollinationsChat", async (_evt, opts = {}) => {
         if (String(text).trim()) return { text: String(text).trim(), model, provider: "pollinations" };
       } catch (e) {
         if (ctrl.signal.aborted || isAbortError(e)) {
-          const err = new Error("CANCELED: provider chat aborted");
-          err.code = "CANCELED";
-          throw err;
+          throw makeCanceledError("CANCELED: provider chat aborted");
         }
         lastErr = e;
       }
@@ -2035,9 +1990,7 @@ ipcMain.handle("local:pollinationsChat", async (_evt, opts = {}) => {
         if (!res.ok) throw new Error("Pollinations " + res.status);
       } catch (e) {
         if (ctrl.signal.aborted || isAbortError(e)) {
-          const err = new Error("CANCELED: provider chat aborted");
-          err.code = "CANCELED";
-          throw err;
+          throw makeCanceledError("CANCELED: provider chat aborted");
         }
         lastErr = e;
       }
@@ -2204,7 +2157,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.33",
+          version: "2.9.34",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -2548,7 +2501,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.33",
+      version: "2.9.34",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,
