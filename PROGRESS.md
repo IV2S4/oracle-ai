@@ -16,9 +16,10 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Workspace FS tools (list/search/read/write/patch/grep/exec) | Working |
 | Project detect / build / test / parseErrors | Working |
 | Git status / diff / commit / log / branch / fetch / pull | Working (pull ff-only; typed sync errors; staged-only commit; no push) |
-| Workspace git panel | Branch list + Fetch/Pull + sync error chips |
+| Workspace git panel | Branch list + Fetch/Pull + commit message (all/staged) + sync chips |
+| Preferred Ollama/LM model | Persists across model-card presets; shown in UI + agent prompts |
 | Agent cancel mid-run (`cancelExec` + Stop button) | Working |
-| Provider chat/stream abort (Stop cancels in-flight LLM calls) | Working |
+| Provider chat/stream abort (Stop cancels in-flight LLM calls) | Working (terminal/banner show abort status) |
 | Exec timeouts report `timedOut` / exit 124 (not fake success) | Working |
 | Web search / fetch / media download | Working |
 | GitHub / npm search helpers | Working |
@@ -31,18 +32,18 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Desktop screenshot | Electron `desktopCapturer` (+ Windows PowerShell fallback); Wayland permission guidance |
 | Desktop mouse/keyboard | Windows-only (clear error elsewhere) |
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
-| Smoke tests | `npm run check` (HTML JS + preload API + git helpers + desktop helpers unit tests) |
+| Smoke tests | `npm run check` (HTML JS + preload API + git + desktop + local-model helpers) |
 
-## Done this run (v2.9.21)
-- Staged-only git commits: `stagedOnly` / `addAll:false` / optional `paths` via `lib/git-helpers.js` (`resolveGitCommitPlan`, `summarizeGitCommitResult`, `NO_STAGED` / `NOTHING_TO_COMMIT` / `NO_IDENT`).
-- Shared `runGitCommit` for IPC + MCP bridge (MCP no longer always force `add -A`).
-- Exposed `oracle_git_commit` on `mcp/oracle-mcp-server.mjs`.
-- Workspace panel: local branch list, Fetch / Pull ff-only buttons, `git-sync-chip` for last sync result (also set from agent gitFetch/gitPull).
-- Agent prompts + `formatGitCommitResult` wired; unit tests extended; version → 2.9.21.
+## Done this run (v2.9.22)
+- Preferred Ollama/LM model persists across model-card presets (`lib/local-model.js`: `resolvePreferredModel`, `nextPreferredAfterCardSelect`, `describeLocalModelSelection`).
+- Model picker / cards / settings show the active preferred local model; agent system prompt includes `MODELO LOCAL PREFERIDO`.
+- Workspace panel: commit message field + Commit all / Commit staged (Full Access; uses existing staged-only git helpers).
+- Stop button surfaces `Cancelado · provider/exec abortados` in agent banner + terminal history.
+- Unit tests: `npm run check:local`; version → 2.9.22.
 
 ## Next priorities
-1. Persist preferred Ollama/LM model across model-card presets more explicitly in agent prompts.
-2. Optional PipeWire/`grim` Linux screenshot fallback when Electron capture stays blank on Wayland.
-3. Extract more pure helpers from `main.js` (e.g. provider cancel/fetch) as unit-tested libs when touching those paths.
-4. Optional commit message field in workspace panel (UI-side staged commit helper).
-5. Surface provider abort status more clearly in the terminal strip during Stop.
+1. Optional PipeWire/`grim` Linux screenshot fallback when Electron capture stays blank on Wayland.
+2. Extract more pure helpers from `main.js` (e.g. provider cancel/fetch) as unit-tested libs when touching those paths.
+3. Soften probe reset when a preferred local model is temporarily missing from the installed list.
+4. Optional commit amend / show staged file count in workspace panel.
+5. Keep abort status sticky in the terminal dock until the next successful generation.

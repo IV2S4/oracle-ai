@@ -27,9 +27,10 @@ cp oracle-local-keys.example.js oracle-local-keys.js
 | Command | Purpose |
 |---------|---------|
 | `npm start` | Launch the Electron app |
-| `npm run check` | HTML JS syntax + preload API + git/desktop helper unit tests |
+| `npm run check` | HTML JS syntax + preload API + git/desktop/local-model helper unit tests |
 | `npm run check:git` | Unit tests for `lib/git-helpers.js` |
 | `npm run check:desktop` | Unit tests for `lib/desktop-helpers.js` |
+| `npm run check:local` | Unit tests for `lib/local-model.js` |
 
 ## Architecture (high level)
 
@@ -40,6 +41,7 @@ cp oracle-local-keys.example.js oracle-local-keys.js
 | `ORACLE.html` | Full UI + agent loop |
 | `lib/git-helpers.js` | Pure git ref sanitizer + pull/fetch error classification |
 | `lib/desktop-helpers.js` | Pure exec timeout summary + display/screenshot helpers |
+| `lib/local-model.js` | Preferred Ollama/LM model resolution across model-card presets |
 | `mcp/` | MCP client manager + Oracle MCP server |
 | `scripts/check-*.js` | CI-friendly smoke / unit checks |
 
