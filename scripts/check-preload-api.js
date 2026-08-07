@@ -222,6 +222,14 @@ if (!/data-act=\"git-stash-show\"/.test(html) || !/toggle-stash-keep-index/.test
   console.error("MISSING workspace stash show preview / keepIndex UI in ORACLE.html");
   failed += 1;
 }
+if (!/data-act=\"git-stash-drop\"/.test(html) || !/data-field=\"workspace.stashMessage\"/.test(html)) {
+  console.error("MISSING workspace stash drop / stashMessage field in ORACLE.html");
+  failed += 1;
+}
+if (!/confirm\([\s\S]{0,120}Drop[\s\S]{0,80}permanently/.test(html)) {
+  console.error("MISSING stash drop confirm() in ORACLE.html");
+  failed += 1;
+}
 if (!/data-act=\"toggle-amend-chip\"/.test(html)) {
   console.error("MISSING clickable amendSafety chip in ORACLE.html");
   failed += 1;

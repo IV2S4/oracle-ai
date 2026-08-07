@@ -4366,6 +4366,9 @@ body{
     });
     S.gitSync = Object.assign({ op: "stash:" + (r.action || act), at: Date.now() }, r || {});
     if (r && (r.entries || []).length) S.gitStashes = r.entries;
+    if (act === "push" && r && r.ok) {
+      S.workspace.stashMessage = "";
+    }
     if (act === "show" && r && r.ok) {
       S.gitStashPreview = String(r.diff || r.stdout || "").slice(0, 8000);
       S.gitStashPreviewRef = String(r.ref || opts.ref || "");
@@ -6311,15 +6314,18 @@ body{
       h += '</div>';
       if (S.gitStatus && S.gitStatus.isRepo) {
         var stashN = (S.gitStashes || []).length;
+        var dropTarget = S.gitStashPreviewRef || ((S.gitStashes && S.gitStashes[0] && S.gitStashes[0].ref) || "stash@{0}");
+        h += '<div class="field" style="margin-top:8px"><label>Stash message</label><input data-field="workspace.stashMessage" type="text" placeholder="oracle-stash (opcional)" value="' + esc(S.workspace.stashMessage || "") + '"/></div>';
         h += '<div class="workspace-actions" style="margin-top:6px">';
         h += '<button class="mini-btn" data-act="git-stash-push"' + (S.workspace.fullAccess ? "" : " disabled title=\"Full Access required\"") + '>' + icon("save", 14) + ' Stash (+untracked)</button>';
         h += '<button class="mini-btn" data-act="git-stash-pop"' + (S.workspace.fullAccess && stashN ? "" : " disabled title=\"" + (S.workspace.fullAccess ? "No stash entries" : "Full Access required") + "\"") + '>' + icon("refresh", 14) + ' Pop' + (stashN ? " (" + stashN + ")" : "") + '</button>';
         h += '<button class="mini-btn" data-act="git-stash-apply"' + (S.workspace.fullAccess && stashN ? "" : " disabled title=\"" + (S.workspace.fullAccess ? "No stash entries" : "Full Access required") + "\"") + '>' + icon("filetext", 14) + ' Apply</button>';
+        h += '<button class="mini-btn" data-act="git-stash-drop"' + (S.workspace.fullAccess && stashN ? "" : " disabled title=\"" + (S.workspace.fullAccess ? "No stash entries" : "Full Access required") + "\"") + '>' + icon("trash", 14) + ' Drop' + (stashN ? " (" + esc(String(dropTarget)) + ")" : "") + '</button>';
         h += '<button class="mini-btn" data-act="git-stash-list">' + icon("menu", 14) + ' Stash list</button>';
         h += '</div>';
         h += '<button class="mini-btn' + (S.workspace.stashKeepIndex ? ' on' : '') + '" data-act="toggle-stash-keep-index" style="margin:4px 0 2px">' + (S.workspace.stashKeepIndex ? '●' : '○') + ' Keep index (--keep-index)</button>';
         if (stashN) {
-          h += '<div class="note" style="font-size:10.5px;margin-top:4px">Click una entrada para stash show (diff):</div>';
+          h += '<div class="note" style="font-size:10.5px;margin-top:4px">Click una entrada para stash show (diff); Drop usa la seleccionada o stash@{0}:</div>';
           h += '<div class="git-stash-list">';
           (S.gitStashes || []).slice(0, 5).forEach(function (e) {
             var ref = e.ref || "?";
@@ -6333,7 +6339,7 @@ body{
           h += '<div class="cmd-output" style="max-height:160px;margin-top:4px">' + esc(S.gitStashPreview) + '</div>';
           h += '<button class="mini-btn" data-act="clear-stash-preview" style="margin-top:4px">Hide preview</button>';
         }
-        h += '<div class="note" style="font-size:10.5px;margin-top:2px">Stash → Pull ff-only → Pop/Apply: recupera dirty worktree sin push · Keep index deja staged intacto</div>';
+        h += '<div class="note" style="font-size:10.5px;margin-top:2px">Stash → Pull ff-only → Pop/Apply: recupera dirty worktree sin push · Keep index deja staged intacto · Drop pide confirmacion (irreversible)</div>';
         h += '<div class="field" style="margin-top:8px"><label>Commit message' + (gsc.staged ? ' <span style="opacity:.7">(' + gsc.staged + ' staged)</span>' : '') + '</label><input data-field="workspace.commitMessage" type="text" placeholder="' + (S.workspace.commitAmend ? 'Amend message (vacio = --no-edit)' : 'Mensaje de commit') + '" value="' + esc(S.workspace.commitMessage || "") + '"/></div>';
         h += '<button class="mini-btn' + (S.workspace.commitAmend ? ' on' : '') + '" data-act="toggle-commit-amend" style="margin:6px 0 2px">' + (S.workspace.commitAmend ? '●' : '○') + ' Amend last commit (sin push)</button>';
         if (S.workspace.commitAmend) {
@@ -6470,6 +6476,11 @@ body{
     else if (act === "git-stash-push") { runWorkspaceGitStash("push"); }
     else if (act === "git-stash-pop") { runWorkspaceGitStash("pop"); }
     else if (act === "git-stash-apply") { runWorkspaceGitStash("apply"); }
+    else if (act === "git-stash-drop") {
+      var dropRef = S.gitStashPreviewRef || ((S.gitStashes && S.gitStashes[0] && S.gitStashes[0].ref) || "stash@{0}");
+      if (!confirm("Drop " + dropRef + " permanently?\n\nThis removes the stash entry and cannot be undone.")) return;
+      runWorkspaceGitStash("drop", dropRef);
+    }
     else if (act === "git-stash-list") { runWorkspaceGitStash("list"); }
     else if (act === "git-stash-show") { runWorkspaceGitStash("show", el.getAttribute("data-ref") || 0); }
     else if (act === "clear-stash-preview") { S.gitStashPreview = null; S.gitStashPreviewRef = ""; render(); }
