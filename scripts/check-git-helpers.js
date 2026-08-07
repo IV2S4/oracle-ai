@@ -24,6 +24,7 @@ const {
   parseStashList,
   emptyStashNothingResult,
   classifyGitStashFailure,
+  truncateStashDiff,
   summarizeGitStashResult
 } = require("../lib/git-helpers.js");
 
@@ -367,7 +368,29 @@ check("sanitizeStashRef + resolveGitStashPlan", () => {
   const staged = resolveGitStashPlan({ action: "push", stagedOnly: true });
   assert.strictEqual(staged.stagedOnly, true);
 
+  const keep = resolveGitStashPlan({ action: "push", keepIndex: true, includeUntracked: true });
+  assert.strictEqual(keep.keepIndex, true);
+  assert.strictEqual(keep.includeUntracked, true);
+
+  const show = resolveGitStashPlan({ action: "show", ref: 0 });
+  assert.strictEqual(show.action, "show");
+  assert.strictEqual(show.ref, "stash@{0}");
+  assert.strictEqual(show.mutates, false);
+
   assert.throws(() => resolveGitStashPlan({ action: "rebase" }), /BAD_STASH_ACTION/);
+});
+
+check("truncateStashDiff", () => {
+  const small = truncateStashDiff("abc", 1000);
+  assert.strictEqual(small.truncated, false);
+  assert.strictEqual(small.text, "abc");
+  assert.strictEqual(small.length, 3);
+
+  const big = truncateStashDiff("x".repeat(500), 200);
+  assert.strictEqual(big.truncated, true);
+  assert.strictEqual(big.length, 500);
+  assert.match(big.text, /truncated 500/);
+  assert.ok(big.text.length < 500);
 });
 
 check("parseStashList + summarizeGitStashResult", () => {
@@ -391,6 +414,12 @@ check("parseStashList + summarizeGitStashResult", () => {
   });
   assert.strictEqual(pushOk.ok, true);
   assert.match(pushOk.hint, /gitPull|pop/i);
+
+  const keepPush = summarizeGitStashResult({ code: 0, stdout: "Saved...\n", stderr: "" }, {
+    action: "push", message: "wip", includeUntracked: true, keepIndex: true, stagedOnly: false, ref: null
+  });
+  assert.strictEqual(keepPush.ok, true);
+  assert.match(keepPush.hint, /keep-index/i);
 
   const nothing = emptyStashNothingResult({ action: "push" });
   assert.strictEqual(nothing.error, "NOTHING_TO_STASH");

@@ -267,7 +267,10 @@ body{
 .git-sync-chip.ok{border-color:rgba(63,230,255,.35);color:var(--cyan);background:rgba(63,230,255,.07)}
 .git-sync-chip.warn{border-color:rgba(201,162,39,.45);color:var(--amber);background:rgba(201,162,39,.08)}
 .git-sync-chip.err{border-color:rgba(255,140,100,.4);color:var(--amber);background:rgba(255,140,100,.08)}
-.git-amend-chip{margin-top:6px}
+.git-amend-chip{margin-top:6px;cursor:pointer}
+.git-amend-chip:hover{filter:brightness(1.08)}
+.git-stash-row{display:block;width:100%;text-align:left;margin:2px 0;padding:4px 8px;border-radius:6px;border:1px solid transparent;background:transparent;color:var(--muted);font-family:'JetBrains Mono',monospace;font-size:10.5px;cursor:pointer}
+.git-stash-row:hover,.git-stash-row.on{border-color:var(--line);background:rgba(120,160,255,.06);color:var(--cyan)}
 .cmd-output{max-height:180px;overflow:auto;white-space:pre-wrap;border:1px solid var(--line);border-radius:10px;background:rgba(8,12,28,.75);color:var(--muted);font-family:'JetBrains Mono',monospace;font-size:11.5px;line-height:1.45;padding:10px}
 .scrim{position:absolute;inset:0;z-index:40;background:rgba(3,5,12,.66);backdrop-filter:blur(4px);display:flex;justify-content:flex-end}
 .scrim.settings-mode{justify-content:center;align-items:center;padding:20px}
@@ -817,7 +820,7 @@ body{
 
   function detectLang() { try { var n = (navigator.language || "es").slice(0, 2).toLowerCase(); for (var i = 0; i < LANGS.length; i++) if (LANGS[i].code === n) return n; return "es"; } catch (e) { return "es"; } }
 
-  var ORACLE_FALLBACK_VERSION = "2.9.29";
+  var ORACLE_FALLBACK_VERSION = "2.9.31";
   var activeProviderAbort = null;
 
   function beginProviderRequest() {
@@ -1211,7 +1214,7 @@ body{
     authed: false, user: null, authMode: "login", af: { u: "", p: "", email: "" }, authErr: "",
     convs: [{ id: 1, title: "", msgs: [], project: "General" }], activeId: 1, input: "", convSearch: "", projectFilter: "",
     busy: false, stopRequested: false, mode: "chat", agentEnabled: false, autoSkills: true, lastAutoSkills: [], imgStyle: "vector", videoStyle: "real", modelId: "auto", modelOpen: false, coreId: "general",
-    sbOpen: false, panel: null, settingsTab: "general", preview: null, canvasOpen: false, lastBuildIndexPath: "", activeProjectDir: "", activeSiteTheme: null, streaming: true, agentStep: 0, agentTools: [], agentStatus: "", agentEditedFiles: [], agentDiffs: [], agentLastExit: 0, agentTerminal: "", agentAutoBuild: true, agentPlanMode: false, agentAbortSticky: false, gitStatus: null, gitBranches: null, gitStashes: null, gitSync: null, lastProviderUsed: "", activeProvider: "", activeProviderTrying: false,
+    sbOpen: false, panel: null, settingsTab: "general", preview: null, canvasOpen: false, lastBuildIndexPath: "", activeProjectDir: "", activeSiteTheme: null, streaming: true, agentStep: 0, agentTools: [], agentStatus: "", agentEditedFiles: [], agentDiffs: [], agentLastExit: 0, agentTerminal: "", agentAutoBuild: true, agentPlanMode: false, agentAbortSticky: false, gitStatus: null, gitBranches: null, gitStashes: null, gitStashPreview: null, gitStashPreviewRef: "", gitSync: null, lastProviderUsed: "", activeProvider: "", activeProviderTrying: false,
     aiName: "ORACLE", memory: "", userRules: "", maxHistory: 40, temp: 0.7, webSearch: true, persist: true, incognito: false,
     focusMode: "balanced", personaId: "", thinkForced: false, citeForced: false, compareNext: false, atPickerOpen: false, atPickerIdx: 0, followUps: [],
     focusMenuOpen: false, toolsMenuOpen: false, pendingPlan: null, agentResume: null, expandedDiffs: {},
@@ -1224,7 +1227,7 @@ body{
     local: { ollamaBase: "http://127.0.0.1:11434", ollamaReady: false, ollamaModels: [], ollamaError: "", ollamaHint: "", ollamaModel: "", ollamaPreferredMissing: false, lmBase: "http://127.0.0.1:1234/v1", lmReady: false, lmModels: [], lmError: "", lmHint: "", lmModel: "", lmPreferredMissing: false, probing: false, lastProbeAt: 0 },
     google: { connected: false, email: "" }, skills: mergeDefaultSkills([]), newSkill: { name: "", instruction: "" }, attachments: [],
     mcpInfo: null, mcpTools: [], mcpStatus: "",
-    workspace: { root: "", query: "", hits: [], filePath: "", fileText: "", status: "", fullAccess: false, command: "", commandOutput: "", newDir: "", commitMessage: "", commitStagedOnly: false, commitAmend: false, commitForceAmend: false },
+    workspace: { root: "", query: "", hits: [], filePath: "", fileText: "", status: "", fullAccess: false, command: "", commandOutput: "", newDir: "", commitMessage: "", commitStagedOnly: false, commitAmend: false, commitForceAmend: false, stashMessage: "", stashKeepIndex: false },
     providerBlocked: {},
     dragOver: false,
     saved: false, ttsOn: false, listening: false, voices: [], voiceURI: "", lang: detectLang()
@@ -4338,7 +4341,7 @@ body{
       S.gitStashes = st && st.ok ? (st.entries || []) : (S.gitStashes || null);
     }
   }
-  async function runWorkspaceGitStash(action) {
+  async function runWorkspaceGitStash(action, ref) {
     var api = localApi();
     if (!api || !api.gitStash || !S.workspace.root) return;
     var act = String(action || "list").toLowerCase();
@@ -4353,13 +4356,25 @@ body{
     if (act === "push") {
       opts.message = String(S.workspace.stashMessage || "").trim() || "oracle-stash";
       opts.includeUntracked = true;
+      opts.keepIndex = S.workspace.stashKeepIndex === true;
     }
-    if (act === "pop" || act === "apply" || act === "drop") opts.ref = 0;
+    if (act === "show" || act === "pop" || act === "apply" || act === "drop") {
+      opts.ref = ref != null && ref !== "" ? ref : 0;
+    }
     var r = await api.gitStash(opts).catch(function (e) {
       return { ok: false, error: String(e.message || e), hint: String(e.message || e), action: act };
     });
     S.gitSync = Object.assign({ op: "stash:" + (r.action || act), at: Date.now() }, r || {});
     if (r && (r.entries || []).length) S.gitStashes = r.entries;
+    if (act === "show" && r && r.ok) {
+      S.gitStashPreview = String(r.diff || r.stdout || "").slice(0, 8000);
+      S.gitStashPreviewRef = String(r.ref || opts.ref || "");
+    } else if (act === "list" || act === "push" || act === "pop" || act === "drop") {
+      if (act !== "list") {
+        S.gitStashPreview = null;
+        S.gitStashPreviewRef = "";
+      }
+    }
     var line = formatGitStashResult(r);
     S.agentTerminal = S.agentTerminal ? (String(S.agentTerminal).replace(/\s+$/, "") + "\n" + line) : line;
     await refreshGitStatus();
@@ -6275,7 +6290,7 @@ body{
         h += '<div class="note" style="font-family:JetBrains Mono,monospace;font-size:11px">Git: ' + esc(curBr) + ' · ' + esc(gscLine) + '</div>';
         var amendChip = amendSafetyChipFromStatus(S.gitStatus);
         if (amendChip) {
-          h += '<div class="git-sync-chip git-amend-chip ' + esc(amendChip.state) + '" title="' + esc(amendChip.label) + '">' + esc(amendChip.text) + '</div>';
+          h += '<div class="git-sync-chip git-amend-chip ' + esc(amendChip.state) + '" data-act="toggle-amend-chip" title="' + esc(amendChip.label) + ' · click: Force amend">' + esc(amendChip.text) + '</div>';
         }
         if (S.gitBranches && (S.gitBranches.branches || []).length) {
           h += '<div class="git-branch-list">';
@@ -6299,16 +6314,26 @@ body{
         h += '<div class="workspace-actions" style="margin-top:6px">';
         h += '<button class="mini-btn" data-act="git-stash-push"' + (S.workspace.fullAccess ? "" : " disabled title=\"Full Access required\"") + '>' + icon("save", 14) + ' Stash (+untracked)</button>';
         h += '<button class="mini-btn" data-act="git-stash-pop"' + (S.workspace.fullAccess && stashN ? "" : " disabled title=\"" + (S.workspace.fullAccess ? "No stash entries" : "Full Access required") + "\"") + '>' + icon("refresh", 14) + ' Pop' + (stashN ? " (" + stashN + ")" : "") + '</button>';
+        h += '<button class="mini-btn" data-act="git-stash-apply"' + (S.workspace.fullAccess && stashN ? "" : " disabled title=\"" + (S.workspace.fullAccess ? "No stash entries" : "Full Access required") + "\"") + '>' + icon("filetext", 14) + ' Apply</button>';
         h += '<button class="mini-btn" data-act="git-stash-list">' + icon("menu", 14) + ' Stash list</button>';
         h += '</div>';
+        h += '<button class="mini-btn' + (S.workspace.stashKeepIndex ? ' on' : '') + '" data-act="toggle-stash-keep-index" style="margin:4px 0 2px">' + (S.workspace.stashKeepIndex ? '●' : '○') + ' Keep index (--keep-index)</button>';
         if (stashN) {
-          h += '<div class="note" style="font-family:JetBrains Mono,monospace;font-size:10.5px;margin-top:4px">';
+          h += '<div class="note" style="font-size:10.5px;margin-top:4px">Click una entrada para stash show (diff):</div>';
+          h += '<div class="git-stash-list">';
           (S.gitStashes || []).slice(0, 5).forEach(function (e) {
-            h += esc((e.ref || "?") + " · " + (e.subject || "").slice(0, 60)) + '<br/>';
+            var ref = e.ref || "?";
+            var on = S.gitStashPreviewRef && String(S.gitStashPreviewRef) === String(ref);
+            h += '<button type="button" class="git-stash-row' + (on ? ' on' : '') + '" data-act="git-stash-show" data-ref="' + esc(ref) + '" title="stash show -p">' + esc(ref + " · " + (e.subject || "").slice(0, 60)) + '</button>';
           });
           h += '</div>';
         }
-        h += '<div class="note" style="font-size:10.5px;margin-top:2px">Stash → Pull ff-only → Pop: recupera dirty worktree sin push</div>';
+        if (S.gitStashPreview) {
+          h += '<div class="note" style="font-size:10.5px;margin-top:6px">Preview ' + esc(S.gitStashPreviewRef || "stash") + '</div>';
+          h += '<div class="cmd-output" style="max-height:160px;margin-top:4px">' + esc(S.gitStashPreview) + '</div>';
+          h += '<button class="mini-btn" data-act="clear-stash-preview" style="margin-top:4px">Hide preview</button>';
+        }
+        h += '<div class="note" style="font-size:10.5px;margin-top:2px">Stash → Pull ff-only → Pop/Apply: recupera dirty worktree sin push · Keep index deja staged intacto</div>';
         h += '<div class="field" style="margin-top:8px"><label>Commit message' + (gsc.staged ? ' <span style="opacity:.7">(' + gsc.staged + ' staged)</span>' : '') + '</label><input data-field="workspace.commitMessage" type="text" placeholder="' + (S.workspace.commitAmend ? 'Amend message (vacio = --no-edit)' : 'Mensaje de commit') + '" value="' + esc(S.workspace.commitMessage || "") + '"/></div>';
         h += '<button class="mini-btn' + (S.workspace.commitAmend ? ' on' : '') + '" data-act="toggle-commit-amend" style="margin:6px 0 2px">' + (S.workspace.commitAmend ? '●' : '○') + ' Amend last commit (sin push)</button>';
         if (S.workspace.commitAmend) {
@@ -6444,7 +6469,16 @@ body{
     else if (act === "git-pull") { runWorkspaceGitSync("pull"); }
     else if (act === "git-stash-push") { runWorkspaceGitStash("push"); }
     else if (act === "git-stash-pop") { runWorkspaceGitStash("pop"); }
+    else if (act === "git-stash-apply") { runWorkspaceGitStash("apply"); }
     else if (act === "git-stash-list") { runWorkspaceGitStash("list"); }
+    else if (act === "git-stash-show") { runWorkspaceGitStash("show", el.getAttribute("data-ref") || 0); }
+    else if (act === "clear-stash-preview") { S.gitStashPreview = null; S.gitStashPreviewRef = ""; render(); }
+    else if (act === "toggle-stash-keep-index") { S.workspace.stashKeepIndex = !S.workspace.stashKeepIndex; render(); }
+    else if (act === "toggle-amend-chip") {
+      S.workspace.commitForceAmend = !S.workspace.commitForceAmend;
+      if (S.workspace.commitForceAmend) S.workspace.commitAmend = true;
+      render();
+    }
     else if (act === "toggle-commit-amend") {
       S.workspace.commitAmend = !S.workspace.commitAmend;
       if (!S.workspace.commitAmend) S.workspace.commitForceAmend = false;

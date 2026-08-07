@@ -17,7 +17,7 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Project detect / build / test / parseErrors | Working |
 | Git status / diff / commit / log / branch / fetch / pull / stash | Working (pull ff-only; stash for dirty worktrees; amend blocks published tips; no push) |
 | Agent gitStatus summary | Includes ahead/behind/upstream + `amend: OK\|AMEND_PUBLISHED` line |
-| Workspace git panel | Branch list + ahead/behind · Fetch/Pull + Stash/Pop/List + staged counts + commit/amend/force-amend + sync chips + **always-visible amendSafety chip** |
+| Workspace git panel | Branch list + ahead/behind · Fetch/Pull + Stash/Pop/Apply/List + **clickable stash show preview** + **keep-index toggle** + staged counts + commit/amend/force-amend + sync chips + **clickable amendSafety chip** |
 | Preferred Ollama/LM model | Persists across model-card presets + soft probe retention when temporarily missing |
 | Agent cancel mid-run (`cancelExec` + Stop button) | Working (sticky abort status until next successful generation) |
 | Provider chat/stream abort (Stop cancels in-flight LLM calls) | Working (terminal/banner show abort status) |
@@ -35,16 +35,16 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
 | Smoke tests | `npm run check` (HTML JS + preload API + git + desktop + local-model helpers) |
 
-## Done this run (v2.9.30)
-- Extended Linux CLI screenshot fallbacks with KDE `spectacle` (`-b -n -o`) and classic `scrot`.
-- Preference order: Wayland → grim > gnome-screenshot > spectacle > import > scrot; X11 → gnome-screenshot > import > spectacle > scrot > grim.
-- `resolveLinuxScreenshotTool` discovers spectacle/scrot via `which`; hint strings + agent/UI copy updated.
-- Unit + preload wiring asserts for the new CLI candidates.
-- Version → 2.9.30.
+## Done this run (v2.9.31)
+- Workspace stash list rows are clickable → `git stash show -p` preview (truncated via `truncateStashDiff`).
+- Keep-index toggle for stash push (`--keep-index`); Apply button alongside Pop.
+- AmendSafety chip is clickable to toggle Force amend (enables Amend when forcing).
+- Unit tests for `truncateStashDiff` + keepIndex/show plan; preload asserts for new UI hooks.
+- Version → 2.9.31.
 
 ## Next priorities
 1. Extract more pure helpers from `main.js` (e.g. provider cancel/fetch) as unit-tested libs when touching those paths.
 2. Soft-expire preferred-missing after N consecutive probes (optional UX polish).
-3. Stash `show` preview in workspace UI / keepIndex toggle for advanced stash push.
-4. Click-to-toggle Force amend from the amendSafety chip (optional UX shortcut).
-5. Optional `maim` / `flameshot` CLI candidates only if still needed on niche distros.
+3. Optional stash drop from workspace UI (with confirm) / stash message field.
+4. Optional `maim` / `flameshot` CLI candidates only if still needed on niche distros.
+5. Soft-expire preferred-missing UX (settings hint after N probes).

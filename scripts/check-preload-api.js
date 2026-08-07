@@ -218,6 +218,18 @@ if (!/function\s+formatGitStashResult\s*\(/.test(html) || !/\bgitStash\b/.test(h
   console.error("MISSING gitStash / workspace stash UI in ORACLE.html");
   failed += 1;
 }
+if (!/data-act=\"git-stash-show\"/.test(html) || !/toggle-stash-keep-index/.test(html) || !/gitStashPreview/.test(html)) {
+  console.error("MISSING workspace stash show preview / keepIndex UI in ORACLE.html");
+  failed += 1;
+}
+if (!/data-act=\"toggle-amend-chip\"/.test(html)) {
+  console.error("MISSING clickable amendSafety chip in ORACLE.html");
+  failed += 1;
+}
+if (!/truncateStashDiff/.test(main)) {
+  console.error("MISSING truncateStashDiff usage in main.js stash show");
+  failed += 1;
+}
 
 if (failed) {
   console.error("preload API check FAILED (" + failed + ")");

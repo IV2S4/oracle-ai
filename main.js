@@ -24,6 +24,7 @@ const {
   resolveGitStashPlan,
   parseStashList,
   emptyStashNothingResult,
+  truncateStashDiff,
   summarizeGitStashResult
 } = require("./lib/git-helpers.js");
 const {
@@ -1070,7 +1071,12 @@ async function runGitStash(opts = {}) {
   if (plan.action === "show") {
     const r = await gitExec(workspaceRoot, "stash show -p " + plan.ref);
     const out = summarizeGitStashResult(r, plan, []);
-    if (out.ok) out.diff = String(r.stdout || "").slice(0, 40000);
+    if (out.ok) {
+      const clipped = truncateStashDiff(r.stdout, 40000);
+      out.diff = clipped.text;
+      out.truncated = clipped.truncated;
+      out.diffBytes = clipped.length;
+    }
     return out;
   }
 
@@ -2198,7 +2204,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.30",
+          version: "2.9.31",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -2542,7 +2548,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.30",
+      version: "2.9.31",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,
