@@ -45,7 +45,7 @@ cp oracle-local-keys.example.js oracle-local-keys.js
 | `lib/desktop-helpers.js` | Pure exec timeout summary + display/screenshot helpers |
 | `lib/local-model.js` | Preferred Ollama/LM model resolution across model-card presets |
 | `lib/provider-helpers.js` | Provider cancel / fetch timing / local readiness helpers |
-| `lib/web-helpers.js` | Pure web fetch / media / DDG·Bing parse / GitHub·npm shaping |
+| `lib/web-helpers.js` | Pure web fetch / media / DDG·Bing parse / GitHub·npm shaping + **timed/cancellable text fetch** |
 | `mcp/` | MCP client manager + Oracle MCP server |
 | `scripts/check-*.js` | CI-friendly smoke / unit checks |
 

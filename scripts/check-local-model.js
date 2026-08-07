@@ -285,7 +285,7 @@ check("ORACLE.html wires preferred local model helpers", () => {
   assert.match(html, /function\s+displayModelLabel\s*\(/);
   assert.match(html, /function\s+runWorkspaceGitCommit\s*\(/);
   assert.match(html, /data-act="git-commit/);
-  assert.match(html, /Cancelado · provider\/exec abortados/);
+  assert.match(html, /Cancelado · provider\/exec\/web abortados/);
   assert.match(html, /agentAbortSticky/);
   assert.match(html, /function\s+displayAgentStatus\s*\(/);
   assert.match(html, /data-act="toggle-commit-amend"/);

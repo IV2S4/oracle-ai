@@ -29,14 +29,34 @@ const {
   clampGithubListMax,
   mapGithubIssues,
   mapGithubPulls,
+  clampWebTimeoutMs,
+  makeWebTimeoutError,
+  makeWebCanceledError,
+  isWebTimeoutError,
+  isWebCanceledError,
+  classifyWebFetchFailure,
+  createCancellableTimedFetchText,
+  runWebSearchCascade,
   MEDIA_MIN_IMAGE_BYTES,
-  MEDIA_MIN_SAVE_BYTES
+  MEDIA_MIN_SAVE_BYTES,
+  WEB_SEARCH_ENGINE_TIMEOUT_MS,
+  WEB_FETCH_TIMEOUT_MS
 } = require("../lib/web-helpers.js");
 
 let failed = 0;
 function check(name, fn) {
   try {
     fn();
+    console.log("ok -", name);
+  } catch (e) {
+    failed += 1;
+    console.error("FAIL -", name + ":", e && e.message ? e.message : e);
+  }
+}
+
+async function checkAsync(name, fn) {
+  try {
+    await fn();
     console.log("ok -", name);
   } catch (e) {
     failed += 1;
@@ -294,8 +314,179 @@ check("mapGithubPulls", () => {
   assert.strictEqual(r.pulls[0].base, "main");
 });
 
-if (failed) {
-  console.error("web-helpers check FAILED (" + failed + ")");
+check("clampWebTimeoutMs + classify cancel/timeout", () => {
+  assert.strictEqual(clampWebTimeoutMs(0, 8000, 30000), 8000);
+  assert.strictEqual(clampWebTimeoutMs(99999, 8000, 30000), 30000);
+  assert.strictEqual(clampWebTimeoutMs(1200, WEB_SEARCH_ENGINE_TIMEOUT_MS, 30000), 1200);
+  assert.ok(WEB_FETCH_TIMEOUT_MS >= 1000);
+  const to = makeWebTimeoutError();
+  const ca = makeWebCanceledError();
+  assert.strictEqual(isWebTimeoutError(to), true);
+  assert.strictEqual(isWebCanceledError(ca), true);
+  assert.strictEqual(classifyWebFetchFailure(to).code, "TIMEOUT");
+  assert.strictEqual(classifyWebFetchFailure(ca).canceled, true);
+  const shaped = summarizeWebFetchError(to, "https://x");
+  assert.strictEqual(shaped.timedOut, true);
+  assert.strictEqual(shaped.code, "TIMEOUT");
+});
+
+(async () => {
+  await checkAsync("createCancellableTimedFetchText timeout", async () => {
+    const registry = {
+      active: new Set(),
+      track() {
+        const ctrl = new AbortController();
+        this.active.add(ctrl);
+        return ctrl;
+      },
+      release(ctrl) {
+        this.active.delete(ctrl);
+      },
+      cancelAll() {
+        for (const c of Array.from(this.active)) {
+          try { c.abort(); } catch (_) {}
+        }
+        this.active.clear();
+        return { ok: true, aborted: 0 };
+      }
+    };
+    const fetchText = createCancellableTimedFetchText({
+      registry,
+      fetchImpl: (_url, opts) =>
+        new Promise((_resolve, reject) => {
+          const t = setTimeout(() => reject(new Error("should-have-timed-out")), 5000);
+          if (opts && opts.signal) {
+            opts.signal.addEventListener("abort", () => {
+              clearTimeout(t);
+              const err = new Error("aborted");
+              err.name = "AbortError";
+              reject(err);
+            });
+          }
+        }),
+      defaultTimeoutMs: 30,
+      maxTimeoutMs: 1000
+    });
+    let err = null;
+    try {
+      await fetchText("https://example.invalid", {}, 40);
+    } catch (e) {
+      err = e;
+    }
+    assert.ok(err);
+    assert.strictEqual(err.code, "TIMEOUT");
+    assert.strictEqual(isWebTimeoutError(err), true);
+  });
+
+  await checkAsync("createCancellableTimedFetchText cancel via registry", async () => {
+    const registry = {
+      active: new Set(),
+      track() {
+        const ctrl = new AbortController();
+        this.active.add(ctrl);
+        return ctrl;
+      },
+      release(ctrl) {
+        this.active.delete(ctrl);
+      },
+      cancelAll() {
+        let n = 0;
+        for (const c of Array.from(this.active)) {
+          try { c.abort(); n += 1; } catch (_) {}
+        }
+        this.active.clear();
+        return { ok: true, aborted: n };
+      }
+    };
+    const fetchText = createCancellableTimedFetchText({
+      registry,
+      fetchImpl: (_url, opts) =>
+        new Promise((_resolve, reject) => {
+          if (opts && opts.signal) {
+            opts.signal.addEventListener("abort", () => {
+              const err = new Error("aborted");
+              err.name = "AbortError";
+              reject(err);
+            });
+          }
+        }),
+      defaultTimeoutMs: 5000,
+      maxTimeoutMs: 10000
+    });
+    const pending = fetchText("https://example.invalid", {});
+    setTimeout(() => registry.cancelAll(), 20);
+    let err = null;
+    try {
+      await pending;
+    } catch (e) {
+      err = e;
+    }
+    assert.ok(err);
+    assert.strictEqual(err.code, "CANCELED");
+    assert.strictEqual(isWebCanceledError(err), true);
+  });
+
+  await checkAsync("runWebSearchCascade continues after timeout, stops on cancel", async () => {
+    const empty = await runWebSearchCascade([], "q");
+    assert.deepStrictEqual(empty.results, []);
+    assert.ok(/sin resultados/i.test(empty.error || ""));
+
+    let calls = 0;
+    const timed = await runWebSearchCascade(
+      [
+        {
+          name: "slow",
+          run: async () => {
+            calls += 1;
+            throw makeWebTimeoutError();
+          }
+        },
+        {
+          name: "ok",
+          run: async () => {
+            calls += 1;
+            return [{ title: "A", url: "https://a", snippet: "" }];
+          }
+        }
+      ],
+      "hello"
+    );
+    assert.strictEqual(timed.engine, "ok");
+    assert.strictEqual(timed.results.length, 1);
+    assert.strictEqual(calls, 2);
+
+    calls = 0;
+    const canceled = await runWebSearchCascade(
+      [
+        {
+          name: "stop",
+          run: async () => {
+            calls += 1;
+            throw makeWebCanceledError();
+          }
+        },
+        {
+          name: "never",
+          run: async () => {
+            calls += 1;
+            return [{ title: "B", url: "https://b", snippet: "" }];
+          }
+        }
+      ],
+      "bye"
+    );
+    assert.strictEqual(canceled.canceled, true);
+    assert.strictEqual(canceled.code, "CANCELED");
+    assert.strictEqual(canceled.results.length, 0);
+    assert.strictEqual(calls, 1);
+  });
+
+  if (failed) {
+    console.error("web-helpers check FAILED (" + failed + ")");
+    process.exit(1);
+  }
+  console.log("web-helpers OK");
+})().catch((e) => {
+  console.error("web-helpers check FAILED:", e && e.message ? e.message : e);
   process.exit(1);
-}
-console.log("web-helpers OK");
+});

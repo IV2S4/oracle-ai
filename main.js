@@ -75,8 +75,12 @@ const {
   clampGithubListMax,
   mapGithubIssues,
   mapGithubPulls,
+  createCancellableTimedFetchText,
+  runWebSearchCascade,
   MEDIA_MIN_IMAGE_BYTES,
   MEDIA_MIN_SAVE_BYTES,
+  WEB_SEARCH_ENGINE_TIMEOUT_MS,
+  WEB_FETCH_TIMEOUT_MS,
   ORACLE_UA,
   SEARCH_UA,
   BING_UA
@@ -100,6 +104,7 @@ const ORACLE_PORT = 17830;
 const MCP_BRIDGE_PORT = 17831;
 const activeChildProcs = new Set();
 const chatAbortRegistry = createChatAbortRegistry();
+const webAbortRegistry = createChatAbortRegistry();
 
 function trackChatAbort() {
   return chatAbortRegistry.track();
@@ -109,8 +114,14 @@ function releaseChatAbort(ctrl) {
   chatAbortRegistry.release(ctrl);
 }
 
+function cancelAllWebFetches() {
+  return webAbortRegistry.cancelAll();
+}
+
 function cancelAllProviderChats() {
-  return chatAbortRegistry.cancelAll();
+  const chats = chatAbortRegistry.cancelAll();
+  const web = cancelAllWebFetches();
+  return { ok: true, aborted: chats.aborted || 0, abortedWeb: web.aborted || 0 };
 }
 
 let fetchJsonCancellable = async function fetchJsonCancellableUnavailable() {
@@ -119,6 +130,12 @@ let fetchJsonCancellable = async function fetchJsonCancellableUnavailable() {
 let fetchJsonTimed = async function fetchJsonTimedUnavailable() {
   throw new Error("fetchJsonTimed not initialized");
 };
+const fetchTextCancellableTimed = createCancellableTimedFetchText({
+  registry: webAbortRegistry,
+  fetchImpl: (...args) => fetch(...args),
+  isAbortError,
+  defaultTimeoutMs: WEB_FETCH_TIMEOUT_MS
+});
 
 function killChildTree(child) {
   if (!child || !child.pid) return;
@@ -172,7 +189,12 @@ function cancelAllTrackedExecs() {
     } catch (_) {}
   }
   const chats = cancelAllProviderChats();
-  return { ok: true, killed, abortedChats: chats.aborted || 0 };
+  return {
+    ok: true,
+    killed,
+    abortedChats: chats.aborted || 0,
+    abortedWeb: chats.abortedWeb || 0
+  };
 }
 
 function getOracleWindows() {
@@ -1639,19 +1661,28 @@ ipcMain.handle("workspace:importPaths", async (_evt, paths = []) => {
 ipcMain.handle("web:fetch", async (_evt, url) => {
   try {
     const target = requireHttpUrl(url);
-    const res = await fetch(target, { headers: { "user-agent": ORACLE_UA }, redirect: "follow" });
-    const html = await res.text();
-    return summarizeWebFetchSuccess({ url: target, status: res.status, html });
+    const res = await fetchTextCancellableTimed(
+      target,
+      { headers: { "user-agent": ORACLE_UA }, redirect: "follow" },
+      WEB_FETCH_TIMEOUT_MS
+    );
+    return summarizeWebFetchSuccess({ url: target, status: res.status, html: res.text });
   } catch (e) { return summarizeWebFetchError(e, url); }
 });
 
 ipcMain.handle("web:fetchPlain", async (_evt, url) => {
   try {
     const target = requireHttpUrl(url);
-    const res = await fetch(target, { headers: { "user-agent": ORACLE_UA, accept: "text/plain,*/*" }, redirect: "follow" });
-    const text = await res.text();
-    return summarizeWebFetchPlain({ status: res.status, text });
-  } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+    const res = await fetchTextCancellableTimed(
+      target,
+      { headers: { "user-agent": ORACLE_UA, accept: "text/plain,*/*" }, redirect: "follow" },
+      WEB_FETCH_TIMEOUT_MS
+    );
+    return summarizeWebFetchPlain({ status: res.status, text: res.text });
+  } catch (e) {
+    const classified = summarizeWebFetchError(e, url);
+    return Object.assign({ ok: false }, classified);
+  }
 });
 
 ipcMain.handle("media:fetchBinary", async (_evt, url) => {
@@ -1716,30 +1747,38 @@ ipcMain.handle("media:saveToDownloads", async (_evt, opts) => {
 });
 
 async function ddgHtmlSearch(q) {
-  const res = await fetch("https://html.duckduckgo.com/html/?q=" + encodeURIComponent(q), { headers: { "user-agent": SEARCH_UA } });
-  const html = await res.text();
-  return parseDdgHtmlResults(html);
+  const res = await fetchTextCancellableTimed(
+    "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(q),
+    { headers: { "user-agent": SEARCH_UA } },
+    WEB_SEARCH_ENGINE_TIMEOUT_MS
+  );
+  return parseDdgHtmlResults(res.text);
 }
 async function ddgLiteSearch(q) {
-  const res = await fetch("https://lite.duckduckgo.com/lite/?q=" + encodeURIComponent(q), { headers: { "user-agent": SEARCH_UA } });
-  const html = await res.text();
-  return parseDdgLiteResults(html);
+  const res = await fetchTextCancellableTimed(
+    "https://lite.duckduckgo.com/lite/?q=" + encodeURIComponent(q),
+    { headers: { "user-agent": SEARCH_UA } },
+    WEB_SEARCH_ENGINE_TIMEOUT_MS
+  );
+  return parseDdgLiteResults(res.text);
 }
 async function bingSearch(q) {
-  const res = await fetch("https://www.bing.com/search?q=" + encodeURIComponent(q) + "&setlang=es", { headers: { "user-agent": BING_UA } });
-  const html = await res.text();
-  return parseBingResults(html);
+  const res = await fetchTextCancellableTimed(
+    "https://www.bing.com/search?q=" + encodeURIComponent(q) + "&setlang=es",
+    { headers: { "user-agent": BING_UA } },
+    WEB_SEARCH_ENGINE_TIMEOUT_MS
+  );
+  return parseBingResults(res.text);
+}
+function webSearchEngines() {
+  return [
+    { name: "ddgHtmlSearch", run: ddgHtmlSearch },
+    { name: "ddgLiteSearch", run: ddgLiteSearch },
+    { name: "bingSearch", run: bingSearch }
+  ];
 }
 ipcMain.handle("web:search", async (_evt, query) => {
-  const q = String(query || "").trim();
-  if (!q) return { query: q, results: [] };
-  const engines = [ddgHtmlSearch, ddgLiteSearch, bingSearch];
-  let lastErr = "";
-  for (const eng of engines) {
-    try { const r = await eng(q); if (r && r.length) return { query: q, engine: eng.name, results: r }; }
-    catch (e) { lastErr = String((e && e.message) || e); }
-  }
-  return { query: q, results: [], error: lastErr || "sin resultados en ningun motor" };
+  return runWebSearchCascade(webSearchEngines(), query);
 });
 
 async function githubApiSearch(q, kind, token) {
@@ -2313,7 +2352,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.45",
+          version: "2.9.46",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -2381,21 +2420,16 @@ async function ensureMcpBridge(forceRestart) {
 async function executeBuiltinMcpTool(tool, args) {
   args = args || {};
   if (tool === "web_search") {
-    const q = String(args.query || args.q || "");
-    const engines = [ddgHtmlSearch, ddgLiteSearch, bingSearch];
-    for (const eng of engines) {
-      try {
-        const r = await eng(q);
-        if (r && r.length) return { query: q, results: r };
-      } catch (_) {}
-    }
-    return { query: q, results: [] };
+    return await runWebSearchCascade(webSearchEngines(), String(args.query || args.q || ""));
   }
   if (tool === "web_fetch") {
     const url = String(args.url || "");
-    const res = await fetch(url, { headers: { "user-agent": "ORACLE-MCP" }, redirect: "follow" });
-    const html = await res.text();
-    return { url, status: res.status, text: stripHtml(html).slice(0, 9000) };
+    const res = await fetchTextCancellableTimed(
+      url,
+      { headers: { "user-agent": "ORACLE-MCP" }, redirect: "follow" },
+      WEB_FETCH_TIMEOUT_MS
+    );
+    return { url, status: res.status, text: stripHtml(res.text).slice(0, 9000) };
   }
   if (tool === "github_search") {
     return await githubApiSearch(String(args.query || ""), String(args.kind || "repositories"), String(args.token || ""));
@@ -2674,7 +2708,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.45",
+      version: "2.9.46",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,

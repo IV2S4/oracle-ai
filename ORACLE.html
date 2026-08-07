@@ -885,7 +885,7 @@ body{
     if (e && e.name === "AbortError") return true;
     if (e && e.code === "CANCELED") return true;
     var msg = String((e && e.message) || e || "");
-    return /^(Cancelado|CANCELED)\b/i.test(msg) || /aborted|The user aborted|provider chat aborted/i.test(msg);
+    return /^(Cancelado|CANCELED)\b/i.test(msg) || /aborted|The user aborted|provider chat aborted|web fetch aborted/i.test(msg);
   }
   function formatRelativeAge(ts, now, labels) {
     var t = Number(ts) || 0;
@@ -1311,7 +1311,7 @@ body{
   }
   function displayAgentStatus() {
     if (S.busy && S.agentStatus) return S.agentStatus;
-    if (S.agentAbortSticky) return "Cancelado · provider/exec abortados";
+    if (S.agentAbortSticky) return "Cancelado · provider/exec/web abortados";
     return S.agentStatus || "";
   }
   function clearAgentAbortSticky() {
@@ -3474,7 +3474,7 @@ body{
     h += '<button data-act="toggle-terminal-expand">' + (S.terminalExpanded ? "−" : "+") + '</button>';
     h += '<button data-act="toggle-terminal">' + icon("x", 14) + '</button>';
     h += '</div></div>';
-    if (S.agentAbortSticky) h += '<div class="note" style="color:var(--amber);margin:0 0 6px;font-size:11px">Stop sticky: Cancelado · provider/exec abortados (se limpia en la proxima generacion exitosa)</div>';
+    if (S.agentAbortSticky) h += '<div class="note" style="color:var(--amber);margin:0 0 6px;font-size:11px">Stop sticky: Cancelado · provider/exec/web abortados (se limpia en la proxima generacion exitosa)</div>';
     h += '<pre class="term-out" id="term-out">' + esc(stripAnsi((S.terminalHistory.length ? S.terminalHistory : [S.agentTerminal]).filter(Boolean).join("\n").slice(-12000) || "(terminal vacío)")) + '</pre>';
     h += '<div class="term-in"><input data-field="terminalInput" type="text" placeholder="npm test · git status · dir · powershell ..." value="' + esc(S.terminalInput) + '" data-enter="terminal"/><button class="mini-btn" data-act="run-terminal">' + icon("play", 14) + '</button></div>';
     h += '</div>';
@@ -3529,7 +3529,7 @@ body{
     if (isAgentMode() && shouldAutoExecuteBuild(userText)) {
       s += "\n\n*** MODO EJECUCION CURSOR (OBLIGATORIO) *** El usuario pidio crear/editar una app o web. PROHIBIDO planes 'Paso 1/2' o JSON suelto. Emite YA ```oracle-actions. RUTAS: NUNCA escribas package.json/app.js/vite.config en C:/Users/... (home). Siempre usa una subcarpeta, ej. mkdir Projects/mi-app + writeFile Projects/mi-app/index.html (o path absoluto .../mi-app/...). cwd de npm/runBuild DEBE ser esa subcarpeta. Codigo completo + README; luego patchFile. No borres lo que funciona.";
     }
-    s += "\n\nAUTO-BUSQUEDA WEB INTERNA: Si no estas seguro de algo, o necesitas informacion actual, real o que no dominas (precios, versiones, novedades, documentacion, como se hace X hoy, datos, noticias), NO adivines ni digas que no lo sabes. En ese mismo turno emite AUTOMATICAMENTE al final un bloque ```oracle-actions con {\"type\":\"webSearch\",\"query\":\"...\"} (y {\"type\":\"fetchUrl\",\"url\":\"...\"} para leer la mejor fuente). La busqueda es interna, headless y en cascada DuckDuckGo HTML -> DuckDuckGo Lite -> Bing: no abre ningun navegador. Cuando recibas el resultado, responde con lo aprendido y cita brevemente las fuentes.";
+    s += "\n\nAUTO-BUSQUEDA WEB INTERNA: Si no estas seguro de algo, o necesitas informacion actual, real o que no dominas (precios, versiones, novedades, documentacion, como se hace X hoy, datos, noticias), NO adivines ni digas que no lo sabes. En ese mismo turno emite AUTOMATICAMENTE al final un bloque ```oracle-actions con {\"type\":\"webSearch\",\"query\":\"...\"} (y {\"type\":\"fetchUrl\",\"url\":\"...\"} para leer la mejor fuente). La busqueda es interna, headless y en cascada DuckDuckGo HTML -> DuckDuckGo Lite -> Bing (timeout por motor; Stop cancela fetches web): no abre ningun navegador. Cuando recibas el resultado, responde con lo aprendido y cita brevemente las fuentes.";
     s += "\n\nGITHUB Y NPM: Para buscar repos, codigo open source o paquetes npm usa {\"type\":\"githubSearch\",\"query\":\"...\",\"kind\":\"repositories\"} o {\"type\":\"githubSearch\",\"query\":\"...\",\"kind\":\"code\"} y {\"type\":\"npmSearch\",\"query\":\"...\"}. Para GitHub directo (con token en Configuracion): {\"type\":\"githubListIssues\",\"repo\":\"owner/repo\",\"max\":10}, {\"type\":\"githubListPRs\",\"repo\":\"owner/repo\"}, {\"type\":\"githubGetRepo\",\"repo\":\"owner/repo\"}, {\"type\":\"githubListRepos\",\"max\":15}, {\"type\":\"githubCreateIssue\",\"repo\":\"owner/repo\",\"title\":\"...\",\"body\":\"...\"}. Resume licencias, actividad reciente y convierte hallazgos en implementaciones originales para el usuario.";
     var on = selectSkillsForTask(userText);
     if (on.length) {
@@ -3995,10 +3995,40 @@ body{
           }
         } else if (ty === "webSearch") {
           if (!api.webSearch) { lines.push("webSearch no disponible en esta version"); }
-          else { var rw = await api.webSearch(a.query || a.q || ""); if (rw.error) lines.push("webSearch error: " + rw.error); else { lines.push('webSearch "' + (a.query || a.q || "") + '":'); (rw.results || []).forEach(function (x, ix) { lines.push((ix + 1) + ". " + x.title + " -> " + x.url + (x.snippet ? "\n   " + x.snippet : "")); collectedSources.push({ title: x.title || x.url, url: x.url, snippet: x.snippet || "" }); }); if (!(rw.results || []).length) lines.push("(sin resultados)"); } }
+          else {
+            var rw = await api.webSearch(a.query || a.q || "");
+            if (rw.canceled || rw.code === "CANCELED") {
+              lines.push("webSearch CANCELED");
+              S.stopRequested = true;
+            } else if (rw.timedOut || rw.code === "TIMEOUT") {
+              lines.push("webSearch TIMEOUT" + (rw.error ? (": " + rw.error) : ""));
+            } else if (rw.error) {
+              lines.push("webSearch error: " + rw.error);
+            } else {
+              lines.push('webSearch "' + (a.query || a.q || "") + '":');
+              (rw.results || []).forEach(function (x, ix) {
+                lines.push((ix + 1) + ". " + x.title + " -> " + x.url + (x.snippet ? "\n   " + x.snippet : ""));
+                collectedSources.push({ title: x.title || x.url, url: x.url, snippet: x.snippet || "" });
+              });
+              if (!(rw.results || []).length) lines.push("(sin resultados)");
+            }
+          }
         } else if (ty === "fetchUrl") {
           if (!api.webFetch) { lines.push("fetchUrl no disponible"); }
-          else { var rf = await api.webFetch(a.url || ""); if (rf.error) lines.push("fetchUrl error: " + rf.error); else { lines.push("fetchUrl " + rf.url + " [" + rf.status + "]:\n" + (rf.text || "").slice(0, 4000)); collectedSources.push({ title: rf.url, url: rf.url, snippet: (rf.text || "").slice(0, 180) }); } }
+          else {
+            var rf = await api.webFetch(a.url || "");
+            if (rf.canceled || rf.code === "CANCELED") {
+              lines.push("fetchUrl CANCELED");
+              S.stopRequested = true;
+            } else if (rf.timedOut || rf.code === "TIMEOUT") {
+              lines.push("fetchUrl TIMEOUT" + (rf.error ? (": " + rf.error) : ""));
+            } else if (rf.error) {
+              lines.push("fetchUrl error: " + rf.error);
+            } else {
+              lines.push("fetchUrl " + rf.url + " [" + rf.status + "]:\n" + (rf.text || "").slice(0, 4000));
+              collectedSources.push({ title: rf.url, url: rf.url, snippet: (rf.text || "").slice(0, 180) });
+            }
+          }
         } else if (ty === "githubSearch") {
           if (!api.githubSearch) { lines.push("githubSearch no disponible en esta version"); }
           else {
@@ -5641,8 +5671,8 @@ body{
     S.busy = false;
     S.activeProviderTrying = false;
     S.agentAbortSticky = true;
-    S.agentStatus = "Cancelado · provider/exec abortados";
-    var stopLine = "[stop] Provider chat + exec cancelados (" + new Date().toLocaleTimeString() + ")";
+    S.agentStatus = "Cancelado · provider/exec/web abortados";
+    var stopLine = "[stop] Provider chat + exec + web cancelados (" + new Date().toLocaleTimeString() + ")";
     S.agentTerminal = S.agentTerminal ? (String(S.agentTerminal).replace(/\s+$/, "") + "\n" + stopLine) : stopLine;
     if (S.terminalHistory && S.terminalHistory.length) S.terminalHistory.push(stopLine);
     if (window.speechSynthesis) window.speechSynthesis.cancel();
