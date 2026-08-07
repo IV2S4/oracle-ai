@@ -26,7 +26,7 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | GitHub / npm search helpers | Working |
 | Gmail + Calendar (OAuth) | Working (needs Google client id) |
 | Local models (Ollama, LM Studio, Groq, OpenRouter, Pollinations) | Working |
-| Settings Models tab: key badges + local provider readiness | Working (preferred-missing streak/expire + **relative last-check / last-error age + retry countdown**) |
+| Settings Models tab: key badges + local provider readiness | Working (preferred-missing streak/expire + **live relative last-check / last-error age + retry countdown tick**) |
 | MCP client manager + bridge + install configs | Working (`oracle_git_commit` + `oracle_git_stash`; status shares IPC path) |
 | Automations tick + cloud sync (Supabase) | Working |
 | Desktop openPath / openUrl / wait | Cross-platform |
@@ -35,15 +35,15 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
 | Smoke tests | `npm run check` (HTML JS + preload API + git + desktop + local-model + **provider-helpers**) |
 
-## Done this run (v2.9.34)
-- Extracted provider cancel/fetch helpers into `lib/provider-helpers.js`: chat abort registry, cancellable/timed JSON fetch, `isAbortError` / `isCancelError` / `makeCanceledError`, `localProviderHint`.
-- Wired `main.js` through the shared registry + factories (Pollinations abort uses `makeCanceledError`).
-- Settings local-provider UX: track `ollamaErrorAt` / `lmErrorAt` / `probeScheduledAt`; show relative last-check age, last-error age on cards, and debounced retry countdown.
-- Unit smoke tests: `scripts/check-provider-helpers.js` (`npm run check:provider`); included in `npm run check`.
-- Version → 2.9.34.
+## Done this run (v2.9.35)
+- Live Models-tab probe timing ticker: while Settings → Models is open and probe/error timestamps exist, refresh last-check age, last-error age, and debounced retry countdown every 1s.
+- Surgical DOM updates (`#local-probe-timing`, `data-local-error-age`) so the tick does not full-re-render (preserves URL/key input focus).
+- Pure helpers in `lib/provider-helpers.js`: `LOCAL_PROBE_AGE_TICK_MS`, `formatProviderProbeTimingNote`, `shouldRunProviderProbeAgeTick`, `createProviderProbeAgeTicker` (mirrored in `ORACLE.html`).
+- Extended `npm run check:provider` coverage for the ticker helpers + HTML wiring.
+- Version → 2.9.35.
 
 ## Next priorities
 1. Optional `maim` / `flameshot` CLI candidates only if still needed on niche distros.
 2. Optional stash rename / apply+index / branch-from-stash helpers if demand appears.
 3. Extract more pure helpers from remaining `main.js` IPC paths (web/media) when next touching them.
-4. Tick settings probe age note on an interval while Models tab is open (countdown currently refreshes on re-render / schedule).
+4. Soft-refresh Models health chips on the same probe-age tick (optional; ages already update).

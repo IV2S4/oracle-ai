@@ -828,9 +828,10 @@ body{
 
   function detectLang() { try { var n = (navigator.language || "es").slice(0, 2).toLowerCase(); for (var i = 0; i < LANGS.length; i++) if (LANGS[i].code === n) return n; return "es"; } catch (e) { return "es"; } }
 
-  var ORACLE_FALLBACK_VERSION = "2.9.34";
+  var ORACLE_FALLBACK_VERSION = "2.9.35";
   var activeProviderAbort = null;
   var LOCAL_PROBE_DEBOUNCE_MS = 450;
+  var LOCAL_PROBE_AGE_TICK_MS = 1000;
 
   function beginProviderRequest() {
     if (activeProviderAbort) {
@@ -900,6 +901,42 @@ body{
       retrySeconds: retrySeconds
     };
   }
+  function formatProviderProbeTimingNote(timing) {
+    timing = timing || {};
+    var parts = [];
+    if (timing.lastProbeText) parts.push(String(timing.lastProbeText));
+    if (timing.retryText) parts.push(String(timing.retryText));
+    return parts.join(" · ");
+  }
+  function shouldRunProviderProbeAgeTick(opts) {
+    opts = opts || {};
+    if (opts.panel !== "settings") return false;
+    if ((opts.settingsTab || "general") !== "models") return false;
+    return !!(Number(opts.lastProbeAt) || Number(opts.probeScheduledAt) || Number(opts.ollamaErrorAt) || Number(opts.lmErrorAt));
+  }
+  function createProviderProbeAgeTicker(deps) {
+    deps = deps || {};
+    var setIntervalFn = deps.setIntervalFn || setInterval;
+    var clearIntervalFn = deps.clearIntervalFn || clearInterval;
+    var intervalMs = Math.max(250, Number(deps.intervalMs) || LOCAL_PROBE_AGE_TICK_MS);
+    var timer = null;
+    function sync(shouldRun, onTick) {
+      if (shouldRun) {
+        if (!timer) {
+          timer = setIntervalFn(function () {
+            try { if (typeof onTick === "function") onTick(); } catch (e) {}
+          }, intervalMs);
+        }
+        return true;
+      }
+      if (timer) { clearIntervalFn(timer); timer = null; }
+      return false;
+    }
+    function stop() { if (timer) { clearIntervalFn(timer); timer = null; } }
+    function active() { return !!timer; }
+    return { sync: sync, stop: stop, active: active };
+  }
+  var _providerProbeAgeTicker = createProviderProbeAgeTicker({ intervalMs: LOCAL_PROBE_AGE_TICK_MS });
   function localProbeTimingLabels() {
     return {
       justNow: t("localAgeJustNow"),
@@ -910,6 +947,51 @@ body{
       lastError: t("localLastErrorAge"),
       retryIn: t("localRetryIn")
     };
+  }
+  function currentProviderProbeTiming(now) {
+    return describeProviderProbeTiming({
+      lastProbeAt: S.local.lastProbeAt,
+      lastErrorAt: Math.max(Number(S.local.ollamaErrorAt) || 0, Number(S.local.lmErrorAt) || 0),
+      probeScheduledAt: S.local.probeScheduledAt,
+      now: now != null ? now : Date.now(),
+      debounceMs: LOCAL_PROBE_DEBOUNCE_MS,
+      labels: localProbeTimingLabels()
+    });
+  }
+  function refreshProviderProbeAgeDom() {
+    var now = Date.now();
+    var timing = currentProviderProbeTiming(now);
+    var note = document.getElementById("local-probe-timing");
+    if (note) {
+      var text = formatProviderProbeTimingNote(timing);
+      note.style.display = text ? "" : "none";
+      note.textContent = text;
+    }
+    var ageLabels = {
+      justNow: t("localAgeJustNow"),
+      secondsAgo: t("localAgeSeconds"),
+      minutesAgo: t("localAgeMinutes"),
+      hoursAgo: t("localAgeHours")
+    };
+    [["ollama", S.local.ollamaErrorAt], ["lm", S.local.lmErrorAt]].forEach(function (pair) {
+      var el = document.querySelector('[data-local-error-age="' + pair[0] + '"]');
+      if (!el) return;
+      var age = formatRelativeAge(pair[1], now, ageLabels);
+      if (!age) { el.style.display = "none"; return; }
+      el.style.display = "";
+      el.textContent = String(t("localLastErrorAge") || "").replace(/\{age\}/g, age);
+    });
+  }
+  function syncProviderProbeAgeTick() {
+    var need = shouldRunProviderProbeAgeTick({
+      panel: S.panel,
+      settingsTab: S.settingsTab,
+      lastProbeAt: S.local.lastProbeAt,
+      probeScheduledAt: S.local.probeScheduledAt,
+      ollamaErrorAt: S.local.ollamaErrorAt,
+      lmErrorAt: S.local.lmErrorAt
+    });
+    _providerProbeAgeTicker.sync(need, refreshProviderProbeAgeDom);
   }
   function formatGitSyncResult(label, r) {
     r = r || {};
@@ -6166,7 +6248,7 @@ body{
     if (note) h += '<div class="note">' + esc(note) + '</div>';
     return h + '</div>';
   }
-  function localProviderCardHTML(name, ready, models, error, hint, errorAt) {
+  function localProviderCardHTML(name, ready, models, error, hint, errorAt, kind) {
     var cls = S.local.probing ? "busy" : (ready ? "ok" : "miss");
     var status = S.local.probing ? t("probingLocal") : (ready ? (t("localReady") + (models && models.length ? (" · " + models.length + " models") : "")) : t("localOffline"));
     var h = '<div class="provider-card ' + cls + '"><div class="pc-head">' + icon(ready ? "check" : (S.local.probing ? "refresh" : "x"), 14) + ' ' + esc(name) + ' · ' + esc(status) + '</div>';
@@ -6179,7 +6261,9 @@ body{
         minutesAgo: t("localAgeMinutes"),
         hoursAgo: t("localAgeHours")
       });
-      if (errAge) h += '<div class="pc-meta">' + esc(String(t("localLastErrorAge") || "").replace(/\{age\}/g, errAge)) + '</div>';
+      if (errAge) {
+        h += '<div class="pc-meta"' + (kind ? (' data-local-error-age="' + esc(kind) + '"') : "") + '>' + esc(String(t("localLastErrorAge") || "").replace(/\{age\}/g, errAge)) + '</div>';
+      }
     }
     if (hint) h += '<div class="pc-hint">' + esc(hint) + '</div>';
     return h + '</div>';
@@ -6224,24 +6308,12 @@ body{
       h += keyFieldHTML("OpenRouter API key", "keys.openrouter", "sk-or-...");
       h += '<div class="sec-label">' + esc(t("localProviders")) + '</div>';
       h += '<div class="provider-status">';
-      h += localProviderCardHTML("Ollama", !!S.local.ollamaReady, S.local.ollamaModels, S.local.ollamaError, S.local.ollamaHint, S.local.ollamaErrorAt);
-      h += localProviderCardHTML("LM Studio", !!S.local.lmReady, S.local.lmModels, S.local.lmError, S.local.lmHint, S.local.lmErrorAt);
+      h += localProviderCardHTML("Ollama", !!S.local.ollamaReady, S.local.ollamaModels, S.local.ollamaError, S.local.ollamaHint, S.local.ollamaErrorAt, "ollama");
+      h += localProviderCardHTML("LM Studio", !!S.local.lmReady, S.local.lmModels, S.local.lmError, S.local.lmHint, S.local.lmErrorAt, "lm");
       h += '</div>';
-      var timing = describeProviderProbeTiming({
-        lastProbeAt: S.local.lastProbeAt,
-        lastErrorAt: Math.max(Number(S.local.ollamaErrorAt) || 0, Number(S.local.lmErrorAt) || 0),
-        probeScheduledAt: S.local.probeScheduledAt,
-        now: Date.now(),
-        debounceMs: LOCAL_PROBE_DEBOUNCE_MS,
-        labels: localProbeTimingLabels()
-      });
-      if (timing.lastProbeText || timing.retryText) {
-        h += '<div class="note" style="margin-bottom:8px">';
-        if (timing.lastProbeText) h += esc(timing.lastProbeText);
-        if (timing.lastProbeText && timing.retryText) h += " · ";
-        if (timing.retryText) h += esc(timing.retryText);
-        h += '</div>';
-      }
+      var timing = currentProviderProbeTiming(Date.now());
+      var timingNote = formatProviderProbeTimingNote(timing);
+      h += '<div class="note" id="local-probe-timing" style="margin-bottom:8px' + (timingNote ? "" : ";display:none") + '">' + esc(timingNote) + '</div>';
       h += '<div class="field"><label>Ollama URL</label><input data-field="local.ollamaBase" type="text" placeholder="http://127.0.0.1:11434" value="' + esc(S.local.ollamaBase || "") + '"/></div>';
       if (S.local.ollamaReady && ((S.local.ollamaModels || []).length || S.local.ollamaModel)) {
         var oMiss = !!S.local.ollamaPreferredMissing || ((S.local.ollamaModels || []).length > 0 && S.local.ollamaModel && S.local.ollamaModels.indexOf(S.local.ollamaModel) < 0);
@@ -6597,6 +6669,7 @@ body{
     var cf = document.getElementById("canvasFrame"); if (cf && S.preview && S.canvasOpen) mountPreviewIframe(cf, S.preview);
     if (S.cmdPaletteOpen) { var pi = document.getElementById("palette-input"); if (pi) { pi.focus(); pi.selectionStart = pi.selectionEnd = pi.value.length; } }
     var to = document.getElementById("term-out"); if (to) to.scrollTop = to.scrollHeight;
+    syncProviderProbeAgeTick();
   }
 
   /* ---------------- field setter ---------------- */

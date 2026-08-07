@@ -15,7 +15,11 @@ const {
   localProviderHint,
   formatRelativeAge,
   formatRetryCountdown,
-  describeProviderProbeTiming
+  describeProviderProbeTiming,
+  LOCAL_PROBE_AGE_TICK_MS,
+  formatProviderProbeTimingNote,
+  shouldRunProviderProbeAgeTick,
+  createProviderProbeAgeTicker
 } = require("../lib/provider-helpers.js");
 
 let failed = 0;
@@ -122,6 +126,72 @@ check("describeProviderProbeTiming combines probe/error/retry", () => {
   assert.strictEqual(d.retryText, "Retry 2s");
 });
 
+check("formatProviderProbeTimingNote joins parts", () => {
+  assert.strictEqual(formatProviderProbeTimingNote({}), "");
+  assert.strictEqual(formatProviderProbeTimingNote({ lastProbeText: "Last check: 5s ago" }), "Last check: 5s ago");
+  assert.strictEqual(
+    formatProviderProbeTimingNote({ lastProbeText: "Last check: just now", retryText: "Retry in 1s" }),
+    "Last check: just now · Retry in 1s"
+  );
+  assert.strictEqual(formatProviderProbeTimingNote({ retryText: "Retry in 1s" }), "Retry in 1s");
+});
+
+check("shouldRunProviderProbeAgeTick only on Models settings with timestamps", () => {
+  assert.strictEqual(shouldRunProviderProbeAgeTick({ panel: "settings", settingsTab: "models" }), false);
+  assert.strictEqual(
+    shouldRunProviderProbeAgeTick({ panel: "workspace", settingsTab: "models", lastProbeAt: 1 }),
+    false
+  );
+  assert.strictEqual(
+    shouldRunProviderProbeAgeTick({ panel: "settings", settingsTab: "general", lastProbeAt: 1 }),
+    false
+  );
+  assert.strictEqual(
+    shouldRunProviderProbeAgeTick({ panel: "settings", settingsTab: "models", lastProbeAt: 1 }),
+    true
+  );
+  assert.strictEqual(
+    shouldRunProviderProbeAgeTick({ panel: "settings", settingsTab: "models", probeScheduledAt: 9 }),
+    true
+  );
+  assert.strictEqual(
+    shouldRunProviderProbeAgeTick({ panel: "settings", settingsTab: "models", ollamaErrorAt: 3 }),
+    true
+  );
+});
+
+check("LOCAL_PROBE_AGE_TICK_MS default is 1s", () => {
+  assert.strictEqual(LOCAL_PROBE_AGE_TICK_MS, 1000);
+});
+
+check("createProviderProbeAgeTicker sync start/stop", () => {
+  const handles = [];
+  let ticks = 0;
+  const ticker = createProviderProbeAgeTicker({
+    intervalMs: 1000,
+    setIntervalFn: (fn) => {
+      handles.push(fn);
+      return 42;
+    },
+    clearIntervalFn: (id) => {
+      assert.strictEqual(id, 42);
+      handles.length = 0;
+    }
+  });
+  assert.strictEqual(ticker.active(), false);
+  assert.strictEqual(ticker.sync(true, () => { ticks += 1; }), true);
+  assert.strictEqual(ticker.active(), true);
+  assert.strictEqual(handles.length, 1);
+  // Second sync while running must not double-schedule
+  assert.strictEqual(ticker.sync(true, () => { ticks += 1; }), true);
+  assert.strictEqual(handles.length, 1);
+  handles[0]();
+  assert.strictEqual(ticks, 1);
+  assert.strictEqual(ticker.sync(false), false);
+  assert.strictEqual(ticker.active(), false);
+  assert.strictEqual(handles.length, 0);
+});
+
 const root = path.join(__dirname, "..");
 const main = fs.readFileSync(path.join(root, "main.js"), "utf8");
 check("main.js wires lib/provider-helpers", () => {
@@ -136,6 +206,13 @@ const html = fs.readFileSync(path.join(root, "ORACLE.html"), "utf8");
 check("ORACLE.html mirrors probe timing helpers", () => {
   assert.ok(/function\s+formatRelativeAge\s*\(/.test(html));
   assert.ok(/function\s+describeProviderProbeTiming\s*\(/.test(html));
+  assert.ok(/function\s+shouldRunProviderProbeAgeTick\s*\(/.test(html));
+  assert.ok(/function\s+createProviderProbeAgeTicker\s*\(/.test(html));
+  assert.ok(/function\s+syncProviderProbeAgeTick\s*\(/.test(html));
+  assert.ok(/function\s+refreshProviderProbeAgeDom\s*\(/.test(html));
+  assert.ok(/id="local-probe-timing"/.test(html));
+  assert.ok(/data-local-error-age/.test(html));
+  assert.ok(/LOCAL_PROBE_AGE_TICK_MS/.test(html));
   assert.ok(/ollamaErrorAt/.test(html));
   assert.ok(/probeScheduledAt/.test(html));
   assert.ok(/localLastErrorAge/.test(html));
