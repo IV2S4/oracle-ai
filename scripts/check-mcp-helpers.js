@@ -1,0 +1,199 @@
+#!/usr/bin/env node
+/**
+ * Unit smoke tests for lib/mcp-helpers.js (no Electron / no MCP SDK).
+ */
+const assert = require("assert");
+const {
+  MCP_TOOL_TIMEOUT_MS,
+  MCP_TOOL_TIMEOUT_MAX_MS,
+  MCP_CONNECT_TIMEOUT_MS,
+  MCP_LIST_TIMEOUT_MS,
+  clampMcpTimeoutMs,
+  makeMcpTimeoutError,
+  makeMcpCanceledError,
+  isMcpTimeoutError,
+  isMcpCanceledError,
+  classifyMcpCallFailure,
+  summarizeMcpCallFailure,
+  summarizeMcpListToolsFailure,
+  createCancellableTimedMcpCall,
+  withMcpTimeout
+} = require("../lib/mcp-helpers.js");
+const { createChatAbortRegistry } = require("../lib/provider-helpers.js");
+
+let failed = 0;
+function check(name, fn) {
+  try {
+    fn();
+    console.log("OK  " + name);
+  } catch (e) {
+    failed += 1;
+    console.error("FAIL " + name + ": " + (e && e.message ? e.message : e));
+  }
+}
+async function checkAsync(name, fn) {
+  try {
+    await fn();
+    console.log("OK  " + name);
+  } catch (e) {
+    failed += 1;
+    console.error("FAIL " + name + ": " + (e && e.message ? e.message : e));
+  }
+}
+
+check("timeout constants", () => {
+  assert.strictEqual(MCP_TOOL_TIMEOUT_MS, 60000);
+  assert.strictEqual(MCP_TOOL_TIMEOUT_MAX_MS, 180000);
+  assert.strictEqual(MCP_CONNECT_TIMEOUT_MS, 8000);
+  assert.strictEqual(MCP_LIST_TIMEOUT_MS, 8000);
+});
+
+check("clampMcpTimeoutMs clamps and falls back", () => {
+  assert.strictEqual(clampMcpTimeoutMs(undefined), MCP_TOOL_TIMEOUT_MS);
+  assert.strictEqual(clampMcpTimeoutMs(100), 500);
+  assert.strictEqual(clampMcpTimeoutMs(999999), MCP_TOOL_TIMEOUT_MAX_MS);
+  assert.strictEqual(clampMcpTimeoutMs(12000, 60000, 180000), 12000);
+});
+
+check("makeMcpCanceledError / Timeout codes", () => {
+  const c = makeMcpCanceledError();
+  assert.strictEqual(c.code, "CANCELED");
+  assert.match(c.message, /mcp tool aborted/i);
+  const t = makeMcpTimeoutError();
+  assert.strictEqual(t.code, "TIMEOUT");
+});
+
+check("isMcpCanceledError / isMcpTimeoutError", () => {
+  assert.strictEqual(isMcpCanceledError(makeMcpCanceledError()), true);
+  assert.strictEqual(isMcpCanceledError({ name: "AbortError" }), true);
+  assert.strictEqual(isMcpCanceledError(new Error("CANCELED: mcp tool aborted")), true);
+  assert.strictEqual(isMcpCanceledError(new Error("CANCELED: mcp listTools aborted")), true);
+  assert.strictEqual(isMcpTimeoutError(makeMcpTimeoutError()), true);
+  assert.strictEqual(isMcpTimeoutError(new Error("MCP connect timeout: foo")), true);
+  assert.strictEqual(isMcpCanceledError(new Error("other")), false);
+});
+
+check("classify + summarize MCP call failure", () => {
+  const canceled = summarizeMcpCallFailure(makeMcpCanceledError(), { tool: "srv/t", server: "srv" });
+  assert.strictEqual(canceled.ok, false);
+  assert.strictEqual(canceled.code, "CANCELED");
+  assert.strictEqual(canceled.canceled, true);
+  assert.strictEqual(canceled.tool, "srv/t");
+  assert.strictEqual(canceled.server, "srv");
+  const timed = summarizeMcpCallFailure(makeMcpTimeoutError(), { tool: "x" });
+  assert.strictEqual(timed.code, "TIMEOUT");
+  assert.strictEqual(timed.timedOut, true);
+  const other = classifyMcpCallFailure(new Error("boom"));
+  assert.strictEqual(other.code, "MCP_CALL_FAILED");
+});
+
+check("summarizeMcpListToolsFailure shapes cancel/timeout", () => {
+  const canceled = summarizeMcpListToolsFailure(makeMcpCanceledError("CANCELED: mcp listTools aborted"), {
+    server: "srv"
+  });
+  assert.strictEqual(canceled.ok, false);
+  assert.deepStrictEqual(canceled.tools, []);
+  assert.strictEqual(canceled.code, "CANCELED");
+  assert.strictEqual(canceled.canceled, true);
+  assert.strictEqual(canceled.server, "srv");
+  assert.match(canceled.error, /listTools/i);
+  const timed = summarizeMcpListToolsFailure(makeMcpTimeoutError(), {});
+  assert.strictEqual(timed.code, "TIMEOUT");
+  assert.strictEqual(timed.timedOut, true);
+  assert.deepStrictEqual(timed.tools, []);
+});
+
+(async () => {
+  await checkAsync("withMcpTimeout resolves before deadline", async () => {
+    const v = await withMcpTimeout(Promise.resolve(42), 200, "timeout");
+    assert.strictEqual(v, 42);
+  });
+
+  await checkAsync("withMcpTimeout rejects on timeout", async () => {
+    let caught = null;
+    try {
+      await withMcpTimeout(new Promise(() => {}), 40, "MCP connect timeout: test");
+    } catch (e) {
+      caught = e;
+    }
+    assert.ok(caught);
+    assert.strictEqual(isMcpTimeoutError(caught), true);
+  });
+
+  await checkAsync("createCancellableTimedMcpCall completes", async () => {
+    const reg = createChatAbortRegistry();
+    const run = createCancellableTimedMcpCall({
+      registry: reg,
+      defaultTimeoutMs: 1000
+    });
+    const out = await run(async () => ({ ok: true, n: 7 }), 500);
+    assert.deepStrictEqual(out, { ok: true, n: 7 });
+    assert.strictEqual(reg.size(), 0);
+  });
+
+  await checkAsync("createCancellableTimedMcpCall maps abort to CANCELED", async () => {
+    const reg = createChatAbortRegistry();
+    const run = createCancellableTimedMcpCall({
+      registry: reg,
+      defaultTimeoutMs: 5000
+    });
+    let caught = null;
+    const p = run(async () => new Promise(() => {}), 5000).catch((e) => {
+      caught = e;
+    });
+    setTimeout(() => reg.cancelAll(), 20);
+    await p;
+    assert.ok(caught);
+    assert.strictEqual(caught.code, "CANCELED");
+    assert.strictEqual(isMcpCanceledError(caught), true);
+    assert.strictEqual(reg.size(), 0);
+  });
+
+  await checkAsync("createCancellableTimedMcpCall maps timer to TIMEOUT", async () => {
+    const reg = createChatAbortRegistry();
+    const run = createCancellableTimedMcpCall({
+      registry: reg,
+      defaultTimeoutMs: 40,
+      maxTimeoutMs: 200
+    });
+    let caught = null;
+    try {
+      await run(async () => new Promise(() => {}), 40);
+    } catch (e) {
+      caught = e;
+    }
+    assert.ok(caught);
+    assert.strictEqual(caught.code, "TIMEOUT");
+    assert.strictEqual(isMcpTimeoutError(caught), true);
+    assert.strictEqual(reg.size(), 0);
+  });
+
+  await checkAsync("createCancellableTimedMcpCall custom cancelMessage for listTools", async () => {
+    const reg = createChatAbortRegistry();
+    const run = createCancellableTimedMcpCall({
+      registry: reg,
+      defaultTimeoutMs: 5000,
+      cancelMessage: "CANCELED: mcp listTools aborted"
+    });
+    let caught = null;
+    const p = run(async () => new Promise(() => {}), 5000).catch((e) => {
+      caught = e;
+    });
+    setTimeout(() => reg.cancelAll(), 20);
+    await p;
+    assert.ok(caught);
+    assert.strictEqual(caught.code, "CANCELED");
+    assert.match(caught.message, /listTools/i);
+    assert.strictEqual(isMcpCanceledError(caught), true);
+    assert.strictEqual(reg.size(), 0);
+  });
+
+  if (failed) {
+    console.error("mcp-helpers check FAILED (" + failed + ")");
+    process.exit(1);
+  }
+  console.log("mcp-helpers OK");
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

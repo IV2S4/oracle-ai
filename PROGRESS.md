@@ -15,29 +15,49 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Electron shell + static UI server (`ORACLE.html`) | Working |
 | Workspace FS tools (list/search/read/write/patch/grep/exec) | Working |
 | Project detect / build / test / parseErrors | Working |
-| Git status / diff / commit | Working (no push/pull/log yet) |
-| Web search / fetch / media download | Working |
-| GitHub / npm search helpers | Working |
+| Git status / diff / commit / log / branch / fetch / pull / stash | Working (pull ff-only; stash push/pop/apply/drop/**branch**/**rename**; apply/pop **--index**; amend blocks published tips; no push) |
+| Agent gitStatus summary | Includes ahead/behind/upstream + `amend: OK\|AMEND_PUBLISHED` line |
+| Agent gitStash branch/rename lines | Dry-run shapes covered by `simulateAgentGitStashDryRun` + `formatGitStashResult` (lib + HTML mirror) |
+| Workspace git panel | Branch list + ahead/behind · Fetch/Pull + Stash/Pop/Apply/**Drop (confirm)**/**Branch**/**Rename**/List + **stash message + branch-from-stash fields** + clickable stash show preview + keep-index + **Apply/Pop --index** toggles + staged counts + commit/amend/force-amend + sync chips + clickable amendSafety chip |
+| Preferred Ollama/LM model | Persists across model-card presets + soft probe retention; **soft-expires after 3 consecutive missing probes** |
+| Agent cancel mid-run (`cancelExec` + Stop button) | Working (sticky abort status until next successful generation; **also aborts in-flight web + GitHub/npm + media/download + generic httpRequest + external MCP tool calls + MCP listTools**) |
+| Provider chat/stream abort (Stop cancels in-flight LLM calls) | Working (registry + cancellable fetch in `lib/provider-helpers.js`) |
+| Web search / fetch cancel + per-engine timeout | Working (`createCancellableTimedFetchText` + `runWebSearchCascade`; Stop via `webAbortRegistry`) |
+| GitHub / npm API cancel + timeout | Working (`createCancellableTimedFetchJson` + `summarizeApiSearchFailure`; 12s default; same `webAbortRegistry`) |
+| Media / download cancel + timeout | Working (`createCancellableTimedFetchBinary` + `summarizeMediaFetchFailure`; 45s default / 120s max; same `webAbortRegistry`) |
+| Generic `httpRequest` / MCP `http_request` cancel + timeout | Working (`createCancellableTimedFetchHttp` + `summarizeHttpRequestFailure`; 30s default / 120s max; same `webAbortRegistry`) |
+| External MCP `callTool` cancel + timeout | Working (`createCancellableTimedMcpCall` + `summarizeMcpCallFailure`; 60s default / 180s max; `mcpAbortRegistry`; disconnect on cancel/timeout) |
+| External MCP `listTools` cancel + timeout | Working (`runMcpListCancellableTimed` + `summarizeMcpListToolsFailure`; 8s default; same `mcpAbortRegistry`; cancel aborts listing; per-server timeout stubs + continues) |
+| Exec timeouts report `timedOut` / exit 124 (not fake success) | Working |
+| Web search / fetch / media download | Working (**pure helpers** in `lib/web-helpers.js`: stripHtml, DDG/Bing parse, media save source, GitHub/npm mappers, **timed/cancellable text + JSON + binary + generic HTTP fetch**) |
+| GitHub / npm search helpers | Working (shared mappers + timed/cancellable JSON; agent reports CANCELED\|TIMEOUT) |
 | Gmail + Calendar (OAuth) | Working (needs Google client id) |
 | Local models (Ollama, LM Studio, Groq, OpenRouter, Pollinations) | Working |
-| MCP client manager + bridge + install configs | Working |
+| Settings Models tab: key badges + local provider readiness | Working (preferred-missing streak/expire + live relative last-check / last-error age + retry countdown + **soft health-chip refresh / 30s soft re-probe**) |
+| Settings General: screenshot permission guidance | Working (**macOS Screen Recording deep-link**; **Wayland portal/PipeWire stack chips + recheck**) |
+| Settings General: Accessibility permission guidance | Working (**macOS Accessibility TCC deep-link**; prepare for future AX UI automation) |
+| MCP client manager + bridge + install configs | Working (`oracle_git_commit` + `oracle_git_stash` branch/rename/restoreIndex; status shares IPC path; web_search/web_fetch use timed cascade; download_file + **http_request** share cancellable paths; **external callTool + listTools timed/cancellable**) |
 | Automations tick + cloud sync (Supabase) | Working |
-| Desktop openPath / openUrl / wait | Cross-platform |
-| Desktop screenshot | Cross-platform via Electron `desktopCapturer` (Windows PowerShell fallback) |
-| Desktop mouse/keyboard | Windows-only (clear error elsewhere) |
+| Desktop openPath / openUrl / wait | Cross-platform (`openUrl` allows http(s) + macOS Screen Recording **and Accessibility** privacy URLs only) |
+| Desktop openScreenshotSettings | macOS → System Settings Privacy → Screen Recording |
+| Desktop openAccessibilitySettings | macOS → System Settings Privacy → Accessibility |
+| Desktop screenshot | Electron `desktopCapturer` (+ Windows PowerShell; Linux `grim` / `gnome-screenshot` / `spectacle` / `flameshot` / ImageMagick `import` / `scrot` / `maim`; **macOS `screencapture` CLI fallback**) |
+| Wayland capture stack probe | Detects `xdg-desktop-portal` + backends (gnome/kde/wlr/hyprland/gtk) + PipeWire socket/CLI; exposed via `envInfo.waylandCapture` |
+| Screenshot failure toast | Workspace status + agent lines include **portal/PipeWire stack note** (embedded Stack: / live `waylandCapture` / summary) |
+| Workspace Wayland fail actions | After Wayland screenshot failure, status line offers **Recheck portal / PipeWire** + **Capture screen** retry; **cleared when unrelated workspace status overwrites** via `setWorkspaceStatus` |
+| Desktop mouse/keyboard | Windows-only (clear error elsewhere; **macOS DESKTOP_UI_UNSUPPORTED includes Accessibility deep-link hint**) |
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
+| Smoke tests | `npm run check` (HTML JS + preload API + git incl. **stash branch/rename agent dry-run** + desktop + local-model + provider-helpers + web-helpers + **mcp-helpers** callTool + **listTools** cancel + timeout) |
 
-## Done this run (v2.9.14)
-- Cross-platform screenshots via Electron `desktopCapturer` (PowerShell fallback on Windows).
-- Non-Windows desktop UI actions return an explicit `DESKTOP_UI_UNSUPPORTED` error instead of a silent PowerShell failure.
-- Agent UI reports `desktopAction` failures correctly (`ok: false`).
-- `runCode` python picks `python3` on non-Windows (with `python` fallback).
-- Added `README.md`, `npm start` / `npm run check`, and Electron as a devDependency.
-- Documented feature map for future automation runs.
+## Done this run (v2.9.53)
+- Cancellable/timed external MCP **listTools** on the same `mcpAbortRegistry` as callTool.
+- Added `summarizeMcpListToolsFailure` + optional `cancelMessage` on `createCancellableTimedMcpCall`.
+- `McpClientManager.listAllTools` accepts `runTimed` / `timeoutMs`; Cancel aborts the whole listing (+ `_safeDisconnect`); per-server TIMEOUT stubs and continues.
+- IPC `mcp:listTools` returns shaped `{ ok, tools, canceled|timedOut }`; agent reports `mcpListTools CANCELED|TIMEOUT`; MCP panel surfaces cancel/timeout status.
+- Version → 2.9.53; mcp/preload checks cover listTools cancel wiring.
 
 ## Next priorities
-1. Harden agent tool reliability (timeouts, clearer errors, cancel/abort mid-run).
-2. Add git log / branch / pull helpers for the agent (still no push without user ask).
-3. Improve settings UX for local keys + provider status (Ollama/LM Studio readiness).
-4. Linux Wayland screenshot edge cases / optional permission guidance.
-5. Lightweight smoke tests beyond `npm run check` (preload API surface assert).
+1. Surface `setWorkspaceStatus` for any remaining agent-driven workspace status toasts if added later.
+2. Keep stash/git dry-run helpers in sync if new stash actions are added.
+3. Future: real macOS AX mouse/keyboard automation once Accessibility is granted (still Windows-only today).
+4. Optional MCP connect-only cancel path (listTools already wraps connect+list under one race).

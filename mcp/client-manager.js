@@ -1,28 +1,13 @@
 const { Client } = require("@modelcontextprotocol/sdk/client/index.js");
 const { StdioClientTransport } = require("@modelcontextprotocol/sdk/client/stdio.js");
 const { SSEClientTransport } = require("@modelcontextprotocol/sdk/client/sse.js");
-
-function withTimeout(promise, ms, label) {
-  return new Promise(function (resolve, reject) {
-    var done = false;
-    var timer = setTimeout(function () {
-      if (done) return;
-      done = true;
-      reject(new Error(label || "timeout"));
-    }, ms);
-    Promise.resolve(promise).then(function (v) {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      resolve(v);
-    }, function (e) {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      reject(e);
-    });
-  });
-}
+const {
+  withMcpTimeout,
+  MCP_CONNECT_TIMEOUT_MS,
+  MCP_LIST_TIMEOUT_MS,
+  isMcpCanceledError,
+  isMcpTimeoutError
+} = require("../lib/mcp-helpers.js");
 
 class McpClientManager {
   constructor() {
@@ -58,17 +43,40 @@ class McpClientManager {
       transport = new StdioClientTransport({ command, args, env, cwd: spec.cwd || undefined, stderr: "pipe" });
     }
     const client = new Client({ name: "oracle", version: "2.2.1" }, { capabilities: {} });
-    await withTimeout(client.connect(transport), 8000, "MCP connect timeout: " + serverName);
+    await withMcpTimeout(client.connect(transport), MCP_CONNECT_TIMEOUT_MS, "MCP connect timeout: " + serverName);
     const entry = { client, transport, spec, serverName };
     this.clients.set(serverName, entry);
     return entry;
   }
 
+  /**
+   * Best-effort disconnect, including in-flight connect completion.
+   * @param {string} serverName
+   */
+  async _safeDisconnect(serverName) {
+    const name = String(serverName || "");
+    if (!name) return;
+    try { await this.disconnect(name); } catch (_) {}
+    if (this.connecting.has(name)) {
+      try { await this.connecting.get(name); } catch (_) {}
+      try { await this.disconnect(name); } catch (_) {}
+    }
+  }
+
+  /**
+   * List builtin + external MCP tools.
+   * Optional `runTimed(fn, ms)` races Stop/timeout per external server (connect + listTools).
+   * Cancel aborts the whole listing; per-server timeout pushes an error stub and continues.
+   * @param {*} servers
+   * @param {Array} builtinTools
+   * @param {{ fast?: boolean, force?: boolean, runTimed?: Function, timeoutMs?: number }} [opts]
+   */
   async listAllTools(servers, builtinTools, opts) {
     opts = opts || {};
     const now = Date.now();
     if (!opts.force && this.toolsCache && now - this.toolsCacheAt < 15000) return this.toolsCache;
     const tools = (builtinTools || []).slice();
+    const timeoutMs = opts.timeoutMs != null ? opts.timeoutMs : MCP_LIST_TIMEOUT_MS;
     for (const [name, spec] of Object.entries(servers || {})) {
       if (String(name).toLowerCase() === "oracle") continue;
       if (opts.fast) {
@@ -81,8 +89,18 @@ class McpClientManager {
         continue;
       }
       try {
-        const { client } = await this.getClient(name, spec);
-        const listed = await withTimeout(client.listTools(), 8000, "MCP listTools timeout: " + name);
+        const listOne = async function () {
+          const { client } = await this.getClient(name, spec);
+          return client.listTools();
+        }.bind(this);
+
+        let listed;
+        if (typeof opts.runTimed === "function") {
+          listed = await opts.runTimed(listOne, timeoutMs);
+        } else {
+          const { client } = await this.getClient(name, spec);
+          listed = await withMcpTimeout(client.listTools(), MCP_LIST_TIMEOUT_MS, "MCP listTools timeout: " + name);
+        }
         for (const t of listed.tools || []) {
           tools.push({
             name: name + "/" + t.name,
@@ -93,6 +111,23 @@ class McpClientManager {
           });
         }
       } catch (e) {
+        if (isMcpCanceledError(e)) {
+          await this._safeDisconnect(name);
+          this.toolsCache = null;
+          throw e;
+        }
+        if (isMcpTimeoutError(e)) {
+          await this._safeDisconnect(name);
+          tools.push({
+            name: "server:" + name,
+            description: "MCP server (" + name + ") — listTools timeout: " + String(e.message || e).slice(0, 120),
+            server: name,
+            error: true,
+            timedOut: true,
+            code: "TIMEOUT"
+          });
+          continue;
+        }
         tools.push({
           name: "server:" + name,
           description: "MCP server (" + name + ") — error al conectar: " + String(e.message || e).slice(0, 120),
@@ -122,12 +157,47 @@ class McpClientManager {
     return { kind: "builtin", name: raw.replace(/^server:/, "") };
   }
 
-  async callExternal(servers, tool, args) {
+  /**
+   * Call an external MCP tool. Optional `runTimed(fn, ms)` races Stop/timeout.
+   * On cancel/timeout, disconnects that server best-effort so stuck stdio work can stop.
+   * @param {*} servers
+   * @param {string} tool
+   * @param {*} args
+   * @param {{ runTimed?: Function, timeoutMs?: number }} [opts]
+   */
+  async callExternal(servers, tool, args, opts) {
+    opts = opts || {};
     const parsed = this.parseToolName(tool, servers);
     if (parsed.kind !== "external") throw new Error("NOT_EXTERNAL_TOOL " + tool);
     const { client } = await this.getClient(parsed.server, servers[parsed.server]);
-    const result = await client.callTool({ name: parsed.externalName, arguments: args || {} });
-    return { ok: true, server: parsed.server, tool: parsed.externalName, result };
+    const invoke = function () {
+      return client.callTool({ name: parsed.externalName, arguments: args || {} });
+    };
+    try {
+      let result;
+      if (typeof opts.runTimed === "function") {
+        result = await opts.runTimed(invoke, opts.timeoutMs);
+      } else {
+        result = await invoke();
+      }
+      return { ok: true, server: parsed.server, tool: parsed.externalName, result };
+    } catch (e) {
+      if (isMcpCanceledError(e) || isMcpTimeoutError(e)) {
+        try { await this.disconnect(parsed.server); } catch (_) {}
+      }
+      throw e;
+    }
+  }
+
+  async disconnect(serverName) {
+    const name = String(serverName || "");
+    if (!name || !this.clients.has(name)) return false;
+    const entry = this.clients.get(name);
+    this.clients.delete(name);
+    this.toolsCache = null;
+    try { await entry.client.close(); } catch (_) {}
+    try { await entry.transport.close(); } catch (_) {}
+    return true;
   }
 
   async disconnectAll() {
