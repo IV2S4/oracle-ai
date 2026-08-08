@@ -521,7 +521,8 @@ check("describeAccessibilityPermissionGuidance win32 has no deep-link", () => {
   assert.strictEqual(g.kind, "windows-ui");
   assert.strictEqual(g.canOpenSettings, false);
   assert.strictEqual(g.settingsUrl, "");
-  assert.match(g.hint, /clickAx\/listAx\/focusAx|UI Automation/i);
+  assert.match(g.hint, /clickAx\/listAx\/focusAx\/setValueAx\/toggleAx\/selectAx|UI Automation/i);
+  assert.match(g.hint, /menuAx remains macOS-only/i);
 });
 
 check("describeDesktopUiUnsupported darwin keeps Accessibility URL; linux is Windows/macOS-only", () => {
@@ -536,7 +537,7 @@ check("describeDesktopUiUnsupported darwin keeps Accessibility URL; linux is Win
   assert.strictEqual(linux.ok, false);
   assert.strictEqual(linux.code, "DESKTOP_UI_UNSUPPORTED");
   assert.match(linux.error, /Windows\/macOS/i);
-  assert.match(linux.error, /Windows UIA|clickAx\/listAx\/focusAx/i);
+  assert.match(linux.error, /Windows UIA|clickAx\/listAx\/focusAx\/setValueAx\/toggleAx\/selectAx/i);
   assert.strictEqual(linux.accessibilitySettingsUrl, undefined);
 });
 
@@ -855,13 +856,16 @@ check("parseMacosAxScriptOutput + summarizeMacosAxResult", () => {
   assert.strictEqual(canceled.code, "CANCELED");
 });
 
-check("Windows UIA role map + query + script protocol for clickAx/listAx/focusAx", () => {
+check("Windows UIA role map + query + script protocol for click/list/focus/setValue/toggle/select", () => {
   assert.strictEqual(WINDOWS_UIA_FROM_AX_ROLE.AXButton, "Button");
   assert.strictEqual(WINDOWS_UIA_FROM_AX_ROLE.AXTextField, "Edit");
   assert.strictEqual(WINDOWS_UIA_FROM_AX_ROLE.AXCheckBox, "CheckBox");
   assert.ok(WINDOWS_UIA_MODES.includes("click"));
   assert.ok(WINDOWS_UIA_MODES.includes("list"));
   assert.ok(WINDOWS_UIA_MODES.includes("focus"));
+  assert.ok(WINDOWS_UIA_MODES.includes("setvalue"));
+  assert.ok(WINDOWS_UIA_MODES.includes("toggle"));
+  assert.ok(WINDOWS_UIA_MODES.includes("select"));
   assert.strictEqual(powershellStringLiteral("a'b"), "'a''b'");
   assert.strictEqual(resolveWindowsUiaControlType("button").controlType, "Button");
   assert.strictEqual(resolveWindowsUiaControlType("AXTextField").controlType, "Edit");
@@ -871,11 +875,17 @@ check("Windows UIA role map + query + script protocol for clickAx/listAx/focusAx
   assert.strictEqual(isWindowsUiaModeSupported("clickAx"), true);
   assert.strictEqual(isWindowsUiaModeSupported("listAx"), true);
   assert.strictEqual(isWindowsUiaModeSupported("focusAx"), true);
-  assert.strictEqual(isWindowsUiaModeSupported("setValueAx"), false);
+  assert.strictEqual(isWindowsUiaModeSupported("setValueAx"), true);
+  assert.strictEqual(isWindowsUiaModeSupported("toggleAx"), true);
+  assert.strictEqual(isWindowsUiaModeSupported("selectAx"), true);
   assert.strictEqual(isWindowsUiaModeSupported("menuAx"), false);
-  const unsupported = resolveWindowsUiaQuery({ action: "setValueAx", role: "textfield", title: "Name", value: "x" });
+  const unsupported = resolveWindowsUiaQuery({
+    action: "menuAx",
+    path: ["File", "Save"]
+  });
   assert.strictEqual(unsupported.ok, false);
   assert.strictEqual(unsupported.code, "AX_UNSUPPORTED");
+  assert.match(unsupported.error, /menuAx/);
   const q = resolveWindowsUiaQuery({
     action: "clickAx",
     role: "button",
@@ -898,12 +908,40 @@ check("Windows UIA role map + query + script protocol for clickAx/listAx/focusAx
   assert.strictEqual(focusQ.ok, true);
   assert.strictEqual(focusQ.mode, "focus");
   assert.strictEqual(focusQ.controlType, "Edit");
+  const setQ = resolveWindowsUiaQuery({
+    action: "setValueAx",
+    role: "textfield",
+    title: "Name",
+    value: "hello'world"
+  });
+  assert.strictEqual(setQ.ok, true);
+  assert.strictEqual(setQ.mode, "setvalue");
+  assert.strictEqual(setQ.controlType, "Edit");
+  assert.strictEqual(setQ.value, "hello'world");
+  const missingVal = resolveWindowsUiaQuery({ action: "setValueAx", role: "textfield", title: "Name" });
+  assert.strictEqual(missingVal.ok, false);
+  assert.strictEqual(missingVal.code, "BAD_AX_VALUE");
+  const toggleQ = resolveWindowsUiaQuery({
+    action: "toggleAx",
+    role: "checkbox",
+    title: "Dark Mode",
+    checked: true
+  });
+  assert.strictEqual(toggleQ.ok, true);
+  assert.strictEqual(toggleQ.mode, "toggle");
+  assert.strictEqual(toggleQ.controlType, "CheckBox");
+  assert.strictEqual(toggleQ.toggleState, 1);
+  const selectQ = resolveWindowsUiaQuery({ action: "selectAx", role: "menuitem", title: "Copy" });
+  assert.strictEqual(selectQ.ok, true);
+  assert.strictEqual(selectQ.mode, "select");
+  assert.strictEqual(selectQ.controlType, "MenuItem");
   const bad = resolveWindowsUiaQuery({});
   assert.strictEqual(bad.ok, false);
   assert.strictEqual(bad.code, "BAD_AX_QUERY");
   const clickScript = buildWindowsUiaScript("click", q);
   assert.match(clickScript, /UIAutomationClient/);
   assert.match(clickScript, /Oracle-UiaEmit/);
+  assert.match(clickScript, /Oracle-UiaClick/);
   assert.match(clickScript, /AX_CLICKED/);
   assert.match(clickScript, /AX_HIT/);
   assert.match(clickScript, /InvokePattern/);
@@ -916,6 +954,18 @@ check("Windows UIA role map + query + script protocol for clickAx/listAx/focusAx
   const focusScript = buildWindowsUiaScript("focus", focusQ);
   assert.match(focusScript, /SetFocus/);
   assert.match(focusScript, /AX_FOCUSED/);
+  const setScript = buildWindowsUiaScript("setvalue", setQ);
+  assert.match(setScript, /ValuePattern/);
+  assert.match(setScript, /AX_SET_VALUE/);
+  assert.match(setScript, /\$setValue='hello''world'/);
+  assert.match(setScript, /\$desiredToggle=-1/);
+  const toggleScript = buildWindowsUiaScript("toggle", toggleQ);
+  assert.match(toggleScript, /TogglePattern/);
+  assert.match(toggleScript, /AX_TOGGLED/);
+  assert.match(toggleScript, /\$desiredToggle=1/);
+  const selectScript = buildWindowsUiaScript("select", selectQ);
+  assert.match(selectScript, /SelectionItemPattern/);
+  assert.match(selectScript, /AX_SELECTED/);
   const cmd = buildWindowsUiaPowerShellCommand(clickScript);
   assert.match(cmd, /^powershell -NoProfile -ExecutionPolicy Bypass -Command /);
   assert.ok(cmd.includes("UIAutomationClient"));
@@ -942,6 +992,47 @@ check("Windows UIA role map + query + script protocol for clickAx/listAx/focusAx
   assert.strictEqual(focused.ok, true);
   assert.strictEqual(focused.focused.name, "Name");
   assert.strictEqual(focused.engine, "uia");
+  const setOk = summarizeWindowsUiaResult(
+    {
+      code: 0,
+      stdout: "AX_HIT\t0\tEdit\tName\t\nAX_SET_VALUE\t0\tEdit\tName\thello\nAX_DONE\t1\n",
+      stderr: ""
+    },
+    { type: "setValueAx", controlType: "Edit", title: "Name" }
+  );
+  assert.strictEqual(setOk.ok, true);
+  assert.strictEqual(setOk.engine, "uia");
+  assert.strictEqual(setOk.setValue.value, "hello");
+  assert.strictEqual(setOk.chars, 5);
+  const toggleOk = summarizeWindowsUiaResult(
+    {
+      code: 0,
+      stdout: "AX_HIT\t0\tCheckBox\tDark Mode\t\nAX_TOGGLED\t0\tCheckBox\tDark Mode\t1\nAX_DONE\t1\n",
+      stderr: ""
+    },
+    { type: "toggleAx", controlType: "CheckBox", title: "Dark Mode" }
+  );
+  assert.strictEqual(toggleOk.ok, true);
+  assert.strictEqual(toggleOk.engine, "uia");
+  assert.strictEqual(toggleOk.toggled.state, 1);
+  assert.strictEqual(toggleOk.checked, true);
+  const selectOk = summarizeWindowsUiaResult(
+    {
+      code: 0,
+      stdout: "AX_HIT\t0\tMenuItem\tCopy\t\nAX_SELECTED\t0\tMenuItem\tCopy\nAX_DONE\t1\n",
+      stderr: ""
+    },
+    { type: "selectAx", controlType: "MenuItem", title: "Copy" }
+  );
+  assert.strictEqual(selectOk.ok, true);
+  assert.strictEqual(selectOk.engine, "uia");
+  assert.strictEqual(selectOk.selected.name, "Copy");
+  const setFail = summarizeWindowsUiaResult(
+    { code: 1, stdout: "AX_ERROR\tAX_SET_VALUE_FAILED\n", stderr: "" },
+    { type: "setValueAx" }
+  );
+  assert.strictEqual(setFail.ok, false);
+  assert.strictEqual(setFail.code, "AX_SET_VALUE_FAILED");
   const listed = summarizeWindowsUiaResult(
     {
       code: 0,

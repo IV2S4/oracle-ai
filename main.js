@@ -1716,7 +1716,7 @@ async function runDesktopMouseKeyboardAction(type, opts = {}) {
       type,
       code: "AX_UNSUPPORTED",
       error:
-        "AX_UNSUPPORTED: clickAx/listAx/focusAx (Windows UIA) and setValueAx/toggleAx/selectAx/menuAx (macOS AX) need Windows or macOS. On Linux use openPath/openUrl/wait/screenshot."
+        "AX_UNSUPPORTED: clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx (Windows UIA + macOS AX) and menuAx (macOS AX) need Windows or macOS. On Linux use openPath/openUrl/wait/screenshot."
     };
   }
   if (process.platform === "darwin") return runMacosDesktopUiAction(type, opts);
@@ -1756,7 +1756,7 @@ async function runWindowsDesktopUiAction(type, opts = {}) {
     const script = buildWindowsUiaScript(query.mode, query);
     const cmd = buildWindowsUiaPowerShellCommand(script);
     const result = await trackedExec(cmd, { timeout, __stdoutLimit: 8000, __stderrLimit: 4000 });
-    return summarizeWindowsUiaResult(result, {
+    const meta = {
       type,
       role: query.axRole || query.role,
       controlType: query.controlType,
@@ -1765,7 +1765,15 @@ async function runWindowsDesktopUiAction(type, opts = {}) {
       index: query.index,
       match: query.match,
       limit: query.limit
-    });
+    };
+    if (type === "setValueAx") {
+      meta.value = query.value;
+      meta.chars = String(query.value || "").length;
+    }
+    if (type === "toggleAx" && query.toggleState != null) {
+      meta.desiredState = query.toggleState;
+    }
+    return summarizeWindowsUiaResult(result, meta);
   }
   if (type === "moveMouse" || type === "click") {
     const x = Math.max(0, Math.round(Number(opts.x) || 0));
@@ -2555,7 +2563,7 @@ const ORACLE_BUILTIN_MCP_TOOLS = [
   { name: "git_commit", description: "Commit git (Full Access; stagedOnly omite add -A; amend=true → --amend; noEdit con amend; AMEND_PUBLISHED si HEAD ya esta en upstream (usa forceAmend solo con OK del usuario); errores tipados NO_STAGED/AMEND_NOOP/AMEND_PUBLISHED/NOTHING_TO_COMMIT; sin push)", server: "oracle-builtin" },
   { name: "git_stash", description: "git stash list/show/push/pop/apply/drop/branch/rename (mutaciones: Full Access; apply/pop restoreIndex=--index; branch=stash branch; rename=store+drop; sin push remoto)", server: "oracle-builtin" },
   { name: "cancel_exec", description: "Cancelar comandos locales en curso", server: "oracle-builtin" },
-  { name: "desktop_action", description: "Control de escritorio (Full Access; openPath/openUrl/wait + moveMouse/click/typeText/hotkey en Windows/macOS; clickAx/listAx/focusAx Windows UIA + macOS AX; setValueAx/toggleAx/selectAx/menuAx macOS AX; macOS requiere Accessibility)", server: "oracle-builtin" },
+  { name: "desktop_action", description: "Control de escritorio (Full Access; openPath/openUrl/wait + moveMouse/click/typeText/hotkey en Windows/macOS; clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx Windows UIA + macOS AX; menuAx macOS AX nested path; macOS requiere Accessibility)", server: "oracle-builtin" },
   { name: "open_preview", description: "Servir carpeta estatica y abrir navegador", server: "oracle-builtin" },
   { name: "http_request", description: "HTTP GET/POST generico con timeout + cancel (Stop)", server: "oracle-builtin" },
   { name: "download_file", description: "Descargar URL al workspace (Full Access)", server: "oracle-builtin" },
@@ -2616,7 +2624,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.64",
+          version: "2.9.65",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -2966,7 +2974,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.64",
+      version: "2.9.65",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,
