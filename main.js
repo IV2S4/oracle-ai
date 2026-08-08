@@ -73,6 +73,10 @@ const {
   summarizeYdotooldSystemdUnit,
   summarizeYdotoolStack,
   formatYdotoolStackNote,
+  canRestartYdotooldSystemdUnit,
+  resolveYdotooldSystemdRestartUnit,
+  buildYdotooldSystemdRestartCommand,
+  summarizeYdotooldSystemdRestartResult,
   thumbnailLooksBlank
 } = require("./lib/desktop-helpers.js");
 const {
@@ -1678,6 +1682,122 @@ async function probeYdotoolStack(force = false) {
   return cachedYdotoolStack;
 }
 
+/**
+ * Restart ydotoold via `systemctl --user restart <unit>` (Linux only).
+ * Requires Full Access (caller) + explicit confirm:true. Re-probes ydotoolStack after.
+ */
+async function restartYdotooldSystemdUnit(opts = {}) {
+  const display = detectDisplayServer();
+  const linux = display.platform === "linux" || display.platform === "android";
+  const confirmed = opts.confirm === true || opts.confirmed === true || opts.ok === true;
+  if (!linux) {
+    return summarizeYdotooldSystemdRestartResult({}, {
+      platform: display.platform,
+      linux: false,
+      confirm: confirmed,
+      unit: opts.unit
+    });
+  }
+  if (!confirmed) {
+    return summarizeYdotooldSystemdRestartResult({}, {
+      linux: true,
+      confirm: false,
+      unit: opts.unit || (cachedYdotoolStack && cachedYdotoolStack.systemd && cachedYdotoolStack.systemd.unit) || ""
+    });
+  }
+
+  const systemctlPath = await whichBinary("systemctl");
+  if (!systemctlPath) {
+    return summarizeYdotooldSystemdRestartResult({}, {
+      linux: true,
+      confirm: true,
+      systemctl: false,
+      unit: opts.unit
+    });
+  }
+
+  let unit = resolveYdotooldSystemdRestartUnit(opts.unit);
+  let systemdProbe = null;
+  if (!String(opts.unit || "").trim() || !unit) {
+    systemdProbe = await probeYdotooldSystemdUnit();
+    if (!canRestartYdotooldSystemdUnit(systemdProbe)) {
+      const stack = await probeYdotoolStack(true);
+      if (systemdProbe && systemdProbe.notFound) {
+        return Object.assign(
+          summarizeYdotooldSystemdRestartResult({}, {
+            linux: true,
+            confirm: true,
+            systemctl: true,
+            unit: ""
+          }),
+          {
+            error: "YDOTOOLD_UNIT_NOT_FOUND",
+            hint: (systemdProbe && systemdProbe.hint) ||
+              ("No ydotoold systemd --user unit installed (tried "
+                + YDOTOOLD_SYSTEMD_UNIT_CANDIDATES.join(" / ") + ")."),
+            ydotoolStack: stack
+          }
+        );
+      }
+      if (systemdProbe && systemdProbe.busOk === false) {
+        return Object.assign(
+          summarizeYdotooldSystemdRestartResult({}, {
+            linux: true,
+            confirm: true,
+            systemctl: true,
+            unit: systemdProbe.unit || ""
+          }),
+          {
+            error: "SYSTEMD_BUS_UNAVAILABLE",
+            hint: (systemdProbe && systemdProbe.hint) || "systemd --user bus unavailable.",
+            ydotoolStack: stack
+          }
+        );
+      }
+      return Object.assign(
+        summarizeYdotooldSystemdRestartResult({}, {
+          linux: true,
+          confirm: true,
+          systemctl: true,
+          unit: (systemdProbe && systemdProbe.unit) || ""
+        }),
+        { ydotoolStack: stack }
+      );
+    }
+    unit = resolveYdotooldSystemdRestartUnit(systemdProbe.unit);
+  }
+
+  const built = buildYdotooldSystemdRestartCommand(unit);
+  if (!built.ok) {
+    return summarizeYdotooldSystemdRestartResult({}, {
+      linux: true,
+      confirm: true,
+      systemctl: true,
+      unit: opts.unit
+    });
+  }
+
+  const quote = (s) => {
+    const v = String(s || "");
+    if (/^[A-Za-z0-9_./:@{}=-]+$/.test(v)) return v;
+    return "'" + v.replace(/'/g, "'\\''") + "'";
+  };
+  const cmd = [systemctlPath].concat(built.args).map(quote).join(" ");
+  const result = await trackedExec(cmd, {
+    timeout: 15000,
+    __stdoutLimit: 4000,
+    __stderrLimit: 4000
+  });
+  const stack = await probeYdotoolStack(true);
+  return summarizeYdotooldSystemdRestartResult(result, {
+    linux: true,
+    confirm: true,
+    systemctl: true,
+    unit: built.unit,
+    ydotoolStack: stack
+  });
+}
+
 async function resolveLinuxScreenshotTool() {
   const display = detectDisplayServer();
   const [grim, gnome, spectacle, flameshot, magickImport, scrot, maim] = await Promise.all([
@@ -1939,6 +2059,9 @@ ipcMain.handle("desktop:action", async (_evt, opts = {}) => {
     const ms = Math.min(Math.max(Number(opts.ms) || 500, 0), 30000);
     await new Promise((r) => setTimeout(r, ms));
     return { ok: true, type, ms };
+  }
+  if (type === "restartYdotoold" || type === "restartYdotooldSystemd" || type === "ydotooldRestart") {
+    return await restartYdotooldSystemdUnit(opts || {});
   }
   const uiActions =
     type === "moveMouse" ||
@@ -2944,7 +3067,7 @@ const ORACLE_BUILTIN_MCP_TOOLS = [
   { name: "git_commit", description: "Commit git (Full Access; stagedOnly omite add -A; amend=true → --amend; noEdit con amend; AMEND_PUBLISHED si HEAD ya esta en upstream (usa forceAmend solo con OK del usuario); errores tipados NO_STAGED/AMEND_NOOP/AMEND_PUBLISHED/NOTHING_TO_COMMIT; sin push)", server: "oracle-builtin" },
   { name: "git_stash", description: "git stash list/show/push/pop/apply/drop/branch/rename (mutaciones: Full Access; apply/pop restoreIndex=--index; branch=stash branch; rename=store+drop; sin push remoto)", server: "oracle-builtin" },
   { name: "cancel_exec", description: "Cancelar comandos locales en curso", server: "oracle-builtin" },
-  { name: "desktop_action", description: "Control de escritorio (Full Access; openPath/openUrl/wait + moveMouse/click/typeText/hotkey en Windows/macOS/Linux(xdotool X11/XWayland; wtype/ydotool en Wayland; ydotool también moveMouse/click); clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx Windows UIA + macOS AX; menuAx nested path via ExpandCollapse/AX; macOS requiere Accessibility; Linux mouse: xdotool+DISPLAY o ydotool+ydotoold; teclado Wayland: wtype/ydotool)", server: "oracle-builtin" },
+  { name: "desktop_action", description: "Control de escritorio (Full Access; openPath/openUrl/wait + restartYdotoold(confirm:true, Linux systemd --user) + moveMouse/click/typeText/hotkey en Windows/macOS/Linux(xdotool X11/XWayland; wtype/ydotool en Wayland; ydotool también moveMouse/click); clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx Windows UIA + macOS AX; menuAx nested path via ExpandCollapse/AX; macOS requiere Accessibility; Linux mouse: xdotool+DISPLAY o ydotool+ydotoold; teclado Wayland: wtype/ydotool)", server: "oracle-builtin" },
   { name: "open_preview", description: "Servir carpeta estatica y abrir navegador", server: "oracle-builtin" },
   { name: "http_request", description: "HTTP GET/POST generico con timeout + cancel (Stop)", server: "oracle-builtin" },
   { name: "download_file", description: "Descargar URL al workspace (Full Access)", server: "oracle-builtin" },
@@ -3005,7 +3128,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.72",
+          version: "2.9.73",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -3292,6 +3415,9 @@ async function executeBuiltinMcpTool(tool, args) {
       await new Promise((r) => setTimeout(r, ms));
       return { ok: true, type: action, ms };
     }
+    if (action === "restartYdotoold" || action === "restartYdotooldSystemd" || action === "ydotooldRestart") {
+      return await restartYdotooldSystemdUnit(args || {});
+    }
     if (
       action === "moveMouse" ||
       action === "click" ||
@@ -3310,7 +3436,7 @@ async function executeBuiltinMcpTool(tool, args) {
     return {
       ok: false,
       error:
-        "desktop_action unknown action: use openPath/openUrl/openScreenshotSettings/openAccessibilitySettings/wait/moveMouse/click/typeText/hotkey/clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx"
+        "desktop_action unknown action: use openPath/openUrl/openScreenshotSettings/openAccessibilitySettings/wait/restartYdotoold/moveMouse/click/typeText/hotkey/clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx"
     };
   }
   if (tool === "open_preview") {
@@ -3355,7 +3481,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.72",
+      version: "2.9.73",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,
@@ -3777,7 +3903,20 @@ ipcMain.handle("system:envInfo", async () => {
     ydotoolStackSummary:
       display.platform === "linux" || display.platform === "android"
         ? ((ydotoolStack && ydotoolStack.summary) || "")
-        : ""
+        : "",
+    canRestartYdotoold: !!(
+      (display.platform === "linux" || display.platform === "android")
+      && ydotoolStack
+      && canRestartYdotooldSystemdUnit(ydotoolStack.systemd)
+    ),
+    ydotoolRestartUnit: (
+      (display.platform === "linux" || display.platform === "android")
+      && ydotoolStack
+      && ydotoolStack.systemd
+      && canRestartYdotooldSystemdUnit(ydotoolStack.systemd)
+    )
+      ? resolveYdotooldSystemdRestartUnit(ydotoolStack.systemd.unit)
+      : ""
   };
 });
 

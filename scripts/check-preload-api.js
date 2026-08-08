@@ -153,12 +153,12 @@ if (!/linuxUi/.test(main) || !/xdotoolReady/.test(main) || !/wtypeReady/.test(ma
   console.error("MISSING envInfo linuxUi / xdotoolReady / wtypeReady / ydotoolReady / linux-desktop-ui guidance wiring");
   failed += 1;
 }
-if (!/function\s+listYdotoolSocketCandidates\s*\(/.test(desktopHelpers) || !/function\s+summarizeYdotoolStack\s*\(/.test(desktopHelpers) || !/function\s+formatYdotoolStackNote\s*\(/.test(desktopHelpers) || !/function\s+parseSystemctlShowOutput\s*\(/.test(desktopHelpers) || !/function\s+sanitizeSystemdJournalSnippet\s*\(/.test(desktopHelpers) || !/function\s+summarizeSystemdUnitLastExit\s*\(/.test(desktopHelpers) || !/function\s+summarizeYdotooldSystemdUnit\s*\(/.test(desktopHelpers) || !/YDOTOOLD_SYSTEMD_UNIT_CANDIDATES/.test(desktopHelpers)) {
-  console.error("MISSING ydotool stack / systemd unit helpers in lib/desktop-helpers.js");
+if (!/function\s+listYdotoolSocketCandidates\s*\(/.test(desktopHelpers) || !/function\s+summarizeYdotoolStack\s*\(/.test(desktopHelpers) || !/function\s+formatYdotoolStackNote\s*\(/.test(desktopHelpers) || !/function\s+parseSystemctlShowOutput\s*\(/.test(desktopHelpers) || !/function\s+sanitizeSystemdJournalSnippet\s*\(/.test(desktopHelpers) || !/function\s+summarizeSystemdUnitLastExit\s*\(/.test(desktopHelpers) || !/function\s+summarizeYdotooldSystemdUnit\s*\(/.test(desktopHelpers) || !/function\s+canRestartYdotooldSystemdUnit\s*\(/.test(desktopHelpers) || !/function\s+resolveYdotooldSystemdRestartUnit\s*\(/.test(desktopHelpers) || !/function\s+buildYdotooldSystemdRestartCommand\s*\(/.test(desktopHelpers) || !/function\s+summarizeYdotooldSystemdRestartResult\s*\(/.test(desktopHelpers) || !/YDOTOOLD_SYSTEMD_UNIT_CANDIDATES/.test(desktopHelpers)) {
+  console.error("MISSING ydotool stack / systemd unit / restart helpers in lib/desktop-helpers.js");
   failed += 1;
 }
-if (!/function\s+probeYdotoolStack\s*\(/.test(main) || !/function\s+probeYdotooldSystemdUnit\s*\(/.test(main) || !/function\s+probeYdotooldSystemdJournal\s*\(/.test(main) || !/ydotoolStack/.test(main) || !/ydotoolStackSummary/.test(main) || !/probeLinuxInputGroupMembership/.test(main) || !/summarizeYdotoolStack/.test(main) || !/summarizeYdotooldSystemdUnit/.test(main) || !/ExecMainStatus/.test(main) || !/journalctl/.test(main)) {
-  console.error("MISSING probeYdotoolStack / probeYdotooldSystemdUnit / journal / envInfo ydotoolStack wiring in main.js");
+if (!/function\s+probeYdotoolStack\s*\(/.test(main) || !/function\s+probeYdotooldSystemdUnit\s*\(/.test(main) || !/function\s+probeYdotooldSystemdJournal\s*\(/.test(main) || !/function\s+restartYdotooldSystemdUnit\s*\(/.test(main) || !/ydotoolStack/.test(main) || !/ydotoolStackSummary/.test(main) || !/canRestartYdotoold/.test(main) || !/probeLinuxInputGroupMembership/.test(main) || !/summarizeYdotoolStack/.test(main) || !/summarizeYdotooldSystemdUnit/.test(main) || !/ExecMainStatus/.test(main) || !/journalctl/.test(main) || !/restartYdotoold/.test(main)) {
+  console.error("MISSING probeYdotoolStack / probeYdotooldSystemdUnit / journal / restartYdotoold / envInfo ydotoolStack wiring in main.js");
   failed += 1;
 }
 if (!/clickAx/.test(main) || !/listAx/.test(main) || !/focusAx/.test(main) || !/setValueAx/.test(main) || !/toggleAx/.test(main) || !/selectAx/.test(main) || !/menuAx/.test(main) || !/buildMacosAxScript/.test(main) || !/summarizeMacosAxResult/.test(main) || !/resolveMacosAxQuery/.test(main) || !/AX_UNSUPPORTED/.test(main)) {
@@ -247,8 +247,8 @@ if (!/refresh-wayland-stack/.test(html) || !/function\s+refreshWaylandCaptureSta
   console.error("MISSING Wayland portal/PipeWire stack Settings UI in ORACLE.html");
   failed += 1;
 }
-if (!/refresh-ydotool-stack/.test(html) || !/function\s+refreshYdotoolStack\s*\(/.test(html) || !/accessYdotoolStackTitle/.test(html) || !/accessYdotoolSystemdFailed/.test(html) || !/ydotoolStack/.test(html) || !/data-ydotool-chip/.test(html) || !/data-ydotool-systemd-failed/.test(html) || !/last-exit/.test(html) || !/journalText/.test(html)) {
-  console.error("MISSING ydotool/uinput stack Settings UI in ORACLE.html");
+if (!/refresh-ydotool-stack/.test(html) || !/function\s+refreshYdotoolStack\s*\(/.test(html) || !/accessYdotoolStackTitle/.test(html) || !/accessYdotoolSystemdFailed/.test(html) || !/ydotoolStack/.test(html) || !/data-ydotool-chip/.test(html) || !/data-ydotool-systemd-failed/.test(html) || !/last-exit/.test(html) || !/journalText/.test(html) || !/restart-ydotoold/.test(html) || !/function\s+restartYdotooldDaemon\s*\(/.test(html) || !/accessYdotoolRestart/.test(html) || !/restartYdotoold/.test(html) || !/canRestartYdotoold/.test(html)) {
+  console.error("MISSING ydotool/uinput stack Settings UI / restart ydotoold in ORACLE.html");
   failed += 1;
 }
 if (!/function\s+formatScreenshotError\s*\(/.test(html) || !/shotWaylandHint/.test(html)) {

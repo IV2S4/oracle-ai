@@ -67,6 +67,10 @@ const {
   summarizeYdotooldSystemdUnit,
   summarizeYdotoolStack,
   formatYdotoolStackNote,
+  canRestartYdotooldSystemdUnit,
+  resolveYdotooldSystemdRestartUnit,
+  buildYdotooldSystemdRestartCommand,
+  summarizeYdotooldSystemdRestartResult,
   linuxDesktopUiHint,
   isLinuxDesktopKeyboardAction,
   isLinuxDesktopMouseAction,
@@ -953,6 +957,112 @@ check("summarizeYdotoolStack surfaces systemd-failed + journal", () => {
   assert.strictEqual(liveSocketFailedUnit.systemd.failed, true);
   assert.match(liveSocketFailedUnit.summary, /systemd unit failed/);
   assert.match(liveSocketFailedUnit.hint, /journal|restart|SIGKILL/i);
+});
+
+check("ydotoold systemd restart helpers (unit resolve + confirm + summarize)", () => {
+  assert.strictEqual(resolveYdotooldSystemdRestartUnit("ydotoold"), "ydotoold.service");
+  assert.strictEqual(resolveYdotooldSystemdRestartUnit("ydotool.service"), "ydotool.service");
+  assert.strictEqual(resolveYdotooldSystemdRestartUnit({ unit: "ydotoold.service" }), "ydotoold.service");
+  assert.strictEqual(resolveYdotooldSystemdRestartUnit("evil.service"), "");
+  assert.strictEqual(resolveYdotooldSystemdRestartUnit(""), "ydotoold.service");
+
+  const built = buildYdotooldSystemdRestartCommand("ydotoold");
+  assert.strictEqual(built.ok, true);
+  assert.deepStrictEqual(built.args, ["--user", "restart", "ydotoold.service"]);
+  assert.match(built.command, /systemctl --user restart ydotoold\.service/);
+  const badBuilt = buildYdotooldSystemdRestartCommand("not-a-unit.service");
+  assert.strictEqual(badBuilt.ok, false);
+  assert.strictEqual(badBuilt.error, "YDOTOOLD_UNIT_UNKNOWN");
+
+  const active = summarizeYdotooldSystemdUnit({
+    systemctl: true,
+    busOk: true,
+    unit: "ydotoold.service",
+    loadState: "loaded",
+    activeState: "active",
+    subState: "running",
+    unitFileState: "enabled"
+  });
+  assert.strictEqual(canRestartYdotooldSystemdUnit(active), true);
+  const notFound = summarizeYdotooldSystemdUnit({
+    systemctl: true,
+    busOk: true,
+    unit: "ydotoold.service",
+    loadState: "not-found",
+    activeState: "inactive",
+    subState: "dead"
+  });
+  assert.strictEqual(canRestartYdotooldSystemdUnit(notFound), false);
+  assert.strictEqual(canRestartYdotooldSystemdUnit({ systemctl: false }), false);
+  assert.strictEqual(canRestartYdotooldSystemdUnit({ systemctl: true, busOk: false, error: "no-bus" }), false);
+
+  const needConfirm = summarizeYdotooldSystemdRestartResult({ code: 0 }, {
+    linux: true,
+    confirm: false,
+    unit: "ydotoold.service"
+  });
+  assert.strictEqual(needConfirm.ok, false);
+  assert.strictEqual(needConfirm.error, "CONFIRM_REQUIRED");
+
+  const unsupported = summarizeYdotooldSystemdRestartResult({ code: 0 }, {
+    platform: "darwin",
+    confirm: true,
+    unit: "ydotoold.service"
+  });
+  assert.strictEqual(unsupported.ok, false);
+  assert.strictEqual(unsupported.error, "YDOTOOLD_RESTART_UNSUPPORTED");
+
+  const noCtl = summarizeYdotooldSystemdRestartResult({}, {
+    linux: true,
+    confirm: true,
+    systemctl: false,
+    unit: "ydotoold.service"
+  });
+  assert.strictEqual(noCtl.error, "SYSTEMCTL_MISSING");
+
+  const ok = summarizeYdotooldSystemdRestartResult({ code: 0, stdout: "" }, {
+    linux: true,
+    confirm: true,
+    systemctl: true,
+    unit: "ydotoold.service",
+    ydotoolStack: summarizeYdotoolStack({
+      linux: true,
+      ydotool: true,
+      ydotoold: true,
+      socket: true,
+      socketPath: "/tmp/.ydotool_socket",
+      uinputDevice: true,
+      uinputAccessible: true,
+      inInputGroup: true,
+      systemd: active
+    })
+  });
+  assert.strictEqual(ok.ok, true);
+  assert.strictEqual(ok.unit, "ydotoold.service");
+  assert.match(ok.hint, /Restarted systemd --user ydotoold\.service/i);
+  assert.match(ok.hint, /Stack:/i);
+
+  const failedRestart = summarizeYdotooldSystemdRestartResult({
+    code: 1,
+    stderr: "Job for ydotoold.service failed"
+  }, {
+    linux: true,
+    confirm: true,
+    systemctl: true,
+    unit: "ydotoold.service"
+  });
+  assert.strictEqual(failedRestart.ok, false);
+  assert.match(failedRestart.error, /RESTART_FAILED|Job for ydotoold/i);
+  assert.match(failedRestart.hint, /journalctl --user -u ydotoold/);
+
+  const canceled = summarizeYdotooldSystemdRestartResult({ canceled: true, code: 130 }, {
+    linux: true,
+    confirm: true,
+    systemctl: true,
+    unit: "ydotool.service"
+  });
+  assert.strictEqual(canceled.error, "CANCELED");
+  assert.strictEqual(canceled.unit, "ydotool.service");
 });
 
 check("summarizeYdotoolStack ready when client + socket", () => {

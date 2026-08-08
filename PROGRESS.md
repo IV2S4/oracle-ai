@@ -39,9 +39,10 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Local models (Ollama, LM Studio, Groq, OpenRouter, Pollinations) | Working |
 | Settings Models tab: key badges + local provider readiness | Working (preferred-missing streak/expire + live relative last-check / last-error age + retry countdown + **soft health-chip refresh / 30s soft re-probe**) |
 | Settings General: screenshot permission guidance | Working (**macOS Screen Recording deep-link**; **Wayland portal/PipeWire stack chips + recheck**) |
-| Settings General: Accessibility / UI guidance | Working (**macOS Accessibility TCC deep-link**; **Linux desktop UI** via `linux-desktop-ui` — xdotool + **wtype/ydotool** incl. **ydotool mouse** + **ydotoolStack chips** for socket/**systemd --user** (failed → last-exit + journal)/uinput/input-group) |
+| Settings General: Accessibility / UI guidance | Working (**macOS Accessibility TCC deep-link**; **Linux desktop UI** via `linux-desktop-ui` — xdotool + **wtype/ydotool** incl. **ydotool mouse** + **ydotoolStack chips** for socket/**systemd --user** (failed → last-exit + journal)/uinput/input-group + **Restart ydotoold** button) |
 | ydotool / uinput readiness probe | Working (`envInfo.ydotoolStack` — client, ydotoold/socket, **systemd --user unit** + **last-exit/journal on failed**, `/dev/uinput` RW, `input` group; Settings recheck) |
-| MCP client manager + bridge + install configs | Working (`oracle_git_commit` + `oracle_git_stash` branch/rename/restoreIndex; status shares IPC path; web_search/web_fetch use timed cascade; download_file + **http_request** + **unzip** share cancellable paths; **desktop_action** mouse/keyboard on Windows/macOS/**Linux xdotool + Wayland wtype/ydotool (ydotool mouse)**; **external callTool + listTools timed/cancellable with connect inside race + aggressive stdio kill + Unix process-group + Windows taskkill /T tree-kill**) |
+| ydotoold systemd restart | Working (`desktopAction restartYdotoold` + Settings button; Full Access + **confirm:true**; `systemctl --user restart` whitelisted units; re-probes stack) |
+| MCP client manager + bridge + install configs | Working (`oracle_git_commit` + `oracle_git_stash` branch/rename/restoreIndex; status shares IPC path; web_search/web_fetch use timed cascade; download_file + **http_request** + **unzip** share cancellable paths; **desktop_action** mouse/keyboard on Windows/macOS/**Linux xdotool + Wayland wtype/ydotool (ydotool mouse)** + **restartYdotoold**; **external callTool + listTools timed/cancellable with connect inside race + aggressive stdio kill + Unix process-group + Windows taskkill /T tree-kill**) |
 | Automations tick + cloud sync (Supabase) | Working |
 | Desktop openPath / openUrl / wait | Cross-platform (`openUrl` allows http(s) + macOS Screen Recording **and Accessibility** privacy URLs only) |
 | Desktop openScreenshotSettings | macOS → System Settings Privacy → Screen Recording |
@@ -53,16 +54,16 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Desktop mouse/keyboard | **Windows + macOS + Linux** (Linux: **xdotool** on X11/XWayland for mouse+keyboard; **wtype** then **ydotool** for `typeText`/`hotkey` on pure Wayland; **ydotool** absolute `mousemove` + `click 0xC0` for `moveMouse`/`click` when DISPLAY/xdotool absent; codes `XDOTOOL_MISSING` / `WTYPE_MISSING` / `YDOTOOL_MISSING` / `LINUX_KB_MISSING` / `LINUX_UI_NO_DISPLAY`; macOS Accessibility TCC; AX/UIA targeting still Windows+macOS only) |
 | Desktop AX / UIA targeting | **macOS AX + Windows UIA:** `clickAx` / `listAx` / `focusAx` / `setValueAx` / `toggleAx` / `selectAx` / `menuAx` (nested MenuBar path; Windows ExpandCollapse + macOS System Events). Role+title targeting; optional process/index/match. |
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
-| Smoke tests | `npm run check` (HTML JS + preload API + git incl. **stash branch/rename agent dry-run** + desktop incl. **unzip cancel/timeout** + **macOS mouse/keyboard + AX + Windows UIA + Linux xdotool/wtype/ydotool mouse+keyboard helpers** + **ydotoolStack summarize/probe + systemd --user unit + last-exit/journal** + local-model + provider-helpers + web-helpers + **mcp-helpers** callTool + **listTools** + **connect-inside-callTool race** + **stdio force-close** + **process-group kill** + **Windows taskkill /T tree-kill**) |
+| Smoke tests | `npm run check` (HTML JS + preload API + git incl. **stash branch/rename agent dry-run** + desktop incl. **unzip cancel/timeout** + **macOS mouse/keyboard + AX + Windows UIA + Linux xdotool/wtype/ydotool mouse+keyboard helpers** + **ydotoolStack summarize/probe + systemd --user unit + last-exit/journal + restart helpers** + local-model + provider-helpers + web-helpers + **mcp-helpers** callTool + **listTools** + **connect-inside-callTool race** + **stdio force-close** + **process-group kill** + **Windows taskkill /T tree-kill**) |
 
-## Done this run (v2.9.72)
-- **ydotoold systemd failed-unit diagnostics**: `parseSystemctlShowOutput` now reads Result / ExecMainCode / ExecMainStatus / NRestarts / ExecMainExitTimestamp; pure `summarizeSystemdUnitLastExit` + `sanitizeSystemdJournalSnippet` feed `summarizeYdotooldSystemdUnit` (`failed`, `lastExit`, `journalText`).
-- Main `probeYdotooldSystemdUnit` requests last-exit props and, when ActiveState=failed or Result≠success, runs `probeYdotooldSystemdJournal` (`journalctl --user -u … -n 12 -o cat`).
-- `summarizeYdotoolStack` flags `systemd-failed`, surfaces last-exit in summary/hint, and keeps socket-live ready with a failed-unit soft note.
-- Settings Accessibility shows a failed-unit panel (last-exit + journal); Recheck / agent desktopAction errors append the same diagnostics.
-- `check:desktop` + preload asserts; version → 2.9.72.
+## Done this run (v2.9.73)
+- **One-click ydotoold restart**: pure helpers `canRestartYdotooldSystemdUnit` / `resolveYdotooldSystemdRestartUnit` / `buildYdotooldSystemdRestartCommand` / `summarizeYdotooldSystemdRestartResult` (candidate units only; requires `confirm:true`).
+- Main `restartYdotooldSystemdUnit` runs `systemctl --user restart` via `trackedExec`, then force-reprobes `ydotoolStack`; wired through `desktop:action` + MCP `desktop_action`.
+- `envInfo.canRestartYdotoold` / `ydotoolRestartUnit`; Settings Accessibility shows **Restart ydotoold** (confirm + Full Access gate) beside Recheck.
+- Agent prompt documents `restartYdotoold` with `confirm:true`; `check:desktop` + preload asserts; version → 2.9.73.
 
 ## Next priorities
 1. Keep stash/git dry-run helpers in sync if new stash actions are added.
 2. Surface `setWorkspaceStatus` for any remaining agent-driven workspace status toasts if added later.
-3. Optional one-click “restart ydotoold” helper (systemctl --user restart) gated behind Full Access + explicit confirm.
+3. Optional enable-now helper (`systemctl --user enable --now ydotoold`) with the same Full Access + confirm gates when the unit is inactive/not-enabled.
+4. Optional post-restart socket wait/retry before declaring stack ready.
