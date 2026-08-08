@@ -62,6 +62,7 @@ const {
   YDOTOOLD_SYSTEMD_UNIT_CANDIDATES,
   YDOTOOL_SOCKET_WAIT_DEFAULT_MS,
   YDOTOOL_SOCKET_WAIT_MAX_MS,
+  YDOTOOL_SOCKET_WAIT_MIN_MS,
   YDOTOOL_SOCKET_WAIT_INTERVAL_DEFAULT_MS,
   YDOTOOL_SOCKET_WAIT_MAX_ATTEMPTS,
   listYdotoolSocketCandidates,
@@ -72,6 +73,10 @@ const {
   summarizeYdotoolStack,
   formatYdotoolStackNote,
   ydotoolStackSocketReady,
+  normalizeYdotoolSocketWaitBudgetMs,
+  formatYdotoolSocketWaitBudgetLabel,
+  pickYdotoolSocketWaitTimeoutMs,
+  resolveYdotoolSocketWaitOptsFromBudget,
   resolveYdotoolSocketWaitOptions,
   summarizeYdotoolSocketWait,
   formatYdotoolSocketWaitNote,
@@ -1293,6 +1298,37 @@ check("ydotoold systemd enable --now helpers", () => {
   });
   assert.strictEqual(canceled.error, "CANCELED");
   assert.strictEqual(canceled.unit, "ydotool.service");
+});
+
+check("ydotool socket wait budget normalize + pick + fromBudget", () => {
+  assert.strictEqual(normalizeYdotoolSocketWaitBudgetMs(undefined), YDOTOOL_SOCKET_WAIT_DEFAULT_MS);
+  assert.strictEqual(normalizeYdotoolSocketWaitBudgetMs("bogus"), YDOTOOL_SOCKET_WAIT_DEFAULT_MS);
+  assert.strictEqual(normalizeYdotoolSocketWaitBudgetMs(-5), YDOTOOL_SOCKET_WAIT_MIN_MS);
+  assert.strictEqual(normalizeYdotoolSocketWaitBudgetMs(999999), YDOTOOL_SOCKET_WAIT_MAX_MS);
+  assert.strictEqual(normalizeYdotoolSocketWaitBudgetMs(2500), 2500);
+  assert.strictEqual(formatYdotoolSocketWaitBudgetLabel(0), "0s (skip wait)");
+  assert.strictEqual(formatYdotoolSocketWaitBudgetLabel(4000), "4s");
+  assert.strictEqual(formatYdotoolSocketWaitBudgetLabel(1500), "1.5s");
+
+  assert.strictEqual(pickYdotoolSocketWaitTimeoutMs({}), undefined);
+  assert.strictEqual(pickYdotoolSocketWaitTimeoutMs({ timeoutMs: 8000 }), 8000);
+  assert.strictEqual(pickYdotoolSocketWaitTimeoutMs({ socketWaitMs: 1000 }), 1000);
+  assert.strictEqual(pickYdotoolSocketWaitTimeoutMs({ waitMs: 500 }), 500);
+  assert.strictEqual(pickYdotoolSocketWaitTimeoutMs({ ydotoolSocketWaitMs: 12000 }), 12000);
+  assert.strictEqual(pickYdotoolSocketWaitTimeoutMs({ timeoutMs: 999999 }), YDOTOOL_SOCKET_WAIT_MAX_MS);
+
+  const fromDefault = resolveYdotoolSocketWaitOptsFromBudget(undefined);
+  assert.strictEqual(fromDefault.wait, true);
+  assert.strictEqual(fromDefault.timeoutMs, YDOTOOL_SOCKET_WAIT_DEFAULT_MS);
+
+  const fromZero = resolveYdotoolSocketWaitOptsFromBudget(0);
+  assert.strictEqual(fromZero.wait, false);
+  assert.strictEqual(fromZero.timeoutMs, 0);
+
+  const fromCustom = resolveYdotoolSocketWaitOptsFromBudget(7500, { intervalMs: 500 });
+  assert.strictEqual(fromCustom.wait, true);
+  assert.strictEqual(fromCustom.timeoutMs, 7500);
+  assert.strictEqual(fromCustom.intervalMs, 500);
 });
 
 check("ydotool socket wait options + summarize", () => {

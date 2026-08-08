@@ -755,6 +755,8 @@ body{
       accessYdotoolEnable:"Enable ydotoold",
       accessYdotoolEnableConfirm:"Enable and start ydotoold via systemctl --user enable --now? Requires Full Access. Starts the daemon now and on future logins.",
       accessYdotoolEnableNeedFullAccess:"Enabling ydotoold requires Full Access. Enable it now?",
+      accessYdotoolSocketWait:"Socket wait after restart/enable",
+      accessYdotoolSocketWaitD:"How long to poll for the ydotoold socket after Restart / Enable (0 = skip wait). Also passed as timeoutMs / socketWaitMs on desktopAction.",
       keySet:"Set", keyEmpty:"Empty", keyFromFile:"From file",
       modelReady:"Ready", modelNeedsKey:"Needs key", modelNeedsLocal:"Start local server",
       voiceSec:"Language & voice", language:"Language", autoOpt:"Auto (PC language)", readVoice:"Reading voice", readReplies:"Read replies", readRepliesD:"The AI also answers out loud.",
@@ -849,6 +851,8 @@ body{
       accessYdotoolEnable:"Activar ydotoold",
       accessYdotoolEnableConfirm:"¿Activar e iniciar ydotoold con systemctl --user enable --now? Requiere Full Access. Arranca el daemon ahora y en futuros inicios de sesión.",
       accessYdotoolEnableNeedFullAccess:"Activar ydotoold requiere Full Access. ¿Activarlo ahora?",
+      accessYdotoolSocketWait:"Espera de socket tras reiniciar/activar",
+      accessYdotoolSocketWaitD:"Cuánto tiempo sondear el socket de ydotoold tras Restart / Enable (0 = sin espera). También se pasa como timeoutMs / socketWaitMs en desktopAction.",
       keySet:"OK", keyEmpty:"Vacía", keyFromFile:"Desde archivo",
       modelReady:"Listo", modelNeedsKey:"Falta clave", modelNeedsLocal:"Arranca el servidor local",
       voiceSec:"Idioma y voz", language:"Idioma", autoOpt:"Auto (idioma del PC)", readVoice:"Voz de lectura", readReplies:"Leer respuestas", readRepliesD:"La IA responde también en voz alta.",
@@ -892,7 +896,7 @@ body{
 
   function detectLang() { try { var n = (navigator.language || "es").slice(0, 2).toLowerCase(); for (var i = 0; i < LANGS.length; i++) if (LANGS[i].code === n) return n; return "es"; } catch (e) { return "es"; } }
 
-  var ORACLE_FALLBACK_VERSION = "2.9.75";
+  var ORACLE_FALLBACK_VERSION = "2.9.76";
   var activeProviderAbort = null;
   var LOCAL_PROBE_DEBOUNCE_MS = 450;
   var LOCAL_PROBE_AGE_TICK_MS = 1000;
@@ -1671,7 +1675,7 @@ body{
     convs: [{ id: 1, title: "", msgs: [], project: "General" }], activeId: 1, input: "", convSearch: "", projectFilter: "",
     busy: false, stopRequested: false, mode: "chat", agentEnabled: false, autoSkills: true, lastAutoSkills: [], imgStyle: "vector", videoStyle: "real", modelId: "auto", modelOpen: false, coreId: "general",
     sbOpen: false, panel: null, settingsTab: "general", preview: null, canvasOpen: false, lastBuildIndexPath: "", activeProjectDir: "", activeSiteTheme: null, streaming: true, agentStep: 0, agentTools: [], agentStatus: "", agentEditedFiles: [], agentDiffs: [], agentLastExit: 0, agentTerminal: "", agentAutoBuild: true, agentPlanMode: false, agentAbortSticky: false, gitStatus: null, gitBranches: null, gitStashes: null, gitStashPreview: null, gitStashPreviewRef: "", gitSync: null, lastProviderUsed: "", activeProvider: "", activeProviderTrying: false,
-    aiName: "ORACLE", memory: "", userRules: "", maxHistory: 40, temp: 0.7, webSearch: true, persist: true, incognito: false,
+    aiName: "ORACLE", memory: "", userRules: "", maxHistory: 40, temp: 0.7, ydotoolSocketWaitMs: 4000, webSearch: true, persist: true, incognito: false,
     focusMode: "balanced", personaId: "", thinkForced: false, citeForced: false, compareNext: false, atPickerOpen: false, atPickerIdx: 0, followUps: [],
     focusMenuOpen: false, toolsMenuOpen: false, pendingPlan: null, agentResume: null, expandedDiffs: {},
     terminalOpen: false, terminalExpanded: false, terminalInput: "", terminalHistory: [], agentProblems: [],
@@ -2870,6 +2874,13 @@ body{
       if (typeof d.memory === "string") S.memory = d.memory;
       if (typeof d.userRules === "string") S.userRules = d.userRules;
       if (typeof d.maxHistory === "number") S.maxHistory = d.maxHistory;
+      if (typeof d.ydotoolSocketWaitMs === "number" || typeof d.ydotoolSocketWaitMs === "string") {
+        var _sw = parseInt(d.ydotoolSocketWaitMs, 10);
+        if (!isFinite(_sw)) _sw = 4000;
+        if (_sw < 0) _sw = 0;
+        if (_sw > 15000) _sw = 15000;
+        S.ydotoolSocketWaitMs = _sw;
+      }
       if (typeof d.agentPlanMode === "boolean") S.agentPlanMode = d.agentPlanMode;
       if (typeof d.agentEnabled === "boolean") S.agentEnabled = d.agentEnabled;
       if (typeof d.autoSkills === "boolean") S.autoSkills = d.autoSkills;
@@ -2895,7 +2906,7 @@ body{
   }
   function saveState() {
     if (!S.persist || S.incognito || !S.authed) return;
-    store.set(stateKey(S.user), JSON.stringify({ convs: S.convs, activeId: S.activeId, aiName: S.aiName, memory: S.memory, userRules: S.userRules, maxHistory: S.maxHistory, agentPlanMode: S.agentPlanMode, agentEnabled: !!S.agentEnabled, autoSkills: S.autoSkills !== false, focusMode: S.focusMode, personaId: S.personaId || "", savedPrompts: S.savedPrompts, projects: S.projects, automations: S.automations, temp: S.temp, coreId: S.coreId, skills: S.skills, webSearch: S.webSearch, streaming: S.streaming, keys: S.keys, local: S.local, modelId: S.modelId, imgStyle: S.imgStyle, videoStyle: S.videoStyle, lang: S.lang, cloud: S.cloud }));
+    store.set(stateKey(S.user), JSON.stringify({ convs: S.convs, activeId: S.activeId, aiName: S.aiName, memory: S.memory, userRules: S.userRules, maxHistory: S.maxHistory, ydotoolSocketWaitMs: S.ydotoolSocketWaitMs, agentPlanMode: S.agentPlanMode, agentEnabled: !!S.agentEnabled, autoSkills: S.autoSkills !== false, focusMode: S.focusMode, personaId: S.personaId || "", savedPrompts: S.savedPrompts, projects: S.projects, automations: S.automations, temp: S.temp, coreId: S.coreId, skills: S.skills, webSearch: S.webSearch, streaming: S.streaming, keys: S.keys, local: S.local, modelId: S.modelId, imgStyle: S.imgStyle, videoStyle: S.videoStyle, lang: S.lang, cloud: S.cloud }));
     if (!skipCloudSync && S.cloud.auto && S.cloud.url && S.cloud.key) cloudSyncPush();
   }
   function loadAccounts() { var r = store.get("oracle:accounts"); if (r) { try { return JSON.parse(r.value); } catch (e) {} } return {}; }
@@ -3582,7 +3593,7 @@ body{
     if (S.workspace.root) {
       s += "\n\nHerramientas locales disponibles en ORACLE: el usuario puede elegir una carpeta raiz, buscar archivos, abrirlos, editarlos y guardarlos con backup .oracle.bak. Antes de escribir archivos, usa {\"type\":\"listFiles\",\"limit\":80}, {\"type\":\"searchFiles\",\"query\":\"texto\"} o {\"type\":\"readFile\",\"path\":\"C:/ruta\"} para inspeccionar el proyecto. Si necesitas modificar archivos, indica ruta exacta, cambio propuesto y contenido final o parche claro.";
       if (S.workspace.fullAccess) s += "\nFull Access esta activado: puedes crear carpetas, escribir archivos y ejecutar comandos locales. Cuando el usuario pida crear una carpeta, app, sitio, script, bot, dashboard, juego, automatizacion o cambios en archivos, NO te limites a explicar: devuelve tambien un bloque final con JSON valido en este formato exacto: ```oracle-actions\n{\"actions\":[{\"type\":\"mkdir\",\"path\":\"C:/ruta\"},{\"type\":\"writeFile\",\"path\":\"C:/ruta/archivo.txt\",\"text\":\"contenido completo\"},{\"type\":\"runCommand\",\"command\":\"comando\",\"cwd\":\"C:/ruta\"}]}\n```. Elige una carpeta clara dentro del workspace o ruta indicada por el usuario. Para una web estatica crea como minimo index.html, styles.css y app.js cuando aplique. Para una app Node crea package.json y scripts utiles. Para Python crea .py/requirements si aplica. Para proyectos mas grandes crea estructura profesional, README breve y comando de arranque. Usa solo acciones necesarias. No incluyas acciones destructivas salvo que el usuario lo pida explicitamente.";
-      if (S.workspace.fullAccess) s += "\nControl de escritorio tambien disponible con Full Access: puedes usar {\"type\":\"desktopAction\",\"action\":\"openPath\",\"path\":\"C:/ruta\"}, {\"type\":\"desktopAction\",\"action\":\"openUrl\",\"url\":\"https://...\"}, {\"type\":\"desktopAction\",\"action\":\"openScreenshotSettings\"} (macOS Screen Recording pane), {\"type\":\"desktopAction\",\"action\":\"openAccessibilitySettings\"} (macOS Accessibility pane; required for mouse/keyboard/AX), {\"type\":\"desktopAction\",\"action\":\"moveMouse\",\"x\":500,\"y\":300}, {\"type\":\"desktopAction\",\"action\":\"click\",\"x\":500,\"y\":300}, {\"type\":\"desktopAction\",\"action\":\"clickAx\",\"role\":\"button\",\"title\":\"Save\"} (Windows UIA + macOS AX role+title; aliases name/label; optional process/index/match=contains|exact), {\"type\":\"desktopAction\",\"action\":\"listAx\",\"role\":\"button\",\"title\":\"OK\",\"limit\":20} (Windows UIA + macOS discover matches), {\"type\":\"desktopAction\",\"action\":\"focusAx\",\"role\":\"textfield\",\"title\":\"Name\"} (Windows UIA + macOS focus match), {\"type\":\"desktopAction\",\"action\":\"setValueAx\",\"role\":\"textfield\",\"title\":\"Name\",\"value\":\"...\"} (Windows UIA ValuePattern + macOS set AX value; aliases setValue/text; prefer AXTextField/Edit), {\"type\":\"desktopAction\",\"action\":\"toggleAx\",\"role\":\"checkbox\",\"title\":\"Dark Mode\",\"checked\":true} (Windows UIA TogglePattern + macOS toggle; omit checked to flip; aliases state/on), {\"type\":\"desktopAction\",\"action\":\"selectAx\",\"role\":\"menuitem\",\"title\":\"Copy\"} (Windows UIA SelectionItem + macOS select/click match), {\"type\":\"desktopAction\",\"action\":\"menuAx\",\"menu\":\"File\",\"item\":\"Save\"} (Windows UIA ExpandCollapse + macOS menu bar; optional submenu/submenus/process), {\"type\":\"desktopAction\",\"action\":\"menuAx\",\"path\":[\"File\",\"Export\",\"PDF\"]} (Windows UIA + macOS nested menu path; aliases menuPath or \"File > Export > PDF\"), {\"type\":\"desktopAction\",\"action\":\"typeText\",\"text\":\"...\"}, {\"type\":\"desktopAction\",\"action\":\"hotkey\",\"keys\":\"^s\"} (tambien cmd+s / {ENTER}), {\"type\":\"desktopAction\",\"action\":\"wait\",\"ms\":1000}. Prefer role+title targeting when you know a control title: clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx on Windows (UIA) and macOS (AX); coordinates when targeting misses. Windows + macOS (macOS Accessibility) + Linux (moveMouse/click via xdotool on X11/XWayland or ydotool on Wayland/uinput; typeText/hotkey via xdotool or Wayland wtype/ydotool; XDOTOOL_MISSING/WTYPE_MISSING/YDOTOOL_MISSING/LINUX_UI_NO_DISPLAY if unavailable; revisa envInfo.ydotoolStack (socket/systemd --user/uinput/input-group ready=ok|partial|missing; si systemd.failed, lastExit+journal) y ydotoolStackSummary cuando ydotool falle; si el usuario pide reiniciar ydotoold usa {\"type\":\"desktopAction\",\"action\":\"restartYdotoold\",\"confirm\":true} (Full Access + confirm obligatorio; Linux systemd --user); si el unit está inactive/disabled usa {\"type\":\"desktopAction\",\"action\":\"enableYdotoold\",\"confirm\":true} (systemctl --user enable --now; Full Access + confirm); clickAx unsupported on Linux). Si falla con MACOS_ACCESSIBILITY_DENIED, ofrece openAccessibilitySettings y reiniciar. AX_NOT_FOUND → listAx o amplia title/process; AX_SET_VALUE_FAILED → focusAx + typeText; AX_MENU_NOT_FOUND → verifica menu/item.";
+      if (S.workspace.fullAccess) s += "\nControl de escritorio tambien disponible con Full Access: puedes usar {\"type\":\"desktopAction\",\"action\":\"openPath\",\"path\":\"C:/ruta\"}, {\"type\":\"desktopAction\",\"action\":\"openUrl\",\"url\":\"https://...\"}, {\"type\":\"desktopAction\",\"action\":\"openScreenshotSettings\"} (macOS Screen Recording pane), {\"type\":\"desktopAction\",\"action\":\"openAccessibilitySettings\"} (macOS Accessibility pane; required for mouse/keyboard/AX), {\"type\":\"desktopAction\",\"action\":\"moveMouse\",\"x\":500,\"y\":300}, {\"type\":\"desktopAction\",\"action\":\"click\",\"x\":500,\"y\":300}, {\"type\":\"desktopAction\",\"action\":\"clickAx\",\"role\":\"button\",\"title\":\"Save\"} (Windows UIA + macOS AX role+title; aliases name/label; optional process/index/match=contains|exact), {\"type\":\"desktopAction\",\"action\":\"listAx\",\"role\":\"button\",\"title\":\"OK\",\"limit\":20} (Windows UIA + macOS discover matches), {\"type\":\"desktopAction\",\"action\":\"focusAx\",\"role\":\"textfield\",\"title\":\"Name\"} (Windows UIA + macOS focus match), {\"type\":\"desktopAction\",\"action\":\"setValueAx\",\"role\":\"textfield\",\"title\":\"Name\",\"value\":\"...\"} (Windows UIA ValuePattern + macOS set AX value; aliases setValue/text; prefer AXTextField/Edit), {\"type\":\"desktopAction\",\"action\":\"toggleAx\",\"role\":\"checkbox\",\"title\":\"Dark Mode\",\"checked\":true} (Windows UIA TogglePattern + macOS toggle; omit checked to flip; aliases state/on), {\"type\":\"desktopAction\",\"action\":\"selectAx\",\"role\":\"menuitem\",\"title\":\"Copy\"} (Windows UIA SelectionItem + macOS select/click match), {\"type\":\"desktopAction\",\"action\":\"menuAx\",\"menu\":\"File\",\"item\":\"Save\"} (Windows UIA ExpandCollapse + macOS menu bar; optional submenu/submenus/process), {\"type\":\"desktopAction\",\"action\":\"menuAx\",\"path\":[\"File\",\"Export\",\"PDF\"]} (Windows UIA + macOS nested menu path; aliases menuPath or \"File > Export > PDF\"), {\"type\":\"desktopAction\",\"action\":\"typeText\",\"text\":\"...\"}, {\"type\":\"desktopAction\",\"action\":\"hotkey\",\"keys\":\"^s\"} (tambien cmd+s / {ENTER}), {\"type\":\"desktopAction\",\"action\":\"wait\",\"ms\":1000}. Prefer role+title targeting when you know a control title: clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx on Windows (UIA) and macOS (AX); coordinates when targeting misses. Windows + macOS (macOS Accessibility) + Linux (moveMouse/click via xdotool on X11/XWayland or ydotool on Wayland/uinput; typeText/hotkey via xdotool or Wayland wtype/ydotool; XDOTOOL_MISSING/WTYPE_MISSING/YDOTOOL_MISSING/LINUX_UI_NO_DISPLAY if unavailable; revisa envInfo.ydotoolStack (socket/systemd --user/uinput/input-group ready=ok|partial|missing; si systemd.failed, lastExit+journal) y ydotoolStackSummary cuando ydotool falle; si el usuario pide reiniciar ydotoold usa {\"type\":\"desktopAction\",\"action\":\"restartYdotoold\",\"confirm\":true} (Full Access + confirm obligatorio; Linux systemd --user; opcional timeoutMs/socketWaitMs 0-15000 para la espera del socket, 0=skip); si el unit está inactive/disabled usa {\"type\":\"desktopAction\",\"action\":\"enableYdotoold\",\"confirm\":true} (systemctl --user enable --now; Full Access + confirm; mismo timeoutMs/socketWaitMs opcional); clickAx unsupported on Linux). Si falla con MACOS_ACCESSIBILITY_DENIED, ofrece openAccessibilitySettings y reiniciar. AX_NOT_FOUND → listAx o amplia title/process; AX_SET_VALUE_FAILED → focusAx + typeText; AX_MENU_NOT_FOUND → verifica menu/item.";
     }
     s += "\n\nSi el usuario adjunta una app, acceso directo, sitio web, video, carpeta o captura como referencia y pide crear algo parecido, sigue este flujo: 1) identifica la referencia con los metadatos disponibles; 2) infiere funciones principales; 3) si falta informacion, di que buscarias/verificarias detalles; 4) disena una version original y gratuita para el usuario; 5) propone arquitectura y archivos; 6) si hay Workspace/Full Access, guia la creacion/edicion de archivos. No copies marcas, logos, assets privados ni codigo propietario.";
     if (isBuildAppRequest(userText)) {
@@ -5272,7 +5283,9 @@ body{
     var r = await api.desktopAction({
       action: "restartYdotoold",
       confirm: true,
-      unit: unit
+      unit: unit,
+      timeoutMs: currentYdotoolSocketWaitBudgetMs(),
+      socketWaitMs: currentYdotoolSocketWaitBudgetMs()
     }).catch(function (e) {
       return { ok: false, error: String(e.message || e) };
     });
@@ -5326,7 +5339,9 @@ body{
     var r = await api.desktopAction({
       action: "enableYdotoold",
       confirm: true,
-      unit: unit
+      unit: unit,
+      timeoutMs: currentYdotoolSocketWaitBudgetMs(),
+      socketWaitMs: currentYdotoolSocketWaitBudgetMs()
     }).catch(function (e) {
       return { ok: false, error: String(e.message || e) };
     });
@@ -5372,6 +5387,27 @@ body{
     if (!(sd && sd.systemctl && sd.busOk !== false && !sd.notFound && sd.unit)) return false;
     if (sd.active && sd.enabled) return false;
     return true;
+  }
+  function ydotoolSocketWaitBudgetMaxMs() {
+    var m = S.envInfo && Number(S.envInfo.ydotoolSocketWaitMaxMs);
+    return (isFinite(m) && m > 0) ? Math.floor(m) : 15000;
+  }
+  function normalizeYdotoolSocketWaitBudgetMs(raw) {
+    var n = parseInt(raw, 10);
+    if (!isFinite(n)) n = 4000;
+    if (n < 0) n = 0;
+    var max = ydotoolSocketWaitBudgetMaxMs();
+    if (n > max) n = max;
+    return n;
+  }
+  function formatYdotoolSocketWaitBudgetLabel(rawMs) {
+    var ms = normalizeYdotoolSocketWaitBudgetMs(rawMs);
+    if (ms <= 0) return "0s (skip wait)";
+    var sec = ms / 1000;
+    return (sec % 1 === 0 ? String(sec) : sec.toFixed(1)) + "s";
+  }
+  function currentYdotoolSocketWaitBudgetMs() {
+    return normalizeYdotoolSocketWaitBudgetMs(S.ydotoolSocketWaitMs);
   }
   async function openScreenshotSettingsPane() {
     var api = localApi();
@@ -7326,6 +7362,13 @@ body{
             }
             h += '</div>';
           }
+          var waitMs = currentYdotoolSocketWaitBudgetMs();
+          var waitMax = ydotoolSocketWaitBudgetMaxMs();
+          h += '<div class="field" style="margin-bottom:10px" data-ydotool-socket-wait="1">';
+          h += '<label>' + esc(t("accessYdotoolSocketWait")) + '</label>';
+          h += '<div class="range-row"><input data-field="ydotoolSocketWaitMs" type="range" min="0" max="' + waitMax + '" step="500" value="' + waitMs + '"/><span class="range-val" id="ydotoolwaitval">' + esc(formatYdotoolSocketWaitBudgetLabel(waitMs)) + '</span></div>';
+          h += '<div class="note">' + esc(t("accessYdotoolSocketWaitD")) + '</div>';
+          h += '</div>';
           h += '<div class="workspace-actions" style="margin-bottom:10px">';
           h += '<button class="mini-btn" data-act="refresh-ydotool-stack">' + icon("refresh", 14) + ' ' + esc(t("accessYdotoolRefresh")) + '</button>';
           if (guide && guide.canEnableYdotoold) {
@@ -8043,7 +8086,7 @@ body{
     var pctx = el.getAttribute("data-proj-ctx");
     if (pctx) { setProjectContext(pctx, el.value); return; }
     var f = el.getAttribute("data-field");
-    if (f) { setField(f, el.value); if (f === "cmdPaletteQuery") { S.cmdPaletteIdx = 0; render(); return; } if (f.indexOf("cloud.") === 0) { saveState(); return; } if (f === "temp") { S.temp = parseFloat(el.value); var tv = document.getElementById("tempval"); if (tv) tv.textContent = S.temp.toFixed(1); } if (f === "maxHistory") { S.maxHistory = parseInt(el.value, 10) || 40; var mh = document.getElementById("maxhistval"); if (mh) mh.textContent = S.maxHistory; } if (f === "convSearch") { render(); return; } if (f.indexOf("keys.") === 0 || f.indexOf("local.") === 0 || f === "aiName" || f === "memory" || f === "userRules") { saveState(); if (f === "local.ollamaBase" || f === "local.lmBase") scheduleProbeLocalProviders(); } return; }
+    if (f) { setField(f, el.value); if (f === "cmdPaletteQuery") { S.cmdPaletteIdx = 0; render(); return; } if (f.indexOf("cloud.") === 0) { saveState(); return; } if (f === "temp") { S.temp = parseFloat(el.value); var tv = document.getElementById("tempval"); if (tv) tv.textContent = S.temp.toFixed(1); } if (f === "maxHistory") { S.maxHistory = parseInt(el.value, 10) || 40; var mh = document.getElementById("maxhistval"); if (mh) mh.textContent = S.maxHistory; } if (f === "ydotoolSocketWaitMs") { S.ydotoolSocketWaitMs = normalizeYdotoolSocketWaitBudgetMs(el.value); var sw = document.getElementById("ydotoolwaitval"); if (sw) sw.textContent = formatYdotoolSocketWaitBudgetLabel(S.ydotoolSocketWaitMs); saveState(); return; } if (f === "convSearch") { render(); return; } if (f.indexOf("keys.") === 0 || f.indexOf("local.") === 0 || f === "aiName" || f === "memory" || f === "userRules") { saveState(); if (f === "local.ollamaBase" || f === "local.lmBase") scheduleProbeLocalProviders(); } return; }
     if (el.id === "composer") { S.input = el.value; checkAtPicker(el.value); el.style.height = "auto"; el.style.height = Math.min(el.scrollHeight, 160) + "px"; }
   }
   function onChange(e) {

@@ -74,6 +74,11 @@ const {
   summarizeYdotoolStack,
   formatYdotoolStackNote,
   waitForYdotoolSocketReady,
+  YDOTOOL_SOCKET_WAIT_DEFAULT_MS,
+  YDOTOOL_SOCKET_WAIT_MAX_MS,
+  normalizeYdotoolSocketWaitBudgetMs,
+  pickYdotoolSocketWaitTimeoutMs,
+  resolveYdotoolSocketWaitOptsFromBudget,
   canRestartYdotooldSystemdUnit,
   canEnableNowYdotooldSystemdUnit,
   resolveYdotooldSystemdRestartUnit,
@@ -303,12 +308,23 @@ function cancelAllTrackedExecs() {
 /**
  * After systemctl restart/enable --now, poll ydotoolStack until the ydotoold
  * socket appears (or the wait budget expires). Stop/cancelExec aborts the wait.
+ * Accepts Settings/agent budget via timeoutMs / socketWaitMs / waitMs /
+ * ydotoolSocketWaitMs (0 = skip wait / probe once).
  */
 async function probeYdotoolStackAfterDaemonChange(opts = {}) {
   ydotoolSocketWaitCanceled = false;
+  const picked = pickYdotoolSocketWaitTimeoutMs(opts);
+  const budgetOpts = resolveYdotoolSocketWaitOptsFromBudget(
+    picked != null ? picked : YDOTOOL_SOCKET_WAIT_DEFAULT_MS,
+    {
+      intervalMs: opts.intervalMs,
+      maxAttempts: opts.maxAttempts,
+      wait: opts.wait
+    }
+  );
   const out = await waitForYdotoolSocketReady(
     () => probeYdotoolStack(true),
-    Object.assign({}, opts, {
+    Object.assign({}, opts, budgetOpts, {
       isCanceled: () => ydotoolSocketWaitCanceled
     })
   );
@@ -1814,7 +1830,7 @@ async function restartYdotooldSystemdUnit(opts = {}) {
   // systemctl may return before ydotoold rebinds its socket — wait/retry briefly.
   const probed = (result.canceled || result.timedOut || (result.code && result.code !== 0))
     ? { stack: await probeYdotoolStack(true), socketWait: null }
-    : await probeYdotoolStackAfterDaemonChange();
+    : await probeYdotoolStackAfterDaemonChange(opts || {});
   return summarizeYdotooldSystemdRestartResult(result, {
     linux: true,
     confirm: true,
@@ -1936,7 +1952,7 @@ async function enableYdotooldSystemdUnit(opts = {}) {
   // enable --now often races the first socket bind — wait/retry before reporting stack.
   const probed = (result.canceled || result.timedOut || (result.code && result.code !== 0))
     ? { stack: await probeYdotoolStack(true), socketWait: null }
-    : await probeYdotoolStackAfterDaemonChange();
+    : await probeYdotoolStackAfterDaemonChange(opts || {});
   return summarizeYdotooldSystemdEnableNowResult(result, {
     linux: true,
     confirm: true,
@@ -3225,7 +3241,7 @@ const ORACLE_BUILTIN_MCP_TOOLS = [
   { name: "git_commit", description: "Commit git (Full Access; stagedOnly omite add -A; amend=true → --amend; noEdit con amend; AMEND_PUBLISHED si HEAD ya esta en upstream (usa forceAmend solo con OK del usuario); errores tipados NO_STAGED/AMEND_NOOP/AMEND_PUBLISHED/NOTHING_TO_COMMIT; sin push)", server: "oracle-builtin" },
   { name: "git_stash", description: "git stash list/show/push/pop/apply/drop/branch/rename (mutaciones: Full Access; apply/pop restoreIndex=--index; branch=stash branch; rename=store+drop; sin push remoto)", server: "oracle-builtin" },
   { name: "cancel_exec", description: "Cancelar comandos locales en curso", server: "oracle-builtin" },
-  { name: "desktop_action", description: "Control de escritorio (Full Access; openPath/openUrl/wait + restartYdotoold(confirm:true) + enableYdotoold(confirm:true, inactive/not-enabled) Linux systemd --user + moveMouse/click/typeText/hotkey en Windows/macOS/Linux(xdotool X11/XWayland; wtype/ydotool en Wayland; ydotool también moveMouse/click); clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx Windows UIA + macOS AX; menuAx nested path via ExpandCollapse/AX; macOS requiere Accessibility; Linux mouse: xdotool+DISPLAY o ydotool+ydotoold; teclado Wayland: wtype/ydotool)", server: "oracle-builtin" },
+  { name: "desktop_action", description: "Control de escritorio (Full Access; openPath/openUrl/wait + restartYdotoold(confirm:true, optional timeoutMs/socketWaitMs 0-15000) + enableYdotoold(confirm:true, inactive/not-enabled, optional timeoutMs/socketWaitMs) Linux systemd --user + moveMouse/click/typeText/hotkey en Windows/macOS/Linux(xdotool X11/XWayland; wtype/ydotool en Wayland; ydotool también moveMouse/click); clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx Windows UIA + macOS AX; menuAx nested path via ExpandCollapse/AX; macOS requiere Accessibility; Linux mouse: xdotool+DISPLAY o ydotool+ydotoold; teclado Wayland: wtype/ydotool)", server: "oracle-builtin" },
   { name: "open_preview", description: "Servir carpeta estatica y abrir navegador", server: "oracle-builtin" },
   { name: "http_request", description: "HTTP GET/POST generico con timeout + cancel (Stop)", server: "oracle-builtin" },
   { name: "download_file", description: "Descargar URL al workspace (Full Access)", server: "oracle-builtin" },
@@ -3286,7 +3302,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.75",
+          version: "2.9.76",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -3648,7 +3664,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.75",
+      version: "2.9.76",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,
@@ -4096,7 +4112,10 @@ ipcMain.handle("system:envInfo", async () => {
       && canEnableNowYdotooldSystemdUnit(ydotoolStack.systemd)
     )
       ? resolveYdotooldSystemdRestartUnit(ydotoolStack.systemd.unit)
-      : ""
+      : "",
+    ydotoolSocketWaitDefaultMs: YDOTOOL_SOCKET_WAIT_DEFAULT_MS,
+    ydotoolSocketWaitMaxMs: YDOTOOL_SOCKET_WAIT_MAX_MS,
+    ydotoolSocketWaitMs: normalizeYdotoolSocketWaitBudgetMs(YDOTOOL_SOCKET_WAIT_DEFAULT_MS)
   };
 });
 
