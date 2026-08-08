@@ -36,6 +36,8 @@ const {
   normalizeMacosAxMenuPath,
   normalizeMacosAxMatchMode,
   resolveMacosAxNamedFilter,
+  resolveMacosAxEnabledFilter,
+  resolveMacosAxVisibleFilter,
   formatMacosAxQueryLabel,
   resolveMacosAxQuery,
   buildMacosAxScript,
@@ -3847,6 +3849,35 @@ check("normalizeMacosAxMatchMode + named filter + query label", () => {
   );
 });
 
+check("resolveMacosAxEnabled/Visible filters + query label", () => {
+  assert.strictEqual(resolveMacosAxEnabledFilter({}), null);
+  assert.strictEqual(resolveMacosAxEnabledFilter({ enabledOnly: true }), true);
+  assert.strictEqual(resolveMacosAxEnabledFilter({ disabledOnly: true }), false);
+  assert.strictEqual(resolveMacosAxEnabledFilter({ isEnabled: false }), false);
+  assert.strictEqual(resolveMacosAxEnabledFilter({ enabled: true }, "list"), true);
+  assert.strictEqual(resolveMacosAxEnabledFilter({ enabled: true }, "toggle"), null);
+  assert.strictEqual(resolveMacosAxEnabledFilter({ enabledOnly: true, enabled: false }, "toggle"), true);
+  assert.strictEqual(resolveMacosAxVisibleFilter({}), null);
+  assert.strictEqual(resolveMacosAxVisibleFilter({ visibleOnly: true }), true);
+  assert.strictEqual(resolveMacosAxVisibleFilter({ hiddenOnly: true }), false);
+  assert.strictEqual(resolveMacosAxVisibleFilter({ isVisible: 0 }), false);
+  assert.strictEqual(resolveMacosAxVisibleFilter({ offscreenOnly: true }), false);
+  assert.strictEqual(
+    formatMacosAxQueryLabel({
+      role: "AXButton",
+      title: "Save",
+      named: true,
+      enabled: true,
+      visible: true
+    }),
+    'role=AXButton title="Save" named enabled visible'
+  );
+  assert.strictEqual(
+    formatMacosAxQueryLabel({ role: "AXButton", enabled: false, visible: false }),
+    "role=AXButton disabled hidden"
+  );
+});
+
 check("resolveMacosAxQuery requires role or title and accepts aliases", () => {
   const bad = resolveMacosAxQuery({});
   assert.strictEqual(bad.ok, false);
@@ -3857,6 +3888,8 @@ check("resolveMacosAxQuery requires role or title and accepts aliases", () => {
   assert.strictEqual(browse.role, "");
   assert.strictEqual(browse.title, "");
   assert.strictEqual(browse.named, true);
+  assert.strictEqual(browse.enabled, null);
+  assert.strictEqual(browse.visible, null);
   assert.strictEqual(browse.process, "TextEdit");
   const q = resolveMacosAxQuery({ action: "listAx", role: "button", name: "Save", process: "TextEdit", index: 1 });
   assert.strictEqual(q.ok, true);
@@ -3867,6 +3900,41 @@ check("resolveMacosAxQuery requires role or title and accepts aliases", () => {
   assert.strictEqual(q.index, 1);
   assert.strictEqual(q.match, "contains");
   assert.strictEqual(q.named, false);
+  const filtered = resolveMacosAxQuery({
+    action: "listAx",
+    role: "button",
+    enabledOnly: true,
+    visibleOnly: true,
+    named: true
+  });
+  assert.strictEqual(filtered.ok, true);
+  assert.strictEqual(filtered.enabled, true);
+  assert.strictEqual(filtered.visible, true);
+  const disabledHidden = resolveMacosAxQuery({
+    action: "clickAx",
+    title: "OK",
+    disabledOnly: true,
+    hiddenOnly: true
+  });
+  assert.strictEqual(disabledHidden.enabled, false);
+  assert.strictEqual(disabledHidden.visible, false);
+  const toggleEnabledAlias = resolveMacosAxQuery({
+    action: "toggleAx",
+    role: "checkbox",
+    title: "Dark",
+    enabled: true
+  });
+  assert.strictEqual(toggleEnabledAlias.toggleState, 1);
+  assert.strictEqual(toggleEnabledAlias.enabled, null);
+  const toggleEnabledOnly = resolveMacosAxQuery({
+    action: "toggleAx",
+    role: "checkbox",
+    title: "Dark",
+    enabledOnly: true,
+    checked: false
+  });
+  assert.strictEqual(toggleEnabledOnly.toggleState, 0);
+  assert.strictEqual(toggleEnabledOnly.enabled, true);
   const exact = resolveMacosAxQuery({ title: "OK", match: "exact" });
   assert.strictEqual(exact.ok, true);
   assert.strictEqual(exact.match, "exact");
@@ -3995,6 +4063,26 @@ check("buildMacosAxScript emits System Events AX search + click/list/focus/setva
   assert.match(browse, /set matchRole to ""/);
   assert.match(browse, /set matchTitle to ""/);
   assert.match(browse, /set requireNamed to true/);
+  const filtered = buildMacosAxScript("list", {
+    role: "AXButton",
+    named: true,
+    enabled: true,
+    visible: true,
+    limit: 10
+  });
+  assert.match(filtered, /set enabledFilter to 1/);
+  assert.match(filtered, /set visibleFilter to 1/);
+  assert.match(filtered, /enabled of e/);
+  assert.match(filtered, /visible of e/);
+  assert.match(filtered, /enFlag/);
+  assert.match(filtered, /visFlag/);
+  const disabledScript = buildMacosAxScript("click", {
+    title: "OK",
+    enabled: false,
+    visible: false
+  });
+  assert.match(disabledScript, /set enabledFilter to 0/);
+  assert.match(disabledScript, /set visibleFilter to 0/);
   const focus = buildMacosAxScript("focus", { role: "AXTextField", title: "Name" });
   assert.match(focus, /set axAction to "focus"/);
   assert.match(focus, /set focused of target to true/);
@@ -4054,6 +4142,13 @@ check("buildMacosAxScript emits System Events AX search + click/list/focus/setva
 });
 
 check("parseMacosAxScriptOutput + summarizeMacosAxResult", () => {
+  const parsedFlags = parseMacosAxScriptOutput(
+    "AX_HIT\t0\tAXButton\tSave\tSave button\t1\t1\nAX_HIT\t1\tAXButton\tCancel\t\t0\t0\nAX_DONE\t2\n"
+  );
+  assert.strictEqual(parsedFlags.hits[0].enabled, true);
+  assert.strictEqual(parsedFlags.hits[0].visible, true);
+  assert.strictEqual(parsedFlags.hits[1].enabled, false);
+  assert.strictEqual(parsedFlags.hits[1].visible, false);
   const parsed = parseMacosAxScriptOutput(
     "AX_HIT\t0\tAXButton\tSave\tSave button\nAX_HIT\t1\tAXButton\tCancel\t\nAX_CLICKED\t0\tAXButton\tSave\nAX_DONE\t2\n"
   );
@@ -4162,6 +4257,15 @@ check("parseMacosAxScriptOutput + summarizeMacosAxResult", () => {
     describeMacosAxFailure("AX_NOT_FOUND", "x", { role: "AXButton", named: true }).includes("named"),
     true
   );
+  assert.match(
+    describeMacosAxFailure("AX_NOT_FOUND", "x", { role: "AXButton", enabled: true, visible: true }),
+    /enabled/
+  );
+  assert.match(
+    describeMacosAxFailure("AX_NOT_FOUND", "x", { role: "AXButton", enabled: true, visible: true }),
+    /visible/
+  );
+  assert.match(describeMacosAxFailure("AX_NOT_FOUND", "x"), /enabledOnly\/disabledOnly/);
   const setFail = summarizeMacosAxResult(
     { code: 1, stdout: "", stderr: 'execution error: AX_SET_VALUE_FAILED (-2700)' },
     { type: "setValueAx" }
@@ -4310,6 +4414,27 @@ check("Windows UIA role map + query + script protocol for click/list/focus/setVa
   const browseScript = buildWindowsUiaScript("list", browseQ);
   assert.match(browseScript, /\$wantTitle=''/);
   assert.match(browseScript, /\$requireNamed=\$true/);
+  const enVisQ = resolveWindowsUiaQuery({
+    action: "listAx",
+    role: "button",
+    enabledOnly: true,
+    visibleOnly: true,
+    named: true
+  });
+  assert.strictEqual(enVisQ.enabled, true);
+  assert.strictEqual(enVisQ.visible, true);
+  const enVisScript = buildWindowsUiaScript("list", enVisQ);
+  assert.match(enVisScript, /\$enabledFilter=1/);
+  assert.match(enVisScript, /\$visibleFilter=1/);
+  assert.match(enVisScript, /IsEnabled/);
+  assert.match(enVisScript, /IsOffscreen/);
+  assert.match(enVisScript, /\$h\.Enabled/);
+  const disHidScript = buildWindowsUiaScript(
+    "click",
+    resolveWindowsUiaQuery({ action: "clickAx", title: "OK", disabledOnly: true, hiddenOnly: true })
+  );
+  assert.match(disHidScript, /\$enabledFilter=0/);
+  assert.match(disHidScript, /\$visibleFilter=0/);
   const menuPrefix = buildWindowsUiaMenuScript({
     path: ["File", "Save"],
     match: "startsWith"
