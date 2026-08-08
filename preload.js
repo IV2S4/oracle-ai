@@ -42,6 +42,8 @@ contextBridge.exposeInMainWorld("oracleLocal", {
   gitFetch: (opts) => ipcRenderer.invoke("git:fetch", opts || {}),
   gitStash: (opts) => ipcRenderer.invoke("git:stash", opts || {}),
   desktopAction: (opts) => ipcRenderer.invoke("desktop:action", opts || {}),
+  setDesktopMouseClampRegion: (region) => ipcRenderer.invoke("desktop:setMouseClampRegion", region),
+  getDesktopMouseClampRegion: () => ipcRenderer.invoke("desktop:getMouseClampRegion"),
   captureScreenshot: () => ipcRenderer.invoke("desktop:screenshot"),
   importPaths: (paths) => ipcRenderer.invoke("workspace:importPaths", paths || []),
   importFiles: (files) => ipcRenderer.invoke("workspace:importPaths", pathsFromFiles(files)),

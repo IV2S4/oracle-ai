@@ -99,6 +99,7 @@ const {
   normalizeDesktopMouseClampRegionPreference,
   formatDesktopMouseClampRegionLabel,
   applyDesktopMouseClampRegionDefault,
+  summarizeDesktopMouseClampRegionPreference,
   summarizeDesktopRectUnion,
   pickDesktopMouseClampBounds,
   normalizeDesktopMouseButton,
@@ -1153,6 +1154,23 @@ check("Settings clampRegion preference / apply default", () => {
   assert.strictEqual(appliedDefault.clampRegion, "bounds");
   assert.strictEqual(resolveDesktopMouseClampRegion(appliedWa), "workArea");
   assert.strictEqual(resolveDesktopMouseClampRegion(appliedKeep), "bounds");
+  const sumWa = summarizeDesktopMouseClampRegionPreference("usable");
+  assert.strictEqual(sumWa.ok, true);
+  assert.strictEqual(sumWa.desktopMouseClampRegion, "workArea");
+  assert.strictEqual(sumWa.desktopMouseClampRegionDefault, "bounds");
+  assert.strictEqual(sumWa.label, "workArea (usable)");
+  const sumBounds = summarizeDesktopMouseClampRegionPreference("full");
+  assert.strictEqual(sumBounds.desktopMouseClampRegion, "bounds");
+  assert.strictEqual(sumBounds.label, "full bounds");
+  // MCP/main apply path: preference workArea fills omitted clampRegion
+  const mcpApplied = applyDesktopMouseClampRegionDefault({ action: "moveMouse", x: 10, y: 20 }, sumWa.desktopMouseClampRegion);
+  assert.strictEqual(mcpApplied.clampRegion, "workArea");
+  // Explicit MCP opt still wins over synced preference
+  const mcpExplicit = applyDesktopMouseClampRegionDefault(
+    { action: "click", clampRegion: "bounds" },
+    sumWa.desktopMouseClampRegion
+  );
+  assert.strictEqual(mcpExplicit.clampRegion, "bounds");
 });
 
 check("workArea clamp region / usable bounds targeting", () => {
