@@ -86,11 +86,19 @@ const {
   normalizeDesktopDisplayName,
   normalizeDesktopDisplayScaleFactor,
   formatDesktopDisplayScaleSuffix,
+  normalizeDesktopDisplayRotation,
+  formatDesktopDisplayRotationSuffix,
+  normalizeDesktopDisplayInternal,
+  formatDesktopDisplayInternalLabel,
+  matchDesktopDisplayByInternal,
+  matchDesktopDisplayByRotation,
   formatDesktopDisplayChip,
   buildDesktopDisplayChips,
   formatDesktopDisplaysDetailSummary,
   formatDesktopDisplayKnownList,
   matchDesktopDisplayByName,
+  resolveDesktopMouseInternalWant,
+  resolveDesktopMouseRotationWant,
   normalizeDesktopRect,
   normalizeDesktopDisplayWorkArea,
   resolveDesktopMouseClampRegion,
@@ -1530,6 +1538,99 @@ check("display name + scaleFactor helpers / Settings chips", () => {
   const missing = resolveDesktopMouseDisplayTarget({ display: "nope-monitor" }, bounds);
   assert.strictEqual(missing.ok, false);
   assert.match(missing.error, /HDMI-1/);
+});
+
+check("display rotation + internal flags / exotic targeting", () => {
+  assert.strictEqual(normalizeDesktopDisplayRotation(90), 90);
+  assert.strictEqual(normalizeDesktopDisplayRotation("rot180"), 180);
+  assert.strictEqual(normalizeDesktopDisplayRotation("270deg"), 270);
+  assert.strictEqual(normalizeDesktopDisplayRotation("nope", null), null);
+  assert.strictEqual(formatDesktopDisplayRotationSuffix(0), "");
+  assert.strictEqual(formatDesktopDisplayRotationSuffix(90), "rot90");
+  assert.strictEqual(normalizeDesktopDisplayInternal(true), true);
+  assert.strictEqual(normalizeDesktopDisplayInternal("external"), false);
+  assert.strictEqual(normalizeDesktopDisplayInternal("built-in"), true);
+  assert.strictEqual(normalizeDesktopDisplayInternal("maybe"), null);
+  assert.strictEqual(formatDesktopDisplayInternalLabel(true), "internal");
+  assert.strictEqual(formatDesktopDisplayInternalLabel(false), "external");
+  assert.strictEqual(resolveDesktopMouseInternalWant({ internal: true }), true);
+  assert.strictEqual(resolveDesktopMouseInternalWant({ external: true }), false);
+  assert.strictEqual(resolveDesktopMouseInternalWant({ builtin: true }), true);
+  assert.strictEqual(resolveDesktopMouseRotationWant({ rotation: "rot90" }), 90);
+  assert.strictEqual(resolveDesktopMouseRotationWant({}), null);
+  assert.strictEqual(hasExplicitDesktopMouseDisplayTarget({ internal: true }), true);
+  assert.strictEqual(hasExplicitDesktopMouseDisplayTarget({ rotation: 90 }), true);
+  assert.strictEqual(hasExplicitDesktopMouseDisplayTarget({ x: 1 }), false);
+  const bounds = summarizeDesktopScreenBounds(
+    [
+      {
+        id: 1,
+        label: "Built-in Retina Display",
+        scaleFactor: 2,
+        rotation: 0,
+        internal: true,
+        bounds: { x: 0, y: 0, width: 1512, height: 982 }
+      },
+      {
+        id: 2,
+        name: "HDMI-1",
+        scaleFactor: 1,
+        rotation: 90,
+        internal: false,
+        bounds: { x: -1080, y: 0, width: 1080, height: 1920 }
+      }
+    ],
+    { primaryId: 1 }
+  );
+  assert.strictEqual(bounds.ok, true);
+  assert.strictEqual(bounds.displays[0].internal, true);
+  assert.strictEqual(bounds.displays[0].rotation, 0);
+  assert.strictEqual(bounds.displays[1].internal, false);
+  assert.strictEqual(bounds.displays[1].rotation, 90);
+  assert.match(bounds.chips[0].label, /internal/);
+  assert.doesNotMatch(bounds.chips[0].label, /rot/);
+  assert.match(bounds.chips[1].label, /external/);
+  assert.match(bounds.chips[1].label, /rot90/);
+  assert.match(bounds.detailSummary, /internal/);
+  assert.match(bounds.detailSummary, /rot90/);
+  const known = formatDesktopDisplayKnownList(bounds.displays);
+  assert.match(known, /internal/);
+  assert.match(known, /rot90/);
+  const byInternal = resolveDesktopMouseDisplayTarget({ display: "internal" }, bounds);
+  assert.strictEqual(byInternal.ok, true);
+  assert.strictEqual(byInternal.display.id, 1);
+  const byExternal = resolveDesktopMouseDisplayTarget({ external: true }, bounds);
+  assert.strictEqual(byExternal.ok, true);
+  assert.strictEqual(byExternal.display.id, 2);
+  const byRot = resolveDesktopMouseDisplayTarget({ display: "rot90" }, bounds);
+  assert.strictEqual(byRot.ok, true);
+  assert.strictEqual(byRot.display.id, 2);
+  const byRotOpt = resolveDesktopMouseDisplayTarget({ rotation: 90 }, bounds);
+  assert.strictEqual(byRotOpt.ok, true);
+  assert.strictEqual(byRotOpt.display.id, 2);
+  const ambInternal = matchDesktopDisplayByInternal(true, [
+    { id: 1, internal: true },
+    { id: 2, internal: true }
+  ]);
+  assert.strictEqual(ambInternal.ok, false);
+  assert.strictEqual(ambInternal.ambiguous, true);
+  const resolved = resolveDesktopMouseActionCoords({ x: 10, y: 20 }, bounds, { display: "external" });
+  assert.strictEqual(resolved.ok, true);
+  assert.strictEqual(resolved.x, -1070);
+  assert.strictEqual(resolved.internal, false);
+  assert.strictEqual(resolved.rotation, 90);
+  assert.strictEqual(
+    formatDesktopMouseDisplayOkSuffix(resolved),
+    " [display HDMI-1 relative external rot90]"
+  );
+  const meta = pickDesktopMouseCoordMeta(resolved, { success: true });
+  assert.strictEqual(meta.internal, false);
+  assert.strictEqual(meta.rotation, 90);
+  const applied = applyDesktopMouseDisplayTargetDefault({ action: "click", x: 1, y: 2 }, "internal");
+  assert.strictEqual(applied.display, "internal");
+  const missingRot = resolveDesktopMouseDisplayTarget({ rotation: 180 }, bounds);
+  assert.strictEqual(missingRot.ok, false);
+  assert.match(missingRot.error, /rot180/);
 });
 
 check("buildLinuxXdotool mouse/type/hotkey commands", () => {
