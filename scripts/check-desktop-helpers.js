@@ -43,6 +43,15 @@ const {
   MACOS_AX_VALUE_MAX,
   MACOS_AX_MENU_PATH_MAX,
   MACOS_AX_MENU_PATH_MIN,
+  WINDOWS_UIA_FROM_AX_ROLE,
+  WINDOWS_UIA_MODES,
+  powershellStringLiteral,
+  resolveWindowsUiaControlType,
+  isWindowsUiaModeSupported,
+  resolveWindowsUiaQuery,
+  buildWindowsUiaScript,
+  buildWindowsUiaPowerShellCommand,
+  summarizeWindowsUiaResult,
   isMacosAccessibilityDeniedMessage,
   describeMacosAccessibilityDenied,
   summarizeMacosDesktopUiResult,
@@ -512,6 +521,7 @@ check("describeAccessibilityPermissionGuidance win32 has no deep-link", () => {
   assert.strictEqual(g.kind, "windows-ui");
   assert.strictEqual(g.canOpenSettings, false);
   assert.strictEqual(g.settingsUrl, "");
+  assert.match(g.hint, /clickAx\/listAx\/focusAx|UI Automation/i);
 });
 
 check("describeDesktopUiUnsupported darwin keeps Accessibility URL; linux is Windows/macOS-only", () => {
@@ -526,6 +536,7 @@ check("describeDesktopUiUnsupported darwin keeps Accessibility URL; linux is Win
   assert.strictEqual(linux.ok, false);
   assert.strictEqual(linux.code, "DESKTOP_UI_UNSUPPORTED");
   assert.match(linux.error, /Windows\/macOS/i);
+  assert.match(linux.error, /Windows UIA|clickAx\/listAx\/focusAx/i);
   assert.strictEqual(linux.accessibilitySettingsUrl, undefined);
 });
 
@@ -842,6 +853,117 @@ check("parseMacosAxScriptOutput + summarizeMacosAxResult", () => {
   assert.strictEqual(menuFail.code, "AX_MENU_NOT_FOUND");
   const canceled = summarizeMacosAxResult({ canceled: true, code: 130 }, { type: "listAx" });
   assert.strictEqual(canceled.code, "CANCELED");
+});
+
+check("Windows UIA role map + query + script protocol for clickAx/listAx/focusAx", () => {
+  assert.strictEqual(WINDOWS_UIA_FROM_AX_ROLE.AXButton, "Button");
+  assert.strictEqual(WINDOWS_UIA_FROM_AX_ROLE.AXTextField, "Edit");
+  assert.strictEqual(WINDOWS_UIA_FROM_AX_ROLE.AXCheckBox, "CheckBox");
+  assert.ok(WINDOWS_UIA_MODES.includes("click"));
+  assert.ok(WINDOWS_UIA_MODES.includes("list"));
+  assert.ok(WINDOWS_UIA_MODES.includes("focus"));
+  assert.strictEqual(powershellStringLiteral("a'b"), "'a''b'");
+  assert.strictEqual(resolveWindowsUiaControlType("button").controlType, "Button");
+  assert.strictEqual(resolveWindowsUiaControlType("AXTextField").controlType, "Edit");
+  assert.strictEqual(resolveWindowsUiaControlType("Edit").controlType, "Edit");
+  assert.strictEqual(resolveWindowsUiaControlType("ControlType.Hyperlink").controlType, "Hyperlink");
+  assert.strictEqual(resolveWindowsUiaControlType("not-a-role").error, "BAD_AX_ROLE");
+  assert.strictEqual(isWindowsUiaModeSupported("clickAx"), true);
+  assert.strictEqual(isWindowsUiaModeSupported("listAx"), true);
+  assert.strictEqual(isWindowsUiaModeSupported("focusAx"), true);
+  assert.strictEqual(isWindowsUiaModeSupported("setValueAx"), false);
+  assert.strictEqual(isWindowsUiaModeSupported("menuAx"), false);
+  const unsupported = resolveWindowsUiaQuery({ action: "setValueAx", role: "textfield", title: "Name", value: "x" });
+  assert.strictEqual(unsupported.ok, false);
+  assert.strictEqual(unsupported.code, "AX_UNSUPPORTED");
+  const q = resolveWindowsUiaQuery({
+    action: "clickAx",
+    role: "button",
+    title: "Save",
+    process: "notepad.exe",
+    index: 0,
+    match: "exact"
+  });
+  assert.strictEqual(q.ok, true);
+  assert.strictEqual(q.mode, "click");
+  assert.strictEqual(q.controlType, "Button");
+  assert.strictEqual(q.title, "Save");
+  assert.strictEqual(q.process, "notepad.exe");
+  assert.strictEqual(q.match, "exact");
+  const listQ = resolveWindowsUiaQuery({ action: "listAx", role: "button", title: "OK", limit: 5 });
+  assert.strictEqual(listQ.ok, true);
+  assert.strictEqual(listQ.mode, "list");
+  assert.strictEqual(listQ.controlType, "Button");
+  const focusQ = resolveWindowsUiaQuery({ action: "focusAx", role: "textfield", name: "Name" });
+  assert.strictEqual(focusQ.ok, true);
+  assert.strictEqual(focusQ.mode, "focus");
+  assert.strictEqual(focusQ.controlType, "Edit");
+  const bad = resolveWindowsUiaQuery({});
+  assert.strictEqual(bad.ok, false);
+  assert.strictEqual(bad.code, "BAD_AX_QUERY");
+  const clickScript = buildWindowsUiaScript("click", q);
+  assert.match(clickScript, /UIAutomationClient/);
+  assert.match(clickScript, /Oracle-UiaEmit/);
+  assert.match(clickScript, /AX_CLICKED/);
+  assert.match(clickScript, /AX_HIT/);
+  assert.match(clickScript, /InvokePattern/);
+  assert.match(clickScript, /\$wantType='Button'/);
+  assert.match(clickScript, /ControlType\]::\$wantType/);
+  assert.match(clickScript, /notepad/);
+  const listScript = buildWindowsUiaScript("list", listQ);
+  assert.match(listScript, /\$action='list'/);
+  assert.match(listScript, /if\(\$action -eq 'list'\)\{Oracle-UiaEmit 'AX_DONE'/);
+  const focusScript = buildWindowsUiaScript("focus", focusQ);
+  assert.match(focusScript, /SetFocus/);
+  assert.match(focusScript, /AX_FOCUSED/);
+  const cmd = buildWindowsUiaPowerShellCommand(clickScript);
+  assert.match(cmd, /^powershell -NoProfile -ExecutionPolicy Bypass -Command /);
+  assert.ok(cmd.includes("UIAutomationClient"));
+  const ok = summarizeWindowsUiaResult(
+    {
+      code: 0,
+      stdout: "AX_HIT\t0\tButton\tSave\t\nAX_CLICKED\t0\tButton\tSave\nAX_DONE\t1\n",
+      stderr: ""
+    },
+    { type: "clickAx", controlType: "Button", title: "Save" }
+  );
+  assert.strictEqual(ok.ok, true);
+  assert.strictEqual(ok.engine, "uia");
+  assert.strictEqual(ok.clicked.role, "Button");
+  assert.strictEqual(ok.clicked.name, "Save");
+  const focused = summarizeWindowsUiaResult(
+    {
+      code: 0,
+      stdout: "AX_HIT\t0\tEdit\tName\t\nAX_FOCUSED\t0\tEdit\tName\nAX_DONE\t1\n",
+      stderr: ""
+    },
+    { type: "focusAx", controlType: "Edit", title: "Name" }
+  );
+  assert.strictEqual(focused.ok, true);
+  assert.strictEqual(focused.focused.name, "Name");
+  assert.strictEqual(focused.engine, "uia");
+  const listed = summarizeWindowsUiaResult(
+    {
+      code: 0,
+      stdout: "AX_HIT\t0\tButton\tOK\t\nAX_HIT\t1\tButton\tCancel\t\nAX_DONE\t2\n",
+      stderr: ""
+    },
+    { type: "listAx" }
+  );
+  assert.strictEqual(listed.ok, true);
+  assert.strictEqual(listed.total, 2);
+  assert.strictEqual(listed.hits.length, 2);
+  const missing = summarizeWindowsUiaResult(
+    { code: 1, stdout: "AX_ERROR\tAX_NOT_FOUND\n", stderr: "" },
+    { type: "clickAx" }
+  );
+  assert.strictEqual(missing.ok, false);
+  assert.strictEqual(missing.code, "AX_NOT_FOUND");
+  const canceled = summarizeWindowsUiaResult({ canceled: true, code: 130 }, { type: "listAx" });
+  assert.strictEqual(canceled.code, "CANCELED");
+  assert.match(canceled.error, /Windows UIA/);
+  const timed = summarizeWindowsUiaResult({ timedOut: true, code: 124 }, { type: "focusAx" });
+  assert.strictEqual(timed.code, "TIMEOUT");
 });
 
 check("buildMacosMouseJxaScript flips Y and can click", () => {

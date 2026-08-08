@@ -50,18 +50,19 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Screenshot failure toast | Workspace status + agent lines include **portal/PipeWire stack note** (embedded Stack: / live `waylandCapture` / summary) |
 | Workspace Wayland fail actions | After Wayland screenshot failure, status line offers **Recheck portal / PipeWire** + **Capture screen** retry; **cleared when unrelated workspace status overwrites** via `setWorkspaceStatus` |
 | Desktop mouse/keyboard | **Windows + macOS** (macOS via osascript JXA CGEvent + System Events; Accessibility TCC; `MACOS_ACCESSIBILITY_DENIED`; Linux still `DESKTOP_UI_UNSUPPORTED`) |
-| Desktop AX targeting (macOS) | **`clickAx` / `listAx` / `focusAx` / `setValueAx` / `toggleAx` / `selectAx` / `menuAx`** (System Events; role+title + **nested menu bar `path`** up to 6 segments; optional process/index/match/checked/submenu/**submenus**; typed `AX_*` failures; `AX_UNSUPPORTED` on non-macOS) |
+| Desktop AX / UIA targeting | **macOS AX:** `clickAx` / `listAx` / `focusAx` / `setValueAx` / `toggleAx` / `selectAx` / `menuAx` (nested path). **Windows UIA:** `clickAx` / `listAx` / `focusAx` (role+title; optional process/index/match). setValueAx/toggleAx/selectAx/menuAx still macOS-only (`AX_UNSUPPORTED` on Windows). |
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
-| Smoke tests | `npm run check` (HTML JS + preload API + git incl. **stash branch/rename agent dry-run** + desktop incl. **unzip cancel/timeout** + **macOS mouse/keyboard + AX clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx nested path helpers** + local-model + provider-helpers + web-helpers + **mcp-helpers** callTool + **listTools** + **connect-inside-callTool race** + **stdio force-close** + **process-group kill** + **Windows taskkill /T tree-kill**) |
+| Smoke tests | `npm run check` (HTML JS + preload API + git incl. **stash branch/rename agent dry-run** + desktop incl. **unzip cancel/timeout** + **macOS mouse/keyboard + AX + Windows UIA clickAx/listAx/focusAx helpers** + local-model + provider-helpers + web-helpers + **mcp-helpers** callTool + **listTools** + **connect-inside-callTool race** + **stdio force-close** + **process-group kill** + **Windows taskkill /T tree-kill**) |
 
-## Done this run (v2.9.63)
-- macOS AX `menuAx`: richer **nested menu bar paths** (2–6 segments) via `path` / `menuPath` array or `"File > Export > PDF"` string; also `submenus:[]` with classic `menu`+`item`.
-- Pure helpers: `normalizeMacosAxMenuPath`, `formatMacosAxMenuPath`, `MACOS_AX_MENU_PATH_MIN/MAX`; `buildMacosAxScript` walks nested `menu item`/`menu` chain; `AX_MENU` protocol emits path-order segments; summarize exposes `path` / `pathLabel` / `submenus`.
-- Agent prompt documents nested `path`; terminal OK lines render `"File" → "Export" → "PDF"`.
-- Backward compatible with `menu`+`item`(+ optional single `submenu`).
-- `check:desktop` + preload asserts; version → 2.9.63.
+## Done this run (v2.9.64)
+- Windows UIA role targeting for **`clickAx` / `listAx` / `focusAx`** (parity slice with macOS AX).
+- Pure helpers in `lib/desktop-helpers.js`: `WINDOWS_UIA_FROM_AX_ROLE`, `resolveWindowsUiaControlType`, `resolveWindowsUiaQuery`, `buildWindowsUiaScript`, `buildWindowsUiaPowerShellCommand`, `summarizeWindowsUiaResult`.
+- PowerShell UIAutomation script emits shared `AX_HIT` / `AX_CLICKED` / `AX_FOCUSED` / `AX_DONE` / `AX_ERROR` protocol; Stop cancels via `trackedExec`.
+- `setValueAx` / `toggleAx` / `selectAx` / `menuAx` remain macOS-only (`AX_UNSUPPORTED` on Windows with clear hint).
+- Agent prompt + MCP `desktop_action` copy document Windows UIA + macOS AX; terminal OK lines show `UIA @` when `engine=uia`.
+- `check:desktop` + preload asserts; version → 2.9.64.
 
 ## Next priorities
-1. Optional: Windows UIA role targeting parity (click/list/focus by role+title).
+1. Optional: Windows UIA `setValueAx` / `toggleAx` / `selectAx` (ValuePattern / TogglePattern / SelectionItem) + menu bar helpers.
 2. Keep stash/git dry-run helpers in sync if new stash actions are added.
 3. Surface `setWorkspaceStatus` for any remaining agent-driven workspace status toasts if added later.
