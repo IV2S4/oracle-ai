@@ -188,6 +188,23 @@ const {
   resolveDesktopHotkeyTimesGapMs,
   applyDesktopHotkeyTimesGapDefault,
   summarizeDesktopHotkeyTimesGapPreference,
+  DESKTOP_HOTKEY_SEQUENCE_MAX,
+  DESKTOP_HOTKEY_SEQUENCE_STEP_GAP_MS_DEFAULT,
+  DESKTOP_HOTKEY_SEQUENCE_STEP_GAP_MS_MAX,
+  normalizeDesktopHotkeySequenceStepGapMs,
+  hasExplicitDesktopHotkeySequenceStepGap,
+  resolveDesktopHotkeySequenceStepGapMs,
+  splitDesktopHotkeyKeysString,
+  hasDesktopHotkeySequence,
+  resolveDesktopHotkeyThenTypeText,
+  normalizeDesktopHotkeySequenceStep,
+  formatDesktopHotkeySequenceLabel,
+  normalizeDesktopHotkeySequence,
+  joinShellCommandsWithGap,
+  joinPowerShellCommandsWithGap,
+  buildLinuxDesktopHotkeySequenceCommand,
+  buildWindowsHotkeySequencePowerShell,
+  buildMacosHotkeySequenceCommand,
   expandShellCommandTimes,
   expandPowerShellCommandTimes,
   resolveMacosHotkeyKeyCode,
@@ -2073,6 +2090,107 @@ check("persisted Settings hotkey multi-tap gap helpers", () => {
   const routedGap = buildLinuxDesktopKeyboardCommand("hotkey", { keys: "^z", times: 2, gap: 200 }, "xdotool");
   assert.strictEqual(routedGap.gap, 200);
   assert.match(routedGap.command, /sleep 0\.2/);
+});
+
+check("hotkey chord sequence / chord-then-type helpers", () => {
+  assert.strictEqual(DESKTOP_HOTKEY_SEQUENCE_MAX, 12);
+  assert.strictEqual(DESKTOP_HOTKEY_SEQUENCE_STEP_GAP_MS_DEFAULT, 50);
+  assert.strictEqual(DESKTOP_HOTKEY_SEQUENCE_STEP_GAP_MS_MAX, 2000);
+  assert.strictEqual(normalizeDesktopHotkeySequenceStepGapMs(undefined), 50);
+  assert.strictEqual(normalizeDesktopHotkeySequenceStepGapMs(0), 0);
+  assert.strictEqual(normalizeDesktopHotkeySequenceStepGapMs(100), 100);
+  assert.strictEqual(normalizeDesktopHotkeySequenceStepGapMs(9999), 2000);
+  assert.strictEqual(hasExplicitDesktopHotkeySequenceStepGap({}), false);
+  assert.strictEqual(hasExplicitDesktopHotkeySequenceStepGap({ stepGap: 0 }), true);
+  assert.strictEqual(hasExplicitDesktopHotkeySequenceStepGap({ betweenMs: 100 }), true);
+  assert.strictEqual(resolveDesktopHotkeySequenceStepGapMs({ stepGap: 200 }), 200);
+  assert.strictEqual(resolveDesktopHotkeySequenceStepGapMs({}), 50);
+  assert.deepStrictEqual(splitDesktopHotkeyKeysString("^a → ^c"), ["^a", "^c"]);
+  assert.deepStrictEqual(splitDesktopHotkeyKeysString("ctrl+a -> ctrl+c"), ["ctrl+a", "ctrl+c"]);
+  assert.deepStrictEqual(splitDesktopHotkeyKeysString("^a then ^c"), ["^a", "^c"]);
+  assert.deepStrictEqual(splitDesktopHotkeyKeysString("^s"), ["^s"]);
+  assert.strictEqual(hasDesktopHotkeySequence({ keys: "^s" }), false);
+  assert.strictEqual(hasDesktopHotkeySequence({ keys: ["^a", "^c"] }), true);
+  assert.strictEqual(hasDesktopHotkeySequence({ keys: "^a → ^c" }), true);
+  assert.strictEqual(hasDesktopHotkeySequence({ keys: "^l", text: "hi" }), true);
+  assert.strictEqual(hasDesktopHotkeySequence({ sequence: ["^a", "^c"] }), true);
+  assert.strictEqual(resolveDesktopHotkeyThenTypeText({ thenType: "url" }), "url");
+  assert.strictEqual(resolveDesktopHotkeyThenTypeText({ keys: "^l" }), "");
+  const single = normalizeDesktopHotkeySequence({ keys: "^s" });
+  assert.strictEqual(single.ok, true);
+  assert.strictEqual(single.needsSequence, false);
+  assert.strictEqual(single.steps.length, 1);
+  assert.strictEqual(single.steps[0].keys, "^s");
+  const arr = normalizeDesktopHotkeySequence({ keys: ["^a", "^c"], stepGap: 100 });
+  assert.strictEqual(arr.ok, true);
+  assert.strictEqual(arr.needsSequence, true);
+  assert.strictEqual(arr.steps.length, 2);
+  assert.strictEqual(arr.stepGap, 100);
+  assert.strictEqual(arr.label, "^a → ^c");
+  const arrow = normalizeDesktopHotkeySequence({ keys: "^a → ^c" });
+  assert.strictEqual(arrow.ok, true);
+  assert.strictEqual(arrow.steps.length, 2);
+  const thenType = normalizeDesktopHotkeySequence({ keys: "^l", text: "https://x.test", thenEnter: true });
+  assert.strictEqual(thenType.ok, true);
+  assert.strictEqual(thenType.steps.length, 3);
+  assert.strictEqual(thenType.steps[1].kind, "typeText");
+  assert.strictEqual(thenType.steps[1].text, "https://x.test");
+  assert.strictEqual(thenType.steps[2].keys, "{ENTER}");
+  assert.match(thenType.label, /type\(14\)/);
+  const seqObj = normalizeDesktopHotkeySequence({
+    sequence: [{ keys: "^a" }, { keys: "^c" }, { text: "paste" }],
+    between: 0
+  });
+  assert.strictEqual(seqObj.ok, true);
+  assert.strictEqual(seqObj.stepGap, 0);
+  assert.strictEqual(seqObj.steps.length, 3);
+  assert.strictEqual(seqObj.hasTypeText, true);
+  const noChord = normalizeDesktopHotkeySequence({ text: "orphan" });
+  assert.strictEqual(noChord.ok, false);
+  assert.strictEqual(noChord.code, "NO_KEYS");
+  const bad = normalizeDesktopHotkeySequence({ keys: ["^^^"] });
+  assert.strictEqual(bad.ok, false);
+  assert.ok(bad.code === "BAD_KEYS" || bad.error);
+  const joined = joinShellCommandsWithGap(["xdotool key a", "xdotool key b"], 100);
+  assert.match(joined, /xdotool key a && sleep 0\.1 && xdotool key b/);
+  assert.strictEqual(joinShellCommandsWithGap(["only"], 100), "only");
+  assert.strictEqual(joinShellCommandsWithGap(["a", "b"], 0), "a && b");
+  const psJoin = joinPowerShellCommandsWithGap(["SendWait('a')", "SendWait('b')"], 50);
+  assert.match(psJoin, /SendWait\('a'\);Start-Sleep -Milliseconds 50;SendWait\('b'\)/);
+  const linuxSeq = buildLinuxDesktopHotkeySequenceCommand(
+    { keys: ["^a", "^c"], stepGap: 100 },
+    "xdotool"
+  );
+  assert.ok(!linuxSeq.error);
+  assert.match(linuxSeq.command, /xdotool key --clearmodifiers/);
+  assert.match(linuxSeq.command, /sleep 0\.1/);
+  assert.strictEqual(linuxSeq.label, "^a → ^c");
+  const linuxThen = buildLinuxDesktopHotkeySequenceCommand(
+    { keys: "^l", text: "ab", stepGap: 0 },
+    "xdotool"
+  );
+  assert.ok(!linuxThen.error);
+  assert.match(linuxThen.command, /type --clearmodifiers/);
+  assert.doesNotMatch(linuxThen.command, /sleep /);
+  const winSeq = buildWindowsHotkeySequencePowerShell({ keys: ["^a", "^c"], stepGap: 50 });
+  assert.ok(!winSeq.error);
+  assert.match(winSeq.command, /SendKeys/);
+  assert.match(winSeq.command, /Start-Sleep -Milliseconds 50/);
+  const winThen = buildWindowsHotkeySequencePowerShell({ keys: "^l", thenType: "hi", thenEnter: true });
+  assert.ok(!winThen.error);
+  assert.match(winThen.command, /SendWait/);
+  assert.match(winThen.label, /type\(2\)/);
+  const macSeq = buildMacosHotkeySequenceCommand({ keys: "^a → ^c", stepGap: 100 });
+  assert.ok(!macSeq.error);
+  assert.match(macSeq.command, /osascript/);
+  assert.match(macSeq.command, /sleep 0\.1/);
+  const macThen = buildMacosHotkeySequenceCommand({ keys: "^l", text: "z" });
+  assert.ok(!macThen.error);
+  assert.match(macThen.command, /osascript/);
+  assert.strictEqual(formatDesktopHotkeySequenceLabel([{ kind: "hotkey", keys: "^a" }, { kind: "typeText", text: "xy" }]), "^a → type(2)");
+  const step = normalizeDesktopHotkeySequenceStep({ keys: "ctrl+s", hold: 100 });
+  assert.strictEqual(step.kind, "hotkey");
+  assert.strictEqual(step.hold, 100);
 });
 
 check("persisted Settings hotkey hold default helpers", () => {
