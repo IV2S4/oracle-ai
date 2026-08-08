@@ -802,6 +802,13 @@ body{
       displaysMouseDragSteps10:"10 steps",
       displaysMouseDragSteps20:"20 steps",
       displaysMouseDragSteps40:"40 steps",
+      displaysTypeTextDelayTitle:"TypeText per-key delay",
+      displaysTypeTextDelayD:"Default for agent + MCP desktop_action typeText when delay / keyDelay / delayMs / typeDelay / perKeyDelay are omitted (synced to main process). Explicit delay opts always win. 0 = fast bulk typing; higher values help slow UIs. Live value: envInfo.desktopTypeTextDelay.",
+      displaysTypeTextDelay0:"0ms (fast)",
+      displaysTypeTextDelay12:"12ms",
+      displaysTypeTextDelay50:"50ms",
+      displaysTypeTextDelay100:"100ms",
+      displaysTypeTextDelay200:"200ms",
       keySet:"Set", keyEmpty:"Empty", keyFromFile:"From file",
       modelReady:"Ready", modelNeedsKey:"Needs key", modelNeedsLocal:"Start local server",
       voiceSec:"Language & voice", language:"Language", autoOpt:"Auto (PC language)", readVoice:"Reading voice", readReplies:"Read replies", readRepliesD:"The AI also answers out loud.",
@@ -943,6 +950,13 @@ body{
       displaysMouseDragSteps10:"10 pasos",
       displaysMouseDragSteps20:"20 pasos",
       displaysMouseDragSteps40:"40 pasos",
+      displaysTypeTextDelayTitle:"Retraso por tecla typeText",
+      displaysTypeTextDelayD:"Predeterminado para typeText en desktopAction del agente y MCP desktop_action cuando no se envía delay / keyDelay / delayMs / typeDelay / perKeyDelay (sincronizado al proceso main). Lo explícito siempre gana. 0 = escritura rápida; valores más altos ayudan a UIs lentas. Valor vivo: envInfo.desktopTypeTextDelay.",
+      displaysTypeTextDelay0:"0ms (rápido)",
+      displaysTypeTextDelay12:"12ms",
+      displaysTypeTextDelay50:"50ms",
+      displaysTypeTextDelay100:"100ms",
+      displaysTypeTextDelay200:"200ms",
       keySet:"OK", keyEmpty:"Vacía", keyFromFile:"Desde archivo",
       modelReady:"Listo", modelNeedsKey:"Falta clave", modelNeedsLocal:"Arranca el servidor local",
       voiceSec:"Idioma y voz", language:"Idioma", autoOpt:"Auto (idioma del PC)", readVoice:"Voz de lectura", readReplies:"Leer respuestas", readRepliesD:"La IA responde también en voz alta.",
@@ -986,7 +1000,7 @@ body{
 
   function detectLang() { try { var n = (navigator.language || "es").slice(0, 2).toLowerCase(); for (var i = 0; i < LANGS.length; i++) if (LANGS[i].code === n) return n; return "es"; } catch (e) { return "es"; } }
 
-  var ORACLE_FALLBACK_VERSION = "2.9.100";
+  var ORACLE_FALLBACK_VERSION = "2.9.101";
   var activeProviderAbort = null;
   var LOCAL_PROBE_DEBOUNCE_MS = 450;
   var LOCAL_PROBE_AGE_TICK_MS = 1000;
@@ -1765,7 +1779,7 @@ body{
     convs: [{ id: 1, title: "", msgs: [], project: "General" }], activeId: 1, input: "", convSearch: "", projectFilter: "",
     busy: false, stopRequested: false, mode: "chat", agentEnabled: false, autoSkills: true, lastAutoSkills: [], imgStyle: "vector", videoStyle: "real", modelId: "auto", modelOpen: false, coreId: "general",
     sbOpen: false, panel: null, settingsTab: "general", preview: null, canvasOpen: false, lastBuildIndexPath: "", activeProjectDir: "", activeSiteTheme: null, streaming: true, agentStep: 0, agentTools: [], agentStatus: "", agentEditedFiles: [], agentDiffs: [], agentLastExit: 0, agentTerminal: "", agentAutoBuild: true, agentPlanMode: false, agentAbortSticky: false, gitStatus: null, gitBranches: null, gitStashes: null, gitStashPreview: null, gitStashPreviewRef: "", gitSync: null, lastProviderUsed: "", activeProvider: "", activeProviderTrying: false,
-    aiName: "ORACLE", memory: "", userRules: "", maxHistory: 40, temp: 0.7, ydotoolSocketWaitMs: 4000, ydotoolSocketWaitIntervalMs: 250, ydotoolSocketWaitMaxAttempts: 0, desktopMouseClampRegion: "bounds", desktopMouseScreenClamp: "clamp", desktopMouseDisplayTarget: "none", desktopMouseButton: "left", desktopMouseClickCount: 1, desktopMouseScrollAmount: 3, desktopMouseDragSteps: 10, webSearch: true, persist: true, incognito: false,
+    aiName: "ORACLE", memory: "", userRules: "", maxHistory: 40, temp: 0.7, ydotoolSocketWaitMs: 4000, ydotoolSocketWaitIntervalMs: 250, ydotoolSocketWaitMaxAttempts: 0, desktopMouseClampRegion: "bounds", desktopMouseScreenClamp: "clamp", desktopMouseDisplayTarget: "none", desktopMouseButton: "left", desktopMouseClickCount: 1, desktopMouseScrollAmount: 3, desktopMouseDragSteps: 10, desktopTypeTextDelay: 12, webSearch: true, persist: true, incognito: false,
     focusMode: "balanced", personaId: "", thinkForced: false, citeForced: false, compareNext: false, atPickerOpen: false, atPickerIdx: 0, followUps: [],
     focusMenuOpen: false, toolsMenuOpen: false, pendingPlan: null, agentResume: null, expandedDiffs: {},
     terminalOpen: false, terminalExpanded: false, terminalInput: "", terminalHistory: [], agentProblems: [],
@@ -3006,6 +3020,9 @@ body{
       if (typeof d.desktopMouseDragSteps === "string" || typeof d.desktopMouseDragSteps === "number" || d.desktopMouseDragSteps === true || d.desktopMouseDragSteps === false) {
         S.desktopMouseDragSteps = normalizeDesktopMouseDragStepsPreference(d.desktopMouseDragSteps);
       }
+      if (typeof d.desktopTypeTextDelay === "string" || typeof d.desktopTypeTextDelay === "number" || d.desktopTypeTextDelay === true || d.desktopTypeTextDelay === false) {
+        S.desktopTypeTextDelay = normalizeDesktopTypeTextDelayPreference(d.desktopTypeTextDelay);
+      }
       // Push persisted preference to main for MCP/IPC callers (best-effort; no await in load).
       try { syncDesktopMouseClampRegionToMain(); } catch (_syncClamp) {}
       try { syncDesktopMouseScreenClampToMain(); } catch (_syncScreenClamp) {}
@@ -3014,6 +3031,7 @@ body{
       try { syncDesktopMouseClickCountToMain(); } catch (_syncMouseClickCount) {}
       try { syncDesktopMouseScrollAmountToMain(); } catch (_syncMouseScrollAmount) {}
       try { syncDesktopMouseDragStepsToMain(); } catch (_syncMouseDragSteps) {}
+      try { syncDesktopTypeTextDelayToMain(); } catch (_syncTypeTextDelay) {}
       try { syncDesktopYdotoolSocketWaitToMain(); } catch (_syncYdotoolWait) {}
       if (typeof d.agentPlanMode === "boolean") S.agentPlanMode = d.agentPlanMode;
       if (typeof d.agentEnabled === "boolean") S.agentEnabled = d.agentEnabled;
@@ -3040,7 +3058,7 @@ body{
   }
   function saveState() {
     if (!S.persist || S.incognito || !S.authed) return;
-    store.set(stateKey(S.user), JSON.stringify({ convs: S.convs, activeId: S.activeId, aiName: S.aiName, memory: S.memory, userRules: S.userRules, maxHistory: S.maxHistory, ydotoolSocketWaitMs: S.ydotoolSocketWaitMs, ydotoolSocketWaitIntervalMs: S.ydotoolSocketWaitIntervalMs, ydotoolSocketWaitMaxAttempts: S.ydotoolSocketWaitMaxAttempts, desktopMouseClampRegion: normalizeDesktopMouseClampRegionPreference(S.desktopMouseClampRegion), desktopMouseScreenClamp: normalizeDesktopMouseScreenClampPreference(S.desktopMouseScreenClamp), desktopMouseDisplayTarget: normalizeDesktopMouseDisplayTargetPreference(S.desktopMouseDisplayTarget), desktopMouseButton: normalizeDesktopMouseButtonPreference(S.desktopMouseButton), desktopMouseClickCount: normalizeDesktopMouseClickCountPreference(S.desktopMouseClickCount), desktopMouseScrollAmount: normalizeDesktopMouseScrollAmountPreference(S.desktopMouseScrollAmount), desktopMouseDragSteps: normalizeDesktopMouseDragStepsPreference(S.desktopMouseDragSteps), agentPlanMode: S.agentPlanMode, agentEnabled: !!S.agentEnabled, autoSkills: S.autoSkills !== false, focusMode: S.focusMode, personaId: S.personaId || "", savedPrompts: S.savedPrompts, projects: S.projects, automations: S.automations, temp: S.temp, coreId: S.coreId, skills: S.skills, webSearch: S.webSearch, streaming: S.streaming, keys: S.keys, local: S.local, modelId: S.modelId, imgStyle: S.imgStyle, videoStyle: S.videoStyle, lang: S.lang, cloud: S.cloud }));
+    store.set(stateKey(S.user), JSON.stringify({ convs: S.convs, activeId: S.activeId, aiName: S.aiName, memory: S.memory, userRules: S.userRules, maxHistory: S.maxHistory, ydotoolSocketWaitMs: S.ydotoolSocketWaitMs, ydotoolSocketWaitIntervalMs: S.ydotoolSocketWaitIntervalMs, ydotoolSocketWaitMaxAttempts: S.ydotoolSocketWaitMaxAttempts, desktopMouseClampRegion: normalizeDesktopMouseClampRegionPreference(S.desktopMouseClampRegion), desktopMouseScreenClamp: normalizeDesktopMouseScreenClampPreference(S.desktopMouseScreenClamp), desktopMouseDisplayTarget: normalizeDesktopMouseDisplayTargetPreference(S.desktopMouseDisplayTarget), desktopMouseButton: normalizeDesktopMouseButtonPreference(S.desktopMouseButton), desktopMouseClickCount: normalizeDesktopMouseClickCountPreference(S.desktopMouseClickCount), desktopMouseScrollAmount: normalizeDesktopMouseScrollAmountPreference(S.desktopMouseScrollAmount), desktopMouseDragSteps: normalizeDesktopMouseDragStepsPreference(S.desktopMouseDragSteps), desktopTypeTextDelay: normalizeDesktopTypeTextDelayPreference(S.desktopTypeTextDelay), agentPlanMode: S.agentPlanMode, agentEnabled: !!S.agentEnabled, autoSkills: S.autoSkills !== false, focusMode: S.focusMode, personaId: S.personaId || "", savedPrompts: S.savedPrompts, projects: S.projects, automations: S.automations, temp: S.temp, coreId: S.coreId, skills: S.skills, webSearch: S.webSearch, streaming: S.streaming, keys: S.keys, local: S.local, modelId: S.modelId, imgStyle: S.imgStyle, videoStyle: S.videoStyle, lang: S.lang, cloud: S.cloud }));
     if (!skipCloudSync && S.cloud.auto && S.cloud.url && S.cloud.key) cloudSyncPush();
   }
   function loadAccounts() { var r = store.get("oracle:accounts"); if (r) { try { return JSON.parse(r.value); } catch (e) {} } return {}; }
@@ -3727,7 +3745,7 @@ body{
     if (S.workspace.root) {
       s += "\n\nHerramientas locales disponibles en ORACLE: el usuario puede elegir una carpeta raiz, buscar archivos, abrirlos, editarlos y guardarlos con backup .oracle.bak. Antes de escribir archivos, usa {\"type\":\"listFiles\",\"limit\":80}, {\"type\":\"searchFiles\",\"query\":\"texto\"} o {\"type\":\"readFile\",\"path\":\"C:/ruta\"} para inspeccionar el proyecto. Si necesitas modificar archivos, indica ruta exacta, cambio propuesto y contenido final o parche claro.";
       if (S.workspace.fullAccess) s += "\nFull Access esta activado: puedes crear carpetas, escribir archivos y ejecutar comandos locales. Cuando el usuario pida crear una carpeta, app, sitio, script, bot, dashboard, juego, automatizacion o cambios en archivos, NO te limites a explicar: devuelve tambien un bloque final con JSON valido en este formato exacto: ```oracle-actions\n{\"actions\":[{\"type\":\"mkdir\",\"path\":\"C:/ruta\"},{\"type\":\"writeFile\",\"path\":\"C:/ruta/archivo.txt\",\"text\":\"contenido completo\"},{\"type\":\"runCommand\",\"command\":\"comando\",\"cwd\":\"C:/ruta\"}]}\n```. Elige una carpeta clara dentro del workspace o ruta indicada por el usuario. Para una web estatica crea como minimo index.html, styles.css y app.js cuando aplique. Para una app Node crea package.json y scripts utiles. Para Python crea .py/requirements si aplica. Para proyectos mas grandes crea estructura profesional, README breve y comando de arranque. Usa solo acciones necesarias. No incluyas acciones destructivas salvo que el usuario lo pida explicitamente.";
-      if (S.workspace.fullAccess) s += "\nControl de escritorio tambien disponible con Full Access: puedes usar {\"type\":\"desktopAction\",\"action\":\"openPath\",\"path\":\"C:/ruta\"}, {\"type\":\"desktopAction\",\"action\":\"openUrl\",\"url\":\"https://...\"}, {\"type\":\"desktopAction\",\"action\":\"openScreenshotSettings\"} (macOS Screen Recording pane), {\"type\":\"desktopAction\",\"action\":\"openAccessibilitySettings\"} (macOS Accessibility pane; required for mouse/keyboard/AX), {\"type\":\"desktopAction\",\"action\":\"moveMouse\",\"x\":500,\"y\":300}, {\"type\":\"desktopAction\",\"action\":\"click\",\"x\":500,\"y\":300} (button left|right|middle|back|forward; clicks 1-3; aliases x1/x2; touch/pen→left, eraser/barrel→right; omit button → Settings envInfo.desktopMouseButton; rightClick/middleClick/backClick/forwardClick/touchClick/penClick imply button), {\"type\":\"desktopAction\",\"action\":\"doubleClick\",\"x\":500,\"y\":300}, {\"type\":\"desktopAction\",\"action\":\"rightClick\",\"x\":500,\"y\":300}, {\"type\":\"desktopAction\",\"action\":\"middleClick\",\"x\":500,\"y\":300}, {\"type\":\"desktopAction\",\"action\":\"backClick\",\"x\":500,\"y\":300}, {\"type\":\"desktopAction\",\"action\":\"forwardClick\",\"x\":500,\"y\":300}, {\"type\":\"desktopAction\",\"action\":\"touchClick\",\"x\":500,\"y\":300}, {\"type\":\"desktopAction\",\"action\":\"penClick\",\"x\":500,\"y\":300}, {\"type\":\"desktopAction\",\"action\":\"scroll\",\"dy\":3} (wheel; positive dy=down / dx=right; aliases direction up|down|left|right + amount; optional x,y; omit amount/notches/ticks/count and dy/dx/delta* → Settings envInfo.desktopMouseScrollAmount; direction-only uses Settings amount; explícito gana), {\"type\":\"desktopAction\",\"action\":\"drag\",\"x\":100,\"y\":200,\"toX\":400,\"toY\":250} (click-drag; aliases dragTo|mouseDrag|clickDrag; from x,y/fromX/fromY + to toX,toY/endX/endY or dx,dy; button left|right|middle|back|forward; omit steps/stepCount/segments → Settings envInfo.desktopMouseDragSteps (factory envInfo.desktopMouseDragStepsDefault; synced to MCP/IPC; steps 1-40; explicit wins); mouse coords use virtual desktop / envInfo.screenBounds — may be negative on multi-monitor; default screenClamp snaps to bounds (when omitted, Settings → Active displays screenClamp default applies — currently " + currentDesktopMouseScreenClamp() + " (live envInfo.desktopMouseScreenClamp synced to MCP/IPC; factory envInfo.desktopMouseScreenClampDefault); explicit screenClamp always wins); screenClamp:\"reject\" → OUT_OF_SCREEN, screenClamp:false/off disables; clampRegion:\"workArea\" / useWorkArea:true clamps/offsets to usable workArea (excludes taskbar/dock; envInfo.screenWorkArea / per-display workArea; when omitted, Settings → Active displays mouse clamp region default applies — currently " + currentDesktopMouseClampRegion() + " (live envInfo.desktopMouseClampRegion synced to MCP/IPC; factory envInfo.desktopMouseClampRegionDefault); explicit clampRegion always wins); optional displayId|displayIndex|display:\"primary\"|displayName/\"HDMI-1\"|display:\"internal\"|display:\"external\"|display:\"rot90\" (or internal:true / external:true / rotation:90) treats x,y as display-relative and offsets by that monitor origin (or workArea origin when clampRegion is workArea; when omitted, Settings → Active displays mouse display target default applies — currently " + currentDesktopMouseDisplayTarget() + " (live envInfo.desktopMouseDisplayTarget synced to MCP/IPC; factory envInfo.desktopMouseDisplayTargetDefault; none=virtual desktop; explicit display*/internal/rotation always wins); coordSpace:\"absolute\" skips offset; envInfo.screenBounds.displays lists id/index/label/scaleFactor/rotation/internal/workArea; Settings chips show internal/external + non-zero rot + display-target / clamp-region toggles), {\"type\":\"desktopAction\",\"action\":\"clickAx\",\"role\":\"button\",\"title\":\"Save\"} (Windows UIA + macOS AX role+title; aliases name/label; optional process/index/match=contains|exact), {\"type\":\"desktopAction\",\"action\":\"listAx\",\"role\":\"button\",\"title\":\"OK\",\"limit\":20} (Windows UIA + macOS discover matches), {\"type\":\"desktopAction\",\"action\":\"focusAx\",\"role\":\"textfield\",\"title\":\"Name\"} (Windows UIA + macOS focus match), {\"type\":\"desktopAction\",\"action\":\"setValueAx\",\"role\":\"textfield\",\"title\":\"Name\",\"value\":\"...\"} (Windows UIA ValuePattern + macOS set AX value; aliases setValue/text; prefer AXTextField/Edit), {\"type\":\"desktopAction\",\"action\":\"toggleAx\",\"role\":\"checkbox\",\"title\":\"Dark Mode\",\"checked\":true} (Windows UIA TogglePattern + macOS toggle; omit checked to flip; aliases state/on), {\"type\":\"desktopAction\",\"action\":\"selectAx\",\"role\":\"menuitem\",\"title\":\"Copy\"} (Windows UIA SelectionItem + macOS select/click match), {\"type\":\"desktopAction\",\"action\":\"menuAx\",\"menu\":\"File\",\"item\":\"Save\"} (Windows UIA ExpandCollapse + macOS menu bar; optional submenu/submenus/process), {\"type\":\"desktopAction\",\"action\":\"menuAx\",\"path\":[\"File\",\"Export\",\"PDF\"]} (Windows UIA + macOS nested menu path; aliases menuPath or \"File > Export > PDF\"), {\"type\":\"desktopAction\",\"action\":\"typeText\",\"text\":\"...\"}, {\"type\":\"desktopAction\",\"action\":\"hotkey\",\"keys\":\"^s\"} (tambien cmd+s / {ENTER}), {\"type\":\"desktopAction\",\"action\":\"wait\",\"ms\":1000}. Prefer role+title targeting when you know a control title: clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx on Windows (UIA) and macOS (AX); coordinates when targeting misses. Windows + macOS (macOS Accessibility) + Linux (moveMouse/click/scroll/drag via xdotool on X11/XWayland or ydotool on Wayland/uinput; typeText/hotkey via xdotool or Wayland wtype/ydotool; XDOTOOL_MISSING/WTYPE_MISSING/YDOTOOL_MISSING/LINUX_UI_NO_DISPLAY if unavailable; revisa envInfo.ydotoolStack (socket/systemd --user/uinput/input-group ready=ok|partial|missing; si systemd.failed, lastExit+journal) y ydotoolStackSummary cuando ydotool falle; si el usuario pide reiniciar ydotoold usa {\"type\":\"desktopAction\",\"action\":\"restartYdotoold\",\"confirm\":true} (Full Access + confirm obligatorio; Linux systemd --user; opcional timeoutMs/socketWaitMs 0-15000 + intervalMs/pollIntervalMs 50-2000 + maxAttempts/socketWaitMaxAttempts 0-40 (0=auto) para la espera del socket, 0=skip wait; omit → Settings live defaults envInfo.ydotoolSocketWaitMs/IntervalMs/MaxAttempts synced via desktop:setYdotoolSocketWait; explícito gana); si el unit está inactive/disabled usa {\"type\":\"desktopAction\",\"action\":\"enableYdotoold\",\"confirm\":true} (systemctl --user enable --now; Full Access + confirm; mismo timeoutMs/socketWaitMs + intervalMs + maxAttempts opcional); clickAx unsupported on Linux). Si falla con MACOS_ACCESSIBILITY_DENIED, ofrece openAccessibilitySettings y reiniciar. AX_NOT_FOUND → listAx o amplia title/process; AX_SET_VALUE_FAILED → focusAx + typeText; AX_MENU_NOT_FOUND → verifica menu/item.";
+      if (S.workspace.fullAccess) s += "\nControl de escritorio tambien disponible con Full Access: puedes usar {\"type\":\"desktopAction\",\"action\":\"openPath\",\"path\":\"C:/ruta\"}, {\"type\":\"desktopAction\",\"action\":\"openUrl\",\"url\":\"https://...\"}, {\"type\":\"desktopAction\",\"action\":\"openScreenshotSettings\"} (macOS Screen Recording pane), {\"type\":\"desktopAction\",\"action\":\"openAccessibilitySettings\"} (macOS Accessibility pane; required for mouse/keyboard/AX), {\"type\":\"desktopAction\",\"action\":\"moveMouse\",\"x\":500,\"y\":300}, {\"type\":\"desktopAction\",\"action\":\"click\",\"x\":500,\"y\":300} (button left|right|middle|back|forward; clicks 1-3; aliases x1/x2; touch/pen→left, eraser/barrel→right; omit button → Settings envInfo.desktopMouseButton; rightClick/middleClick/backClick/forwardClick/touchClick/penClick imply button), {\"type\":\"desktopAction\",\"action\":\"doubleClick\",\"x\":500,\"y\":300}, {\"type\":\"desktopAction\",\"action\":\"rightClick\",\"x\":500,\"y\":300}, {\"type\":\"desktopAction\",\"action\":\"middleClick\",\"x\":500,\"y\":300}, {\"type\":\"desktopAction\",\"action\":\"backClick\",\"x\":500,\"y\":300}, {\"type\":\"desktopAction\",\"action\":\"forwardClick\",\"x\":500,\"y\":300}, {\"type\":\"desktopAction\",\"action\":\"touchClick\",\"x\":500,\"y\":300}, {\"type\":\"desktopAction\",\"action\":\"penClick\",\"x\":500,\"y\":300}, {\"type\":\"desktopAction\",\"action\":\"scroll\",\"dy\":3} (wheel; positive dy=down / dx=right; aliases direction up|down|left|right + amount; optional x,y; omit amount/notches/ticks/count and dy/dx/delta* → Settings envInfo.desktopMouseScrollAmount; direction-only uses Settings amount; explícito gana), {\"type\":\"desktopAction\",\"action\":\"drag\",\"x\":100,\"y\":200,\"toX\":400,\"toY\":250} (click-drag; aliases dragTo|mouseDrag|clickDrag; from x,y/fromX/fromY + to toX,toY/endX/endY or dx,dy; button left|right|middle|back|forward; omit steps/stepCount/segments → Settings envInfo.desktopMouseDragSteps (factory envInfo.desktopMouseDragStepsDefault; synced to MCP/IPC; steps 1-40; explicit wins); mouse coords use virtual desktop / envInfo.screenBounds — may be negative on multi-monitor; default screenClamp snaps to bounds (when omitted, Settings → Active displays screenClamp default applies — currently " + currentDesktopMouseScreenClamp() + " (live envInfo.desktopMouseScreenClamp synced to MCP/IPC; factory envInfo.desktopMouseScreenClampDefault); explicit screenClamp always wins); screenClamp:\"reject\" → OUT_OF_SCREEN, screenClamp:false/off disables; clampRegion:\"workArea\" / useWorkArea:true clamps/offsets to usable workArea (excludes taskbar/dock; envInfo.screenWorkArea / per-display workArea; when omitted, Settings → Active displays mouse clamp region default applies — currently " + currentDesktopMouseClampRegion() + " (live envInfo.desktopMouseClampRegion synced to MCP/IPC; factory envInfo.desktopMouseClampRegionDefault); explicit clampRegion always wins); optional displayId|displayIndex|display:\"primary\"|displayName/\"HDMI-1\"|display:\"internal\"|display:\"external\"|display:\"rot90\" (or internal:true / external:true / rotation:90) treats x,y as display-relative and offsets by that monitor origin (or workArea origin when clampRegion is workArea; when omitted, Settings → Active displays mouse display target default applies — currently " + currentDesktopMouseDisplayTarget() + " (live envInfo.desktopMouseDisplayTarget synced to MCP/IPC; factory envInfo.desktopMouseDisplayTargetDefault; none=virtual desktop; explicit display*/internal/rotation always wins); coordSpace:\"absolute\" skips offset; envInfo.screenBounds.displays lists id/index/label/scaleFactor/rotation/internal/workArea; Settings chips show internal/external + non-zero rot + display-target / clamp-region toggles), {\"type\":\"desktopAction\",\"action\":\"clickAx\",\"role\":\"button\",\"title\":\"Save\"} (Windows UIA + macOS AX role+title; aliases name/label; optional process/index/match=contains|exact), {\"type\":\"desktopAction\",\"action\":\"listAx\",\"role\":\"button\",\"title\":\"OK\",\"limit\":20} (Windows UIA + macOS discover matches), {\"type\":\"desktopAction\",\"action\":\"focusAx\",\"role\":\"textfield\",\"title\":\"Name\"} (Windows UIA + macOS focus match), {\"type\":\"desktopAction\",\"action\":\"setValueAx\",\"role\":\"textfield\",\"title\":\"Name\",\"value\":\"...\"} (Windows UIA ValuePattern + macOS set AX value; aliases setValue/text; prefer AXTextField/Edit), {\"type\":\"desktopAction\",\"action\":\"toggleAx\",\"role\":\"checkbox\",\"title\":\"Dark Mode\",\"checked\":true} (Windows UIA TogglePattern + macOS toggle; omit checked to flip; aliases state/on), {\"type\":\"desktopAction\",\"action\":\"selectAx\",\"role\":\"menuitem\",\"title\":\"Copy\"} (Windows UIA SelectionItem + macOS select/click match), {\"type\":\"desktopAction\",\"action\":\"menuAx\",\"menu\":\"File\",\"item\":\"Save\"} (Windows UIA ExpandCollapse + macOS menu bar; optional submenu/submenus/process), {\"type\":\"desktopAction\",\"action\":\"menuAx\",\"path\":[\"File\",\"Export\",\"PDF\"]} (Windows UIA + macOS nested menu path; aliases menuPath or \"File > Export > PDF\"), {\"type\":\"desktopAction\",\"action\":\"typeText\",\"text\":\"...\"} (optional delay/keyDelay/delayMs 0-500; omit → Settings envInfo.desktopTypeTextDelay factory 12ms; 0=fast), {\"type\":\"desktopAction\",\"action\":\"hotkey\",\"keys\":\"^s\"} (tambien cmd+s / {ENTER}), {\"type\":\"desktopAction\",\"action\":\"wait\",\"ms\":1000}. Prefer role+title targeting when you know a control title: clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx on Windows (UIA) and macOS (AX); coordinates when targeting misses. Windows + macOS (macOS Accessibility) + Linux (moveMouse/click/scroll/drag via xdotool on X11/XWayland or ydotool on Wayland/uinput; typeText/hotkey via xdotool or Wayland wtype/ydotool; XDOTOOL_MISSING/WTYPE_MISSING/YDOTOOL_MISSING/LINUX_UI_NO_DISPLAY if unavailable; revisa envInfo.ydotoolStack (socket/systemd --user/uinput/input-group ready=ok|partial|missing; si systemd.failed, lastExit+journal) y ydotoolStackSummary cuando ydotool falle; si el usuario pide reiniciar ydotoold usa {\"type\":\"desktopAction\",\"action\":\"restartYdotoold\",\"confirm\":true} (Full Access + confirm obligatorio; Linux systemd --user; opcional timeoutMs/socketWaitMs 0-15000 + intervalMs/pollIntervalMs 50-2000 + maxAttempts/socketWaitMaxAttempts 0-40 (0=auto) para la espera del socket, 0=skip wait; omit → Settings live defaults envInfo.ydotoolSocketWaitMs/IntervalMs/MaxAttempts synced via desktop:setYdotoolSocketWait; explícito gana); si el unit está inactive/disabled usa {\"type\":\"desktopAction\",\"action\":\"enableYdotoold\",\"confirm\":true} (systemctl --user enable --now; Full Access + confirm; mismo timeoutMs/socketWaitMs + intervalMs + maxAttempts opcional); clickAx unsupported on Linux). Si falla con MACOS_ACCESSIBILITY_DENIED, ofrece openAccessibilitySettings y reiniciar. AX_NOT_FOUND → listAx o amplia title/process; AX_SET_VALUE_FAILED → focusAx + typeText; AX_MENU_NOT_FOUND → verifica menu/item.";
     }
     s += "\n\nSi el usuario adjunta una app, acceso directo, sitio web, video, carpeta o captura como referencia y pide crear algo parecido, sigue este flujo: 1) identifica la referencia con los metadatos disponibles; 2) infiere funciones principales; 3) si falta informacion, di que buscarias/verificarias detalles; 4) disena una version original y gratuita para el usuario; 5) propone arquitectura y archivos; 6) si hay Workspace/Full Access, guia la creacion/edicion de archivos. No copies marcas, logos, assets privados ni codigo propietario.";
     if (isBuildAppRequest(userText)) {
@@ -4192,6 +4210,7 @@ body{
             daOpts = applyDesktopMouseClickCountDefault(daOpts, currentDesktopMouseClickCount());
             daOpts = applyDesktopMouseScrollAmountDefault(daOpts, currentDesktopMouseScrollAmount());
             daOpts = applyDesktopMouseDragStepsDefault(daOpts, currentDesktopMouseDragSteps());
+            daOpts = applyDesktopTypeTextDelayDefault(daOpts, currentDesktopTypeTextDelay());
             var da = await api.desktopAction(daOpts).catch(function (e) { return { ok: false, error: String(e.message || e) }; });
             if (da && (da.canceled || da.code === "CANCELED")) {
               lines.push("desktopAction CANCELED: " + (a.action || ""));
@@ -4322,6 +4341,10 @@ body{
                 } else if (da.clampRegion === "workArea") {
                   daOk += " (workArea)";
                 }
+              }
+              if ((a.action === "typeText" || a.action === "type" || da.type === "typeText") && da.delay != null) {
+                daOk += " delay=" + da.delay + "ms";
+                if (da.chars != null) daOk += " chars=" + da.chars;
               }
               if (
                 a.action === "restartYdotoold" || a.action === "restartYdotooldSystemd" || a.action === "ydotooldRestart"
@@ -6165,6 +6188,59 @@ body{
       return r || { ok: true, desktopMouseDragSteps: steps };
     }).catch(function (e) {
       return { ok: false, error: String(e && e.message ? e.message : e), desktopMouseDragSteps: steps };
+    });
+  }
+  function isDesktopTypeTextAction(action) {
+    var a = String(action || "").trim().toLowerCase();
+    return a === "typetext" || a === "type" || a === "keyboardtype" || a === "typekeys";
+  }
+  function hasExplicitDesktopTypeTextDelay(opts) {
+    var o = opts || {};
+    var keys = ["delay", "keyDelay", "delayMs", "typeDelay", "perKeyDelay"];
+    for (var i = 0; i < keys.length; i++) {
+      var v = o[keys[i]];
+      if (v === true || v === false || v === 0 || v === 1) return true;
+      if (v != null && String(v).trim() !== "") return true;
+    }
+    return false;
+  }
+  function normalizeDesktopTypeTextDelayPreference(raw) {
+    if (raw == null || raw === "") return 12;
+    var n = Math.round(Number(raw));
+    if (!isFinite(n) || n < 0) return 12;
+    return Math.min(500, n);
+  }
+  function formatDesktopTypeTextDelayLabel(delay) {
+    var n = normalizeDesktopTypeTextDelayPreference(delay);
+    return n === 0 ? "0ms (fast)" : (n + "ms");
+  }
+  function applyDesktopTypeTextDelayDefault(opts, preference) {
+    var o = Object.assign({}, opts || {});
+    var act = o.action != null ? o.action : (o.desktopAction != null ? o.desktopAction : o.type);
+    if (act == null || String(act).trim() === "") return o;
+    if (!isDesktopTypeTextAction(act)) return o;
+    if (hasExplicitDesktopTypeTextDelay(o)) return o;
+    o.delay = normalizeDesktopTypeTextDelayPreference(preference);
+    return o;
+  }
+  function currentDesktopTypeTextDelay() {
+    return normalizeDesktopTypeTextDelayPreference(S.desktopTypeTextDelay);
+  }
+  /** Sync Settings typeText delay to main so MCP desktop_action / IPC share the agent default. */
+  function syncDesktopTypeTextDelayToMain() {
+    var api = localApi();
+    var delay = currentDesktopTypeTextDelay();
+    if (!api || typeof api.setDesktopTypeTextDelay !== "function") return Promise.resolve({ ok: false, skipped: true, desktopTypeTextDelay: delay });
+    return api.setDesktopTypeTextDelay(delay).then(function (r) {
+      if (r && r.desktopTypeTextDelay != null) {
+        S.desktopTypeTextDelay = normalizeDesktopTypeTextDelayPreference(r.desktopTypeTextDelay);
+      }
+      if (S.envInfo) {
+        S.envInfo.desktopTypeTextDelay = currentDesktopTypeTextDelay();
+      }
+      return r || { ok: true, desktopTypeTextDelay: delay };
+    }).catch(function (e) {
+      return { ok: false, error: String(e && e.message ? e.message : e), desktopTypeTextDelay: delay };
     });
   }
   async function openScreenshotSettingsPane() {
@@ -8231,6 +8307,17 @@ body{
         h += '<div class="health' + (mouseDragStepsPref === 20 ? " ok" : "") + '" data-act="set-mouse-drag-steps" data-id="20" data-mouse-drag-steps="20" style="cursor:pointer" title="' + esc(t("displaysMouseDragSteps20")) + '">' + icon(mouseDragStepsPref === 20 ? "check" : "cpu", 12) + ' ' + esc(t("displaysMouseDragSteps20")) + '</div>';
         h += '<div class="health' + (mouseDragStepsPref === 40 ? " ok" : "") + '" data-act="set-mouse-drag-steps" data-id="40" data-mouse-drag-steps="40" style="cursor:pointer" title="' + esc(t("displaysMouseDragSteps40")) + '">' + icon(mouseDragStepsPref === 40 ? "check" : "sparkles", 12) + ' ' + esc(t("displaysMouseDragSteps40")) + '</div>';
         h += '</div></div>';
+        var typeTextDelayPref = currentDesktopTypeTextDelay();
+        h += '<div class="note" style="margin:10px 0 6px;border:1px solid rgba(63,230,255,.18);padding:10px;border-radius:10px;background:rgba(63,230,255,.04)" data-displays-type-text-delay="1">';
+        h += '<div style="margin-bottom:6px"><b>' + esc(t("displaysTypeTextDelayTitle")) + '</b> · ' + esc(formatDesktopTypeTextDelayLabel(typeTextDelayPref)) + '</div>';
+        h += '<div class="note" style="margin-bottom:8px">' + esc(t("displaysTypeTextDelayD")) + '</div>';
+        h += '<div class="model-health" style="margin-bottom:0;grid-template-columns:1fr 1fr 1fr 1fr 1fr" data-type-text-delay-chips="1">';
+        h += '<div class="health' + (typeTextDelayPref === 0 ? " ok" : "") + '" data-act="set-type-text-delay" data-id="0" data-type-text-delay="0" style="cursor:pointer" title="' + esc(t("displaysTypeTextDelay0")) + '">' + icon(typeTextDelayPref === 0 ? "check" : "sparkles", 12) + ' ' + esc(t("displaysTypeTextDelay0")) + '</div>';
+        h += '<div class="health' + (typeTextDelayPref === 12 ? " ok" : "") + '" data-act="set-type-text-delay" data-id="12" data-type-text-delay="12" style="cursor:pointer" title="' + esc(t("displaysTypeTextDelay12")) + '">' + icon(typeTextDelayPref === 12 ? "check" : "cpu", 12) + ' ' + esc(t("displaysTypeTextDelay12")) + '</div>';
+        h += '<div class="health' + (typeTextDelayPref === 50 ? " ok" : "") + '" data-act="set-type-text-delay" data-id="50" data-type-text-delay="50" style="cursor:pointer" title="' + esc(t("displaysTypeTextDelay50")) + '">' + icon(typeTextDelayPref === 50 ? "check" : "sparkles", 12) + ' ' + esc(t("displaysTypeTextDelay50")) + '</div>';
+        h += '<div class="health' + (typeTextDelayPref === 100 ? " ok" : "") + '" data-act="set-type-text-delay" data-id="100" data-type-text-delay="100" style="cursor:pointer" title="' + esc(t("displaysTypeTextDelay100")) + '">' + icon(typeTextDelayPref === 100 ? "check" : "cpu", 12) + ' ' + esc(t("displaysTypeTextDelay100")) + '</div>';
+        h += '<div class="health' + (typeTextDelayPref === 200 ? " ok" : "") + '" data-act="set-type-text-delay" data-id="200" data-type-text-delay="200" style="cursor:pointer" title="' + esc(t("displaysTypeTextDelay200")) + '">' + icon(typeTextDelayPref === 200 ? "check" : "sparkles", 12) + ' ' + esc(t("displaysTypeTextDelay200")) + '</div>';
+        h += '</div></div>';
         var clampPref = currentDesktopMouseClampRegion();
         h += '<div class="note" style="margin:10px 0 6px;border:1px solid rgba(63,230,255,.18);padding:10px;border-radius:10px;background:rgba(63,230,255,.04)" data-displays-clamp-region="1">';
         h += '<div style="margin-bottom:6px"><b>' + esc(t("displaysClampRegionTitle")) + '</b> · ' + esc(formatDesktopMouseClampRegionLabel(clampPref)) + '</div>';
@@ -8749,6 +8836,12 @@ body{
       S.desktopMouseDragSteps = normalizeDesktopMouseDragStepsPreference(id || el.getAttribute("data-mouse-drag-steps") || "10");
       saveState();
       syncDesktopMouseDragStepsToMain().then(function () { render(); }).catch(function () { render(); });
+      render();
+    }
+    else if (act === "set-type-text-delay") {
+      S.desktopTypeTextDelay = normalizeDesktopTypeTextDelayPreference(id || el.getAttribute("data-type-text-delay") || "12");
+      saveState();
+      syncDesktopTypeTextDelayToMain().then(function () { render(); }).catch(function () { render(); });
       render();
     }
     else if (act === "enable-ydotoold") { enableYdotooldDaemon(); }

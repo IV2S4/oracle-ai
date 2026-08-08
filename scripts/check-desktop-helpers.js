@@ -148,6 +148,18 @@ const {
   formatDesktopMouseDragStepsLabel,
   applyDesktopMouseDragStepsDefault,
   summarizeDesktopMouseDragStepsPreference,
+  DESKTOP_TYPE_TEXT_DELAY_MAX,
+  DESKTOP_TYPE_TEXT_DELAY_DEFAULT,
+  isDesktopTypeTextAction,
+  hasExplicitDesktopTypeTextDelay,
+  normalizeDesktopTypeTextDelay,
+  normalizeDesktopTypeTextDelayPreference,
+  formatDesktopTypeTextDelayLabel,
+  resolveDesktopTypeTextDelay,
+  applyDesktopTypeTextDelayDefault,
+  summarizeDesktopTypeTextDelayPreference,
+  escapeWindowsSendKeysText,
+  buildWindowsTypeTextPowerShell,
   summarizeDesktopRectUnion,
   pickDesktopMouseClampBounds,
   normalizeDesktopMouseButton,
@@ -1827,6 +1839,73 @@ check("persisted Settings mouse drag-steps default helpers", () => {
   assert.strictEqual(explicitResolved.steps, 8);
 });
 
+check("persisted Settings typeText delay default helpers", () => {
+  assert.strictEqual(DESKTOP_TYPE_TEXT_DELAY_DEFAULT, 12);
+  assert.strictEqual(DESKTOP_TYPE_TEXT_DELAY_MAX, 500);
+  assert.strictEqual(normalizeDesktopTypeTextDelayPreference(undefined), 12);
+  assert.strictEqual(normalizeDesktopTypeTextDelayPreference(""), 12);
+  assert.strictEqual(normalizeDesktopTypeTextDelayPreference(0), 0);
+  assert.strictEqual(normalizeDesktopTypeTextDelayPreference(50), 50);
+  assert.strictEqual(normalizeDesktopTypeTextDelayPreference("100"), 100);
+  assert.strictEqual(normalizeDesktopTypeTextDelayPreference(500), 500);
+  assert.strictEqual(normalizeDesktopTypeTextDelayPreference(999), DESKTOP_TYPE_TEXT_DELAY_MAX);
+  assert.strictEqual(normalizeDesktopTypeTextDelayPreference(-1), 12);
+  assert.strictEqual(normalizeDesktopTypeTextDelayPreference("banana"), 12);
+  assert.strictEqual(formatDesktopTypeTextDelayLabel(0), "0ms (fast)");
+  assert.strictEqual(formatDesktopTypeTextDelayLabel(12), "12ms");
+  assert.strictEqual(formatDesktopTypeTextDelayLabel(100), "100ms");
+  assert.strictEqual(isDesktopTypeTextAction("typeText"), true);
+  assert.strictEqual(isDesktopTypeTextAction("TYPE"), true);
+  assert.strictEqual(isDesktopTypeTextAction("click"), false);
+  assert.strictEqual(hasExplicitDesktopTypeTextDelay({}), false);
+  assert.strictEqual(hasExplicitDesktopTypeTextDelay({ delay: 0 }), true);
+  assert.strictEqual(hasExplicitDesktopTypeTextDelay({ keyDelay: 50 }), true);
+  assert.strictEqual(hasExplicitDesktopTypeTextDelay({ delayMs: 100 }), true);
+  assert.strictEqual(hasExplicitDesktopTypeTextDelay({ typeDelay: 20 }), true);
+  assert.strictEqual(hasExplicitDesktopTypeTextDelay({ perKeyDelay: 30 }), true);
+  assert.strictEqual(hasExplicitDesktopTypeTextDelay({ delay: "" }), false);
+  assert.strictEqual(hasExplicitDesktopTypeTextDelay({ text: "hi" }), false);
+  const applied = applyDesktopTypeTextDelayDefault({ action: "typeText", text: "hi" }, 50);
+  assert.strictEqual(applied.delay, 50);
+  const keep = applyDesktopTypeTextDelayDefault({ action: "typeText", text: "hi", delay: 0 }, 50);
+  assert.strictEqual(keep.delay, 0);
+  const keepKey = applyDesktopTypeTextDelayDefault(
+    { action: "typeText", text: "hi", keyDelay: 80 },
+    50
+  );
+  assert.strictEqual(keepKey.delay, undefined);
+  assert.strictEqual(keepKey.keyDelay, 80);
+  const clickLeft = applyDesktopTypeTextDelayDefault({ action: "click", x: 1, y: 2 }, 50);
+  assert.strictEqual(clickLeft.delay, undefined);
+  const viaArg = applyDesktopTypeTextDelayDefault({ text: "x" }, 25, "typeText");
+  assert.strictEqual(viaArg.delay, 25);
+  const sum50 = summarizeDesktopTypeTextDelayPreference("50");
+  assert.strictEqual(sum50.ok, true);
+  assert.strictEqual(sum50.desktopTypeTextDelay, 50);
+  assert.strictEqual(sum50.desktopTypeTextDelayDefault, 12);
+  assert.strictEqual(sum50.label, "50ms");
+  const sumBad = summarizeDesktopTypeTextDelayPreference("nope");
+  assert.strictEqual(sumBad.desktopTypeTextDelay, 12);
+  assert.strictEqual(resolveDesktopTypeTextDelay({ delay: 40 }), 40);
+  assert.strictEqual(resolveDesktopTypeTextDelay({ keyDelay: 60 }), 60);
+  assert.strictEqual(resolveDesktopTypeTextDelay({}), 12);
+  const routed = buildLinuxDesktopKeyboardCommand(
+    "typeText",
+    { text: "z", delay: 33 },
+    "xdotool"
+  );
+  assert.match(routed.command, /--delay 33/);
+  assert.strictEqual(routed.delay, 33);
+  const winFast = buildWindowsTypeTextPowerShell("a+b", 0);
+  assert.match(winFast, /SendWait\('a\{\+\}b'\)/);
+  assert.doesNotMatch(winFast, /Start-Sleep/);
+  const winSlow = buildWindowsTypeTextPowerShell("ab", 50);
+  assert.match(winSlow, /SendWait\('a'\)/);
+  assert.match(winSlow, /Start-Sleep -Milliseconds 50/);
+  assert.match(winSlow, /SendWait\('b'\)/);
+  assert.strictEqual(escapeWindowsSendKeysText("a+b"), "a{+}b");
+});
+
 check("workArea clamp region / usable bounds targeting", () => {
   assert.strictEqual(resolveDesktopMouseClampRegion({}), "bounds");
   assert.strictEqual(resolveDesktopMouseClampRegion({ clampRegion: "workArea" }), "workArea");
@@ -2129,6 +2208,10 @@ check("buildLinuxXdotool mouse/type/hotkey commands", () => {
   assert.match(typed, /xdotool type --clearmodifiers --delay 12 -- "hi"/);
   assert.match(typed, /xdotool key --clearmodifiers Return/);
   assert.match(typed, /"there"/);
+  const typedSlow = buildLinuxXdotoolTypeCommand("hi", "xdotool", 50);
+  assert.match(typedSlow, /--delay 50 -- "hi"/);
+  const typedFast = buildLinuxXdotoolTypeCommand("hi", "xdotool", 0);
+  assert.match(typedFast, /--delay 0 -- "hi"/);
   const hk = buildLinuxXdotoolHotkeyCommand("ctrl+s");
   assert.strictEqual(hk.error, undefined);
   assert.strictEqual(hk.command, "xdotool key --clearmodifiers ctrl+s");
@@ -2143,9 +2226,13 @@ check("buildLinuxXdotool mouse/type/hotkey commands", () => {
 
 check("buildLinuxWtype/Ydotool type/hotkey/mouse commands", () => {
   const typed = buildLinuxWtypeTypeCommand("hi\nthere");
-  assert.match(typed, /wtype -- "hi"/);
+  assert.match(typed, /wtype -d 12 -- "hi"/);
   assert.match(typed, /wtype -k Return/);
   assert.match(typed, /"there"/);
+  const typedFast = buildLinuxWtypeTypeCommand("hi", "wtype", 0);
+  assert.match(typedFast, /^wtype -- "hi"$/);
+  const typedSlow = buildLinuxWtypeTypeCommand("hi", "wtype", 100);
+  assert.match(typedSlow, /wtype -d 100 -- "hi"/);
   const hk = buildLinuxWtypeHotkeyCommand("ctrl+s");
   assert.strictEqual(hk.error, undefined);
   assert.strictEqual(hk.command, "wtype -M ctrl -k s -m ctrl");
@@ -2154,8 +2241,10 @@ check("buildLinuxWtype/Ydotool type/hotkey/mouse commands", () => {
   assert.strictEqual(mapLinuxWtypeKeyName("ESC"), "Escape");
   assert.strictEqual(LINUX_WTYPE_KEY_NAMES.TAB, "Tab");
   const yTyped = buildLinuxYdotoolTypeCommand("a\nb");
-  assert.match(yTyped, /ydotool type -- "a"/);
+  assert.match(yTyped, /ydotool type --key-delay 12 -- "a"/);
   assert.match(yTyped, /ydotool key 28:1 28:0/);
+  const ySlow = buildLinuxYdotoolTypeCommand("a", "ydotool", 80);
+  assert.match(ySlow, /--key-delay 80 -- "a"/);
   const yHk = buildLinuxYdotoolHotkeyCommand("ctrl+s");
   assert.strictEqual(yHk.command, "ydotool key 29:1 31:1 31:0 29:0");
   assert.strictEqual(mapLinuxYdotoolKeyCode("ENTER"), 28);
@@ -2193,8 +2282,12 @@ check("buildLinuxWtype/Ydotool type/hotkey/mouse commands", () => {
   const routedXd = buildLinuxDesktopMouseCommand("moveMouse", 1, 2, "xdotool");
   assert.strictEqual(routedXd.command, "xdotool mousemove --sync 1 2");
   const routed = buildLinuxDesktopKeyboardCommand("typeText", { text: "z" }, "wtype");
-  assert.match(routed.command, /wtype -- "z"/);
+  assert.match(routed.command, /wtype -d 12 -- "z"/);
   assert.strictEqual(routed.engine, "wtype");
+  assert.strictEqual(routed.delay, 12);
+  const routedFast = buildLinuxDesktopKeyboardCommand("typeText", { text: "z", delay: 0 }, "wtype");
+  assert.match(routedFast.command, /wtype -- "z"/);
+  assert.strictEqual(routedFast.delay, 0);
 });
 
 check("summarizeLinuxDesktopUiResult cancel/timeout/missing/ok", () => {
@@ -3911,12 +4004,19 @@ check("buildMacosMouseJxaScript flips Y and can click", () => {
 });
 
 check("buildMacosTypeTextScript escapes and maps newlines", () => {
-  const script = buildMacosTypeTextScript('hi "there"\nnext');
+  const script = buildMacosTypeTextScript('hi "there"\nnext', 0);
   assert.match(script, /System Events/);
   assert.match(script, /keystroke "hi \\"there\\"/);
   assert.match(script, /key code 36/);
   assert.match(script, /keystroke "next"/);
+  assert.doesNotMatch(script, /\bdelay\b/);
   assert.strictEqual(applescriptStringLiteral('a"b'), '"a\\"b"');
+  const slow = buildMacosTypeTextScript("ab\nc", 50);
+  assert.match(slow, /keystroke "a"/);
+  assert.match(slow, /delay 0\.05/);
+  assert.match(slow, /keystroke "b"/);
+  assert.match(slow, /key code 36/);
+  assert.match(slow, /keystroke "c"/);
 });
 
 check("parseDesktopHotkeyKeys SendKeys + cmd+ style", () => {
