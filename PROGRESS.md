@@ -39,13 +39,14 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Local models (Ollama, LM Studio, Groq, OpenRouter, Pollinations) | Working |
 | Settings Models tab: key badges + local provider readiness | Working (preferred-missing streak/expire + live relative last-check / last-error age + retry countdown + **soft health-chip refresh / 30s soft re-probe**) |
 | Settings General: screenshot permission guidance | Working (**macOS Screen Recording deep-link**; **Wayland portal/PipeWire stack chips + recheck**) |
-| Settings General: Accessibility / UI guidance | Working (**macOS Accessibility TCC deep-link**; **Linux desktop UI** via `linux-desktop-ui` — xdotool + **wtype/ydotool** incl. **ydotool mouse** + **ydotoolStack chips** for socket/**systemd --user** (failed → last-exit + journal)/uinput/input-group + **Enable ydotoold** + **Restart ydotoold** + **socket-wait budget + poll-interval sliders**) |
+| Settings General: Accessibility / UI guidance | Working (**macOS Accessibility TCC deep-link**; **Linux desktop UI** via `linux-desktop-ui` — xdotool + **wtype/ydotool** incl. **ydotool mouse** + **ydotoolStack chips** for socket/**systemd --user** (failed → last-exit + journal)/uinput/input-group + **Enable ydotoold** + **Restart ydotoold** + **socket-wait budget + poll-interval + max-attempts sliders**) |
 | ydotool / uinput readiness probe | Working (`envInfo.ydotoolStack` — client, ydotoold/socket, **systemd --user unit** + **last-exit/journal on failed**, `/dev/uinput` RW, `input` group; Settings recheck) |
 | ydotoold systemd restart | Working (`desktopAction restartYdotoold` + Settings button; Full Access + **confirm:true**; `systemctl --user restart` whitelisted units; **post-restart socket wait/retry** then re-probes stack) |
 | ydotoold systemd enable --now | Working (`desktopAction enableYdotoold` + Settings button when inactive/not-enabled; Full Access + **confirm:true**; `systemctl --user enable --now` whitelisted units; **post-enable socket wait/retry** then re-probes stack) |
 | ydotoold socket wait after daemon change | Working (`waitForYdotoolSocketReady` / `probeYdotoolStackAfterDaemonChange`; default ~4s / 250ms polls; Stop cancels wait; `socketWait` on restart/enable results) |
 | ydotoold socket-wait budget (Settings) | Working (persisted `ydotoolSocketWaitMs` 0–15s slider; Restart/Enable + agent `timeoutMs`/`socketWaitMs`; 0 = skip wait; `envInfo.ydotoolSocketWaitDefaultMs` / `MaxMs`) |
 | ydotoold socket-wait poll interval (Settings) | Working (persisted `ydotoolSocketWaitIntervalMs` 50–2000ms slider; Restart/Enable + agent `intervalMs`/`pollIntervalMs`/`socketWaitIntervalMs`; `envInfo.ydotoolSocketWaitInterval*Ms`) |
+| ydotoold socket-wait max attempts (Settings) | Working (persisted `ydotoolSocketWaitMaxAttempts` 0–40 slider; 0 = auto from budget÷interval; Restart/Enable + agent `maxAttempts`/`socketWaitMaxAttempts`/`ydotoolSocketWaitMaxAttempts`; `envInfo.ydotoolSocketWaitAttempts*`) |
 | MCP client manager + bridge + install configs | Working (`oracle_git_commit` + `oracle_git_stash` branch/rename/restoreIndex; status shares IPC path; web_search/web_fetch use timed cascade; download_file + **http_request** + **unzip** share cancellable paths; **desktop_action** mouse/keyboard on Windows/macOS/**Linux xdotool + Wayland wtype/ydotool (ydotool mouse)** + **restartYdotoold** + **enableYdotoold**; **external callTool + listTools timed/cancellable with connect inside race + aggressive stdio kill + Unix process-group + Windows taskkill /T tree-kill**) |
 | Automations tick + cloud sync (Supabase) | Working |
 | Desktop openPath / openUrl / wait | Cross-platform (`openUrl` allows http(s) + macOS Screen Recording **and Accessibility** privacy URLs only) |
@@ -58,16 +59,16 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Desktop mouse/keyboard | **Windows + macOS + Linux** (Linux: **xdotool** on X11/XWayland for mouse+keyboard; **wtype** then **ydotool** for `typeText`/`hotkey` on pure Wayland; **ydotool** absolute `mousemove` + `click 0xC0` for `moveMouse`/`click` when DISPLAY/xdotool absent; codes `XDOTOOL_MISSING` / `WTYPE_MISSING` / `YDOTOOL_MISSING` / `LINUX_KB_MISSING` / `LINUX_UI_NO_DISPLAY`; macOS Accessibility TCC; AX/UIA targeting still Windows+macOS only) |
 | Desktop AX / UIA targeting | **macOS AX + Windows UIA:** `clickAx` / `listAx` / `focusAx` / `setValueAx` / `toggleAx` / `selectAx` / `menuAx` (nested MenuBar path; Windows ExpandCollapse + macOS System Events). Role+title targeting; optional process/index/match. |
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
-| Smoke tests | `npm run check` (HTML JS + preload API + git incl. **stash branch/rename agent dry-run** + desktop incl. **unzip cancel/timeout** + **macOS mouse/keyboard + AX + Windows UIA + Linux xdotool/wtype/ydotool mouse+keyboard helpers** + **ydotoolStack summarize/probe + systemd --user unit + last-exit/journal + restart + enable-now + socket wait/retry + configurable budget + poll-interval helpers** + local-model + provider-helpers + web-helpers + **mcp-helpers** callTool + **listTools** + **connect-inside-callTool race** + **stdio force-close** + **process-group kill** + **Windows taskkill /T tree-kill**) |
+| Smoke tests | `npm run check` (HTML JS + preload API + git incl. **stash branch/rename agent dry-run** + desktop incl. **unzip cancel/timeout** + **macOS mouse/keyboard + AX + Windows UIA + Linux xdotool/wtype/ydotool mouse+keyboard helpers** + **ydotoolStack summarize/probe + systemd --user unit + last-exit/journal + restart + enable-now + socket wait/retry + configurable budget + poll-interval + max-attempts helpers** + local-model + provider-helpers + web-helpers + **mcp-helpers** callTool + **listTools** + **connect-inside-callTool race** + **stdio force-close** + **process-group kill** + **Windows taskkill /T tree-kill**) |
 
-## Done this run (v2.9.77)
-- **Configurable ydotoold socket-wait poll interval**: pure helpers `normalizeYdotoolSocketWaitIntervalMs` / `formatYdotoolSocketWaitIntervalLabel` / `pickYdotoolSocketWaitIntervalMs` (50–2000ms; aliases `intervalMs` / `pollIntervalMs` / `socketWaitIntervalMs` / `ydotoolSocketWaitIntervalMs`).
-- Settings Accessibility slider persists `ydotoolSocketWaitIntervalMs`; Restart/Enable pass `intervalMs`/`pollIntervalMs`; `resolveYdotoolSocketWaitOptsFromBudget` picks interval aliases; agent/MCP desktop_action docs updated.
-- `probeYdotoolStackAfterDaemonChange` + `envInfo` expose interval default/min/max; version → 2.9.77.
-- `check:desktop` + preload asserts cover interval normalize/pick/label + Settings slider wiring.
+## Done this run (v2.9.78)
+- **Configurable ydotoold socket-wait maxAttempts**: pure helpers `normalizeYdotoolSocketWaitMaxAttempts` / `formatYdotoolSocketWaitMaxAttemptsLabel` / `pickYdotoolSocketWaitMaxAttempts` (0–40; 0 = auto from budget÷interval; aliases `maxAttempts` / `socketWaitMaxAttempts` / `ydotoolSocketWaitMaxAttempts`).
+- Settings Accessibility slider persists `ydotoolSocketWaitMaxAttempts`; Restart/Enable pass `maxAttempts`/`socketWaitMaxAttempts`; `resolveYdotoolSocketWaitOptsFromBudget` picks attempt aliases; agent/MCP desktop_action docs updated.
+- `probeYdotoolStackAfterDaemonChange` + `envInfo` expose attempts default/min/max; version → 2.9.78.
+- `check:desktop` + preload asserts cover maxAttempts normalize/pick/label + Settings slider wiring.
 
 ## Next priorities
 1. Keep stash/git dry-run helpers in sync if new stash actions are added.
 2. Surface `setWorkspaceStatus` for any remaining agent-driven workspace status toasts if added later.
 3. Optional disable helper is out of scope unless a user explicitly asks.
-4. Optional maxAttempts override in Settings if hosts need denser/longer retry shapes beyond budget÷interval.
+4. Surface socket-wait `maxAttempts` in `summarizeYdotoolSocketWait` / agent OK lines when an explicit override was used.

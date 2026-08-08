@@ -67,6 +67,8 @@ const {
   YDOTOOL_SOCKET_WAIT_INTERVAL_MIN_MS,
   YDOTOOL_SOCKET_WAIT_INTERVAL_MAX_MS,
   YDOTOOL_SOCKET_WAIT_MAX_ATTEMPTS,
+  YDOTOOL_SOCKET_WAIT_ATTEMPTS_MIN,
+  YDOTOOL_SOCKET_WAIT_ATTEMPTS_DEFAULT,
   listYdotoolSocketCandidates,
   parseSystemctlShowOutput,
   sanitizeSystemdJournalSnippet,
@@ -81,6 +83,9 @@ const {
   normalizeYdotoolSocketWaitIntervalMs,
   formatYdotoolSocketWaitIntervalLabel,
   pickYdotoolSocketWaitIntervalMs,
+  normalizeYdotoolSocketWaitMaxAttempts,
+  formatYdotoolSocketWaitMaxAttemptsLabel,
+  pickYdotoolSocketWaitMaxAttempts,
   resolveYdotoolSocketWaitOptsFromBudget,
   resolveYdotoolSocketWaitOptions,
   summarizeYdotoolSocketWait,
@@ -1339,6 +1344,24 @@ check("ydotool socket wait budget normalize + pick + fromBudget", () => {
     pollIntervalMs: 1000
   });
   assert.strictEqual(fromAlias.intervalMs, 1000);
+
+  const fromAttemptsAuto = resolveYdotoolSocketWaitOptsFromBudget(4000, {
+    intervalMs: 1000,
+    maxAttempts: 0
+  });
+  assert.strictEqual(fromAttemptsAuto.maxAttempts, 5); // floor(4000/1000)+1
+
+  const fromAttemptsOverride = resolveYdotoolSocketWaitOptsFromBudget(4000, {
+    intervalMs: 1000,
+    maxAttempts: 20
+  });
+  assert.strictEqual(fromAttemptsOverride.maxAttempts, 20);
+
+  const fromAttemptsAlias = resolveYdotoolSocketWaitOptsFromBudget(4000, {
+    intervalMs: 1000,
+    socketWaitMaxAttempts: 12
+  });
+  assert.strictEqual(fromAttemptsAlias.maxAttempts, 12);
 });
 
 check("ydotool socket wait interval normalize + pick + label", () => {
@@ -1375,6 +1398,42 @@ check("ydotool socket wait interval normalize + pick + label", () => {
     pickYdotoolSocketWaitIntervalMs({ intervalMs: 1 }),
     YDOTOOL_SOCKET_WAIT_INTERVAL_MIN_MS
   );
+});
+
+check("ydotool socket wait maxAttempts normalize + pick + label", () => {
+  assert.strictEqual(
+    normalizeYdotoolSocketWaitMaxAttempts(undefined),
+    YDOTOOL_SOCKET_WAIT_ATTEMPTS_DEFAULT
+  );
+  assert.strictEqual(
+    normalizeYdotoolSocketWaitMaxAttempts("bogus"),
+    YDOTOOL_SOCKET_WAIT_ATTEMPTS_DEFAULT
+  );
+  assert.strictEqual(normalizeYdotoolSocketWaitMaxAttempts(-3), YDOTOOL_SOCKET_WAIT_ATTEMPTS_MIN);
+  assert.strictEqual(
+    normalizeYdotoolSocketWaitMaxAttempts(999),
+    YDOTOOL_SOCKET_WAIT_MAX_ATTEMPTS
+  );
+  assert.strictEqual(normalizeYdotoolSocketWaitMaxAttempts(0), 0);
+  assert.strictEqual(normalizeYdotoolSocketWaitMaxAttempts(25), 25);
+  assert.strictEqual(formatYdotoolSocketWaitMaxAttemptsLabel(0), "auto");
+  assert.strictEqual(formatYdotoolSocketWaitMaxAttemptsLabel(1), "1 attempt");
+  assert.strictEqual(formatYdotoolSocketWaitMaxAttemptsLabel(20), "20 attempts");
+
+  assert.strictEqual(pickYdotoolSocketWaitMaxAttempts({}), undefined);
+  assert.strictEqual(pickYdotoolSocketWaitMaxAttempts({ maxAttempts: 0 }), 0);
+  assert.strictEqual(pickYdotoolSocketWaitMaxAttempts({ maxAttempts: 18 }), 18);
+  assert.strictEqual(pickYdotoolSocketWaitMaxAttempts({ socketWaitMaxAttempts: 10 }), 10);
+  assert.strictEqual(
+    pickYdotoolSocketWaitMaxAttempts({ ydotoolSocketWaitMaxAttempts: 30 }),
+    30
+  );
+  assert.strictEqual(
+    pickYdotoolSocketWaitMaxAttempts({ maxAttempts: 999 }),
+    YDOTOOL_SOCKET_WAIT_MAX_ATTEMPTS
+  );
+  assert.ok(YDOTOOL_SOCKET_WAIT_ATTEMPTS_MIN === 0);
+  assert.ok(YDOTOOL_SOCKET_WAIT_ATTEMPTS_DEFAULT === 0);
 });
 
 check("ydotool socket wait options + summarize", () => {
