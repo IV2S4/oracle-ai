@@ -44,6 +44,8 @@ contextBridge.exposeInMainWorld("oracleLocal", {
   desktopAction: (opts) => ipcRenderer.invoke("desktop:action", opts || {}),
   setDesktopMouseClampRegion: (region) => ipcRenderer.invoke("desktop:setMouseClampRegion", region),
   getDesktopMouseClampRegion: () => ipcRenderer.invoke("desktop:getMouseClampRegion"),
+  setDesktopMouseScreenClamp: (mode) => ipcRenderer.invoke("desktop:setMouseScreenClamp", mode),
+  getDesktopMouseScreenClamp: () => ipcRenderer.invoke("desktop:getMouseScreenClamp"),
   captureScreenshot: () => ipcRenderer.invoke("desktop:screenshot"),
   importPaths: (paths) => ipcRenderer.invoke("workspace:importPaths", paths || []),
   importFiles: (files) => ipcRenderer.invoke("workspace:importPaths", pathsFromFiles(files)),

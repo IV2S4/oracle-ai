@@ -100,6 +100,12 @@ const {
   formatDesktopMouseClampRegionLabel,
   applyDesktopMouseClampRegionDefault,
   summarizeDesktopMouseClampRegionPreference,
+  DESKTOP_MOUSE_SCREEN_CLAMP_DEFAULT,
+  hasExplicitDesktopMouseScreenClamp,
+  normalizeDesktopMouseScreenClampPreference,
+  formatDesktopMouseScreenClampLabel,
+  applyDesktopMouseScreenClampDefault,
+  summarizeDesktopMouseScreenClampPreference,
   summarizeDesktopRectUnion,
   pickDesktopMouseClampBounds,
   normalizeDesktopMouseButton,
@@ -1171,6 +1177,63 @@ check("Settings clampRegion preference / apply default", () => {
     sumWa.desktopMouseClampRegion
   );
   assert.strictEqual(mcpExplicit.clampRegion, "bounds");
+});
+
+check("Settings screenClamp preference / apply default", () => {
+  assert.strictEqual(DESKTOP_MOUSE_SCREEN_CLAMP_DEFAULT, "clamp");
+  assert.strictEqual(normalizeDesktopMouseScreenClampPreference(undefined), "clamp");
+  assert.strictEqual(normalizeDesktopMouseScreenClampPreference("reject"), "reject");
+  assert.strictEqual(normalizeDesktopMouseScreenClampPreference("strict"), "reject");
+  assert.strictEqual(normalizeDesktopMouseScreenClampPreference(false), "off");
+  assert.strictEqual(normalizeDesktopMouseScreenClampPreference("off"), "off");
+  assert.strictEqual(normalizeDesktopMouseScreenClampPreference(true), "clamp");
+  assert.strictEqual(formatDesktopMouseScreenClampLabel("reject"), "reject (strict)");
+  assert.strictEqual(formatDesktopMouseScreenClampLabel("off"), "off (no clamp)");
+  assert.strictEqual(formatDesktopMouseScreenClampLabel("clamp"), "clamp (snap)");
+  assert.strictEqual(hasExplicitDesktopMouseScreenClamp({}), false);
+  assert.strictEqual(hasExplicitDesktopMouseScreenClamp({ screenClamp: "reject" }), true);
+  assert.strictEqual(hasExplicitDesktopMouseScreenClamp({ clamp: false }), true);
+  assert.strictEqual(hasExplicitDesktopMouseScreenClamp({ clampScreen: "" }), false);
+  const appliedReject = applyDesktopMouseScreenClampDefault({ action: "click", x: 1, y: 2 }, "reject");
+  assert.strictEqual(appliedReject.screenClamp, "reject");
+  assert.strictEqual(appliedReject.action, "click");
+  const appliedKeep = applyDesktopMouseScreenClampDefault(
+    { action: "click", screenClamp: "off" },
+    "reject"
+  );
+  assert.strictEqual(appliedKeep.screenClamp, "off");
+  const appliedBool = applyDesktopMouseScreenClampDefault({ clamp: false }, "clamp");
+  assert.strictEqual(appliedBool.clamp, false);
+  assert.strictEqual(appliedBool.screenClamp, undefined);
+  const appliedDefault = applyDesktopMouseScreenClampDefault({}, "clamp");
+  assert.strictEqual(appliedDefault.screenClamp, "clamp");
+  assert.strictEqual(resolveDesktopMouseScreenClampMode(appliedReject), "reject");
+  assert.strictEqual(resolveDesktopMouseScreenClampMode(appliedKeep), "off");
+  const sumReject = summarizeDesktopMouseScreenClampPreference("strict");
+  assert.strictEqual(sumReject.ok, true);
+  assert.strictEqual(sumReject.desktopMouseScreenClamp, "reject");
+  assert.strictEqual(sumReject.desktopMouseScreenClampDefault, "clamp");
+  assert.strictEqual(sumReject.label, "reject (strict)");
+  const sumOff = summarizeDesktopMouseScreenClampPreference("disabled");
+  assert.strictEqual(sumOff.desktopMouseScreenClamp, "off");
+  assert.strictEqual(sumOff.label, "off (no clamp)");
+  // MCP/main apply path: preference reject fills omitted screenClamp
+  const mcpApplied = applyDesktopMouseScreenClampDefault(
+    { action: "moveMouse", x: 10, y: 20 },
+    sumReject.desktopMouseScreenClamp
+  );
+  assert.strictEqual(mcpApplied.screenClamp, "reject");
+  // Explicit MCP opt still wins over synced preference
+  const mcpExplicit = applyDesktopMouseScreenClampDefault(
+    { action: "click", screenClamp: "clamp" },
+    sumReject.desktopMouseScreenClamp
+  );
+  assert.strictEqual(mcpExplicit.screenClamp, "clamp");
+  // Combined with clampRegion default: both apply independently
+  let combo = applyDesktopMouseClampRegionDefault({ action: "click", x: 5, y: 6 }, "workArea");
+  combo = applyDesktopMouseScreenClampDefault(combo, "reject");
+  assert.strictEqual(combo.clampRegion, "workArea");
+  assert.strictEqual(combo.screenClamp, "reject");
 });
 
 check("workArea clamp region / usable bounds targeting", () => {
