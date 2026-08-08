@@ -904,7 +904,7 @@ body{
 
   function detectLang() { try { var n = (navigator.language || "es").slice(0, 2).toLowerCase(); for (var i = 0; i < LANGS.length; i++) if (LANGS[i].code === n) return n; return "es"; } catch (e) { return "es"; } }
 
-  var ORACLE_FALLBACK_VERSION = "2.9.78";
+  var ORACLE_FALLBACK_VERSION = "2.9.79";
   var activeProviderAbort = null;
   var LOCAL_PROBE_DEBOUNCE_MS = 450;
   var LOCAL_PROBE_AGE_TICK_MS = 1000;
@@ -4138,6 +4138,15 @@ body{
                   daOk += " [" + hitBits.join("; ") + (da.hits.length > 8 ? "; …" : "") + "]";
                 }
               } else if (da.x != null) daOk += " @" + da.x + "," + da.y;
+              if (
+                a.action === "restartYdotoold" || a.action === "restartYdotooldSystemd" || a.action === "ydotooldRestart"
+                || a.action === "enableYdotoold" || a.action === "enableYdotooldSystemd"
+                || a.action === "enableNowYdotoold" || a.action === "ydotooldEnable" || a.action === "ydotooldEnableNow"
+              ) {
+                if (da.unit) daOk += " " + da.unit;
+                if (da.socketWait && da.socketWait.summary) daOk += " · " + da.socketWait.summary;
+                else if (da.hint && /Socket:/i.test(String(da.hint))) daOk += " — " + da.hint;
+              }
               lines.push(daOk);
             }
             if (da && da.stderr) lines.push("[stderr]\n" + String(da.stderr).slice(0, 1200));

@@ -46,7 +46,7 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | ydotoold socket wait after daemon change | Working (`waitForYdotoolSocketReady` / `probeYdotoolStackAfterDaemonChange`; default ~4s / 250ms polls; Stop cancels wait; `socketWait` on restart/enable results) |
 | ydotoold socket-wait budget (Settings) | Working (persisted `ydotoolSocketWaitMs` 0–15s slider; Restart/Enable + agent `timeoutMs`/`socketWaitMs`; 0 = skip wait; `envInfo.ydotoolSocketWaitDefaultMs` / `MaxMs`) |
 | ydotoold socket-wait poll interval (Settings) | Working (persisted `ydotoolSocketWaitIntervalMs` 50–2000ms slider; Restart/Enable + agent `intervalMs`/`pollIntervalMs`/`socketWaitIntervalMs`; `envInfo.ydotoolSocketWaitInterval*Ms`) |
-| ydotoold socket-wait max attempts (Settings) | Working (persisted `ydotoolSocketWaitMaxAttempts` 0–40 slider; 0 = auto from budget÷interval; Restart/Enable + agent `maxAttempts`/`socketWaitMaxAttempts`/`ydotoolSocketWaitMaxAttempts`; `envInfo.ydotoolSocketWaitAttempts*`) |
+| ydotoold socket-wait max attempts (Settings) | Working (persisted `ydotoolSocketWaitMaxAttempts` 0–40 slider; 0 = auto from budget÷interval; Restart/Enable + agent `maxAttempts`/`socketWaitMaxAttempts`/`ydotoolSocketWaitMaxAttempts`; `envInfo.ydotoolSocketWaitAttempts*`; **explicit caps appear in socketWait.summary + agent OK / restart-enable Socket: hints**) |
 | MCP client manager + bridge + install configs | Working (`oracle_git_commit` + `oracle_git_stash` branch/rename/restoreIndex; status shares IPC path; web_search/web_fetch use timed cascade; download_file + **http_request** + **unzip** share cancellable paths; **desktop_action** mouse/keyboard on Windows/macOS/**Linux xdotool + Wayland wtype/ydotool (ydotool mouse)** + **restartYdotoold** + **enableYdotoold**; **external callTool + listTools timed/cancellable with connect inside race + aggressive stdio kill + Unix process-group + Windows taskkill /T tree-kill**) |
 | Automations tick + cloud sync (Supabase) | Working |
 | Desktop openPath / openUrl / wait | Cross-platform (`openUrl` allows http(s) + macOS Screen Recording **and Accessibility** privacy URLs only) |
@@ -61,14 +61,14 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
 | Smoke tests | `npm run check` (HTML JS + preload API + git incl. **stash branch/rename agent dry-run** + desktop incl. **unzip cancel/timeout** + **macOS mouse/keyboard + AX + Windows UIA + Linux xdotool/wtype/ydotool mouse+keyboard helpers** + **ydotoolStack summarize/probe + systemd --user unit + last-exit/journal + restart + enable-now + socket wait/retry + configurable budget + poll-interval + max-attempts helpers** + local-model + provider-helpers + web-helpers + **mcp-helpers** callTool + **listTools** + **connect-inside-callTool race** + **stdio force-close** + **process-group kill** + **Windows taskkill /T tree-kill**) |
 
-## Done this run (v2.9.78)
-- **Configurable ydotoold socket-wait maxAttempts**: pure helpers `normalizeYdotoolSocketWaitMaxAttempts` / `formatYdotoolSocketWaitMaxAttemptsLabel` / `pickYdotoolSocketWaitMaxAttempts` (0–40; 0 = auto from budget÷interval; aliases `maxAttempts` / `socketWaitMaxAttempts` / `ydotoolSocketWaitMaxAttempts`).
-- Settings Accessibility slider persists `ydotoolSocketWaitMaxAttempts`; Restart/Enable pass `maxAttempts`/`socketWaitMaxAttempts`; `resolveYdotoolSocketWaitOptsFromBudget` picks attempt aliases; agent/MCP desktop_action docs updated.
-- `probeYdotoolStackAfterDaemonChange` + `envInfo` expose attempts default/min/max; version → 2.9.78.
-- `check:desktop` + preload asserts cover maxAttempts normalize/pick/label + Settings slider wiring.
+## Done this run (v2.9.79)
+- **Surface explicit socket-wait maxAttempts**: `resolveYdotoolSocketWaitOptions` tracks `maxAttemptsExplicit`; `appendYdotoolSocketWaitMaxAttemptsNote` + `summarizeYdotoolSocketWait` append `; max N attempts` only when the caller set a real cap (auto stays silent; skipped waits omit it).
+- `waitForYdotoolSocketReady` forwards `maxAttempts` / `maxAttemptsExplicit` into every socketWait summary (ready / timeout / canceled / skipped).
+- Agent desktopAction OK lines for `restartYdotoold` / `enableYdotoold` (and aliases) append `socketWait.summary` (and unit), so intentional caps show up beside Settings / Socket: restart-enable hints.
+- `check:desktop` + preload asserts cover explicit-cap summaries, restart hint Socket lines, and agent OK wiring; version → 2.9.79.
 
 ## Next priorities
 1. Keep stash/git dry-run helpers in sync if new stash actions are added.
 2. Surface `setWorkspaceStatus` for any remaining agent-driven workspace status toasts if added later.
 3. Optional disable helper is out of scope unless a user explicitly asks.
-4. Surface socket-wait `maxAttempts` in `summarizeYdotoolSocketWait` / agent OK lines when an explicit override was used.
+4. Consider surfacing explicit socket-wait poll-interval overrides in summaries the same way (only when non-default).
