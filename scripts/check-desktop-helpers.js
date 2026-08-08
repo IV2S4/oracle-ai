@@ -106,6 +106,14 @@ const {
   formatDesktopMouseScreenClampLabel,
   applyDesktopMouseScreenClampDefault,
   summarizeDesktopMouseScreenClampPreference,
+  DESKTOP_MOUSE_DISPLAY_TARGET_DEFAULT,
+  hasExplicitDesktopMouseDisplayTarget,
+  normalizeDesktopMouseDisplayTargetPreference,
+  formatDesktopMouseDisplayTargetLabel,
+  desktopMouseDisplayTargetFromChip,
+  desktopMouseDisplayTargetPreferenceMatches,
+  applyDesktopMouseDisplayTargetDefault,
+  summarizeDesktopMouseDisplayTargetPreference,
   summarizeDesktopRectUnion,
   pickDesktopMouseClampBounds,
   normalizeDesktopMouseButton,
@@ -1241,6 +1249,97 @@ check("Settings screenClamp preference / apply default", () => {
   combo = applyDesktopMouseScreenClampDefault(combo, "reject");
   assert.strictEqual(combo.clampRegion, "workArea");
   assert.strictEqual(combo.screenClamp, "reject");
+});
+
+check("Settings display target preference / apply default", () => {
+  assert.strictEqual(DESKTOP_MOUSE_DISPLAY_TARGET_DEFAULT, "none");
+  assert.strictEqual(normalizeDesktopMouseDisplayTargetPreference(undefined), "none");
+  assert.strictEqual(normalizeDesktopMouseDisplayTargetPreference(""), "none");
+  assert.strictEqual(normalizeDesktopMouseDisplayTargetPreference("virtual"), "none");
+  assert.strictEqual(normalizeDesktopMouseDisplayTargetPreference("off"), "none");
+  assert.strictEqual(normalizeDesktopMouseDisplayTargetPreference(false), "none");
+  assert.strictEqual(normalizeDesktopMouseDisplayTargetPreference("primary"), "primary");
+  assert.strictEqual(normalizeDesktopMouseDisplayTargetPreference("main"), "primary");
+  assert.strictEqual(normalizeDesktopMouseDisplayTargetPreference(true), "primary");
+  assert.strictEqual(normalizeDesktopMouseDisplayTargetPreference(1), "index:1");
+  assert.strictEqual(normalizeDesktopMouseDisplayTargetPreference("index:2"), "index:2");
+  assert.strictEqual(normalizeDesktopMouseDisplayTargetPreference("displayIndex 3"), "index:3");
+  assert.strictEqual(normalizeDesktopMouseDisplayTargetPreference("HDMI-1"), "HDMI-1");
+  assert.strictEqual(formatDesktopMouseDisplayTargetLabel("none"), "virtual (no target)");
+  assert.strictEqual(formatDesktopMouseDisplayTargetLabel("primary"), "primary");
+  assert.strictEqual(formatDesktopMouseDisplayTargetLabel("index:1"), "index 1");
+  assert.strictEqual(formatDesktopMouseDisplayTargetLabel("HDMI-1"), "HDMI-1");
+  assert.strictEqual(hasExplicitDesktopMouseDisplayTarget({}), false);
+  assert.strictEqual(hasExplicitDesktopMouseDisplayTarget({ displayId: "primary" }), true);
+  assert.strictEqual(hasExplicitDesktopMouseDisplayTarget({ displayIndex: 0 }), true);
+  assert.strictEqual(hasExplicitDesktopMouseDisplayTarget({ display: "" }), false);
+  assert.strictEqual(hasExplicitDesktopMouseDisplayTarget({ displayName: "HDMI-1" }), true);
+  const appliedNone = applyDesktopMouseDisplayTargetDefault({ action: "click", x: 1, y: 2 }, "none");
+  assert.strictEqual(appliedNone.display, undefined);
+  assert.strictEqual(appliedNone.displayIndex, undefined);
+  const appliedPrimary = applyDesktopMouseDisplayTargetDefault({ action: "click", x: 1, y: 2 }, "primary");
+  assert.strictEqual(appliedPrimary.display, "primary");
+  const appliedIndex = applyDesktopMouseDisplayTargetDefault({ action: "moveMouse", x: 10, y: 20 }, "index:1");
+  assert.strictEqual(appliedIndex.displayIndex, 1);
+  assert.strictEqual(appliedIndex.display, undefined);
+  const appliedName = applyDesktopMouseDisplayTargetDefault({ action: "click" }, "HDMI-1");
+  assert.strictEqual(appliedName.display, "HDMI-1");
+  const appliedKeep = applyDesktopMouseDisplayTargetDefault(
+    { action: "click", displayId: "2" },
+    "primary"
+  );
+  assert.strictEqual(appliedKeep.displayId, "2");
+  assert.strictEqual(appliedKeep.display, undefined);
+  const chipPrimary = { id: 0, primary: true, label: "#0 Built-in", name: "Built-in", displayIndex: 0 };
+  const chipExt = { id: 1, primary: false, label: "#1 HDMI-1", name: "HDMI-1", displayIndex: 1 };
+  assert.strictEqual(desktopMouseDisplayTargetFromChip(chipPrimary), "primary");
+  assert.strictEqual(desktopMouseDisplayTargetFromChip(chipExt), "1");
+  assert.strictEqual(desktopMouseDisplayTargetPreferenceMatches("primary", chipPrimary), true);
+  assert.strictEqual(desktopMouseDisplayTargetPreferenceMatches("primary", chipExt), false);
+  assert.strictEqual(desktopMouseDisplayTargetPreferenceMatches("1", chipExt), true);
+  assert.strictEqual(desktopMouseDisplayTargetPreferenceMatches("index:1", chipExt), true);
+  assert.strictEqual(desktopMouseDisplayTargetPreferenceMatches("HDMI-1", chipExt), true);
+  assert.strictEqual(desktopMouseDisplayTargetPreferenceMatches("none", chipPrimary), false);
+  const sumPrimary = summarizeDesktopMouseDisplayTargetPreference("main");
+  assert.strictEqual(sumPrimary.ok, true);
+  assert.strictEqual(sumPrimary.desktopMouseDisplayTarget, "primary");
+  assert.strictEqual(sumPrimary.desktopMouseDisplayTargetDefault, "none");
+  assert.strictEqual(sumPrimary.label, "primary");
+  const sumNone = summarizeDesktopMouseDisplayTargetPreference("virtual");
+  assert.strictEqual(sumNone.desktopMouseDisplayTarget, "none");
+  assert.strictEqual(sumNone.label, "virtual (no target)");
+  // MCP/main apply path: preference primary fills omitted display*
+  const mcpApplied = applyDesktopMouseDisplayTargetDefault(
+    { action: "moveMouse", x: 10, y: 20 },
+    sumPrimary.desktopMouseDisplayTarget
+  );
+  assert.strictEqual(mcpApplied.display, "primary");
+  // Explicit MCP opt still wins over synced preference
+  const mcpExplicit = applyDesktopMouseDisplayTargetDefault(
+    { action: "click", displayIndex: 0 },
+    sumPrimary.desktopMouseDisplayTarget
+  );
+  assert.strictEqual(mcpExplicit.displayIndex, 0);
+  assert.strictEqual(mcpExplicit.display, undefined);
+  // Combined with clampRegion + screenClamp defaults
+  let combo = applyDesktopMouseClampRegionDefault({ action: "click", x: 5, y: 6 }, "workArea");
+  combo = applyDesktopMouseScreenClampDefault(combo, "reject");
+  combo = applyDesktopMouseDisplayTargetDefault(combo, "primary");
+  assert.strictEqual(combo.clampRegion, "workArea");
+  assert.strictEqual(combo.screenClamp, "reject");
+  assert.strictEqual(combo.display, "primary");
+  // Resolve primary against bounds after apply
+  const bounds = summarizeDesktopScreenBounds(
+    [
+      { id: 10, x: 0, y: 0, width: 100, height: 100, primary: true, label: "Built-in", name: "Built-in" },
+      { id: 11, x: 100, y: 0, width: 100, height: 100, primary: false, label: "HDMI-1", name: "HDMI-1" }
+    ],
+    { primaryId: 10 }
+  );
+  const resolved = resolveDesktopMouseDisplayTarget(mcpApplied, bounds);
+  assert.strictEqual(resolved.ok, true);
+  assert.strictEqual(resolved.targeted, true);
+  assert.strictEqual(resolved.display && resolved.display.primary, true);
 });
 
 check("workArea clamp region / usable bounds targeting", () => {

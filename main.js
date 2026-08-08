@@ -67,6 +67,10 @@ const {
   normalizeDesktopMouseScreenClampPreference,
   applyDesktopMouseScreenClampDefault,
   summarizeDesktopMouseScreenClampPreference,
+  DESKTOP_MOUSE_DISPLAY_TARGET_DEFAULT,
+  normalizeDesktopMouseDisplayTargetPreference,
+  applyDesktopMouseDisplayTargetDefault,
+  summarizeDesktopMouseDisplayTargetPreference,
   buildMacosTypeTextScript,
   buildMacosHotkeyScript,
   resolveMacosAxQuery,
@@ -215,6 +219,12 @@ let desktopMouseClampRegionPreference = DESKTOP_MOUSE_CLAMP_REGION_DEFAULT;
  * Synced from the renderer so MCP desktop_action / IPC desktop:action share the agent default.
  */
 let desktopMouseScreenClampPreference = DESKTOP_MOUSE_SCREEN_CLAMP_DEFAULT;
+/**
+ * Live Settings → Active displays mouse display-target preference (none|primary|index:N|id/name).
+ * Synced from the renderer so MCP desktop_action / IPC desktop:action share the agent default
+ * when displayId / displayIndex / displayName aliases are omitted.
+ */
+let desktopMouseDisplayTargetPreference = DESKTOP_MOUSE_DISPLAY_TARGET_DEFAULT;
 /**
  * Live Settings → Accessibility ydotool socket-wait prefs (budget / interval / maxAttempts).
  * Synced from the renderer so MCP desktop_action restartYdotoold / enableYdotoold share
@@ -2265,6 +2275,16 @@ ipcMain.handle("desktop:getMouseScreenClamp", async () =>
   summarizeDesktopMouseScreenClampPreference(desktopMouseScreenClampPreference)
 );
 
+ipcMain.handle("desktop:setMouseDisplayTarget", async (_evt, target) => {
+  const summary = summarizeDesktopMouseDisplayTargetPreference(target);
+  desktopMouseDisplayTargetPreference = summary.desktopMouseDisplayTarget;
+  return summary;
+});
+
+ipcMain.handle("desktop:getMouseDisplayTarget", async () =>
+  summarizeDesktopMouseDisplayTargetPreference(desktopMouseDisplayTargetPreference)
+);
+
 ipcMain.handle("desktop:setYdotoolSocketWait", async (_evt, prefs) => {
   const summary = summarizeYdotoolSocketWaitPreference(prefs);
   ydotoolSocketWaitPreference = normalizeYdotoolSocketWaitPreference(summary);
@@ -2388,6 +2408,7 @@ async function runDesktopMouseKeyboardAction(type, opts = {}) {
   // Explicit action opts always win; agent path may already have applied the same preferences.
   opts = applyDesktopMouseClampRegionDefault(opts, desktopMouseClampRegionPreference);
   opts = applyDesktopMouseScreenClampDefault(opts, desktopMouseScreenClampPreference);
+  opts = applyDesktopMouseDisplayTargetDefault(opts, desktopMouseDisplayTargetPreference);
   if (
     type === "clickAx" ||
     type === "listAx" ||
@@ -3715,7 +3736,7 @@ const ORACLE_BUILTIN_MCP_TOOLS = [
   { name: "git_commit", description: "Commit git (Full Access; stagedOnly omite add -A; amend=true → --amend; noEdit con amend; AMEND_PUBLISHED si HEAD ya esta en upstream (usa forceAmend solo con OK del usuario); errores tipados NO_STAGED/AMEND_NOOP/AMEND_PUBLISHED/NOTHING_TO_COMMIT; sin push)", server: "oracle-builtin" },
   { name: "git_stash", description: "git stash list/show/push/pop/apply/drop/branch/rename (mutaciones: Full Access; apply/pop restoreIndex=--index; branch=stash branch; rename=store+drop; sin push remoto)", server: "oracle-builtin" },
   { name: "cancel_exec", description: "Cancelar comandos locales en curso", server: "oracle-builtin" },
-  { name: "desktop_action", description: "Control de escritorio (Full Access; openPath/openUrl/wait + restartYdotoold(confirm:true, optional timeoutMs/socketWaitMs 0-15000 + intervalMs/pollIntervalMs 50-2000 + maxAttempts/socketWaitMaxAttempts 0-40 (0=auto); omit → Settings live defaults envInfo.ydotoolSocketWaitMs/IntervalMs/MaxAttempts synced via desktop:setYdotoolSocketWait; explícito gana) + enableYdotoold(confirm:true, inactive/not-enabled, optional timeoutMs/socketWaitMs + intervalMs + maxAttempts; same Settings defaults) Linux systemd --user + moveMouse/click/doubleClick/rightClick/middleClick (button left|right|middle + clicks 1-3) /scroll (dy/dx or direction up|down|left|right + amount; optional x,y) /drag|dragTo (from x,y + toX,toY or dx,dy; button; optional steps 1-40) /typeText/hotkey en Windows/macOS/Linux(xdotool X11/XWayland; wtype/ydotool en Wayland; ydotool también moveMouse/click/scroll/drag); coords usan escritorio virtual multi-monitor (pueden ser negativas; clamp a envInfo.screenBounds o workArea (clampRegion:\"workArea\" / useWorkArea:true excluye taskbar/dock; Settings Active displays live default = envInfo.desktopMouseClampRegion (factory envInfo.desktopMouseClampRegionDefault; MCP+IPC sync via desktop:setMouseClampRegion; omit → preferencia; explícito gana); envInfo.screenWorkArea); screenClamp reject|off (Settings Active displays live default = envInfo.desktopMouseScreenClamp (factory envInfo.desktopMouseScreenClampDefault; MCP+IPC sync via desktop:setMouseScreenClamp; omit → preferencia; explícito gana); screenClamp:\"reject\" → OUT_OF_SCREEN; screenClamp:false/off disables); opcional displayId|displayIndex|display:\"primary\"|displayName → coords relativas al monitor + offset de origen (nombre case-insensitive; con workArea el origen es workArea; envInfo.screenBounds.displays incluye label/scaleFactor/workArea; chips en Settings); coordSpace:absolute para no offset); clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx Windows UIA + macOS AX; menuAx nested path via ExpandCollapse/AX; macOS requiere Accessibility; Linux mouse: xdotool+DISPLAY o ydotool+ydotoold; teclado Wayland: wtype/ydotool)", server: "oracle-builtin" },
+  { name: "desktop_action", description: "Control de escritorio (Full Access; openPath/openUrl/wait + restartYdotoold(confirm:true, optional timeoutMs/socketWaitMs 0-15000 + intervalMs/pollIntervalMs 50-2000 + maxAttempts/socketWaitMaxAttempts 0-40 (0=auto); omit → Settings live defaults envInfo.ydotoolSocketWaitMs/IntervalMs/MaxAttempts synced via desktop:setYdotoolSocketWait; explícito gana) + enableYdotoold(confirm:true, inactive/not-enabled, optional timeoutMs/socketWaitMs + intervalMs + maxAttempts; same Settings defaults) Linux systemd --user + moveMouse/click/doubleClick/rightClick/middleClick (button left|right|middle + clicks 1-3) /scroll (dy/dx or direction up|down|left|right + amount; optional x,y) /drag|dragTo (from x,y + toX,toY or dx,dy; button; optional steps 1-40) /typeText/hotkey en Windows/macOS/Linux(xdotool X11/XWayland; wtype/ydotool en Wayland; ydotool también moveMouse/click/scroll/drag); coords usan escritorio virtual multi-monitor (pueden ser negativas; clamp a envInfo.screenBounds o workArea (clampRegion:\"workArea\" / useWorkArea:true excluye taskbar/dock; Settings Active displays live default = envInfo.desktopMouseClampRegion (factory envInfo.desktopMouseClampRegionDefault; MCP+IPC sync via desktop:setMouseClampRegion; omit → preferencia; explícito gana); envInfo.screenWorkArea); screenClamp reject|off (Settings Active displays live default = envInfo.desktopMouseScreenClamp (factory envInfo.desktopMouseScreenClampDefault; MCP+IPC sync via desktop:setMouseScreenClamp; omit → preferencia; explícito gana); screenClamp:\"reject\" → OUT_OF_SCREEN; screenClamp:false/off disables); opcional displayId|displayIndex|display:\"primary\"|displayName → coords relativas al monitor + offset de origen (nombre case-insensitive; con workArea el origen es workArea; Settings Active displays live default = envInfo.desktopMouseDisplayTarget (factory envInfo.desktopMouseDisplayTargetDefault; none=virtual; primary|index:N|id/name; MCP+IPC sync via desktop:setMouseDisplayTarget; omit → preferencia; explícito gana); envInfo.screenBounds.displays incluye label/scaleFactor/workArea; chips en Settings); coordSpace:absolute para no offset); clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx Windows UIA + macOS AX; menuAx nested path via ExpandCollapse/AX; macOS requiere Accessibility; Linux mouse: xdotool+DISPLAY o ydotool+ydotoold; teclado Wayland: wtype/ydotool)", server: "oracle-builtin" },
   { name: "open_preview", description: "Servir carpeta estatica y abrir navegador", server: "oracle-builtin" },
   { name: "http_request", description: "HTTP GET/POST generico con timeout + cancel (Stop)", server: "oracle-builtin" },
   { name: "download_file", description: "Descargar URL al workspace (Full Access)", server: "oracle-builtin" },
@@ -3776,7 +3797,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.92",
+          version: "2.9.93",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -4145,7 +4166,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.92",
+      version: "2.9.93",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,
@@ -4547,6 +4568,13 @@ ipcMain.handle("system:envInfo", async () => {
     /** Live Settings preference synced via desktop:setMouseScreenClamp (MCP + IPC share this). */
     desktopMouseScreenClamp: normalizeDesktopMouseScreenClampPreference(
       desktopMouseScreenClampPreference
+    ),
+    desktopMouseDisplayTargetDefault: normalizeDesktopMouseDisplayTargetPreference(
+      DESKTOP_MOUSE_DISPLAY_TARGET_DEFAULT
+    ),
+    /** Live Settings preference synced via desktop:setMouseDisplayTarget (MCP + IPC share this). */
+    desktopMouseDisplayTarget: normalizeDesktopMouseDisplayTargetPreference(
+      desktopMouseDisplayTargetPreference
     ),
     displayServer: display.sessionType,
     wayland: !!display.wayland,
