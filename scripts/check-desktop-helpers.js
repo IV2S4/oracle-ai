@@ -73,6 +73,15 @@ const {
   summarizeDesktopScreenBounds,
   clampDesktopMousePoint,
   applyDesktopMouseScreenClamp,
+  formatDesktopMouseDisplayLabel,
+  desktopMouseDisplayBounds,
+  resolveDesktopMouseDisplayTarget,
+  resolveDesktopMouseDisplayRelative,
+  offsetDesktopMousePointToDisplay,
+  applyDesktopMouseDisplayOffset,
+  resolveDesktopMouseActionCoords,
+  pickDesktopMouseCoordMeta,
+  formatDesktopMouseDisplayOkSuffix,
   normalizeDesktopMouseButton,
   normalizeDesktopMouseClickCount,
   resolveDesktopMouseClickOptions,
@@ -998,6 +1007,103 @@ check("multi-monitor screen bounds clamp / reject / off", () => {
   assert.strictEqual(scrollNeg.ok, true);
   assert.strictEqual(scrollNeg.x, -50);
   assert.strictEqual(scrollNeg.moveCursor, true);
+});
+
+check("per-display mouse targeting / origin offset", () => {
+  const bounds = summarizeDesktopScreenBounds(
+    [
+      { id: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 } },
+      { id: 2, bounds: { x: -1920, y: 100, width: 1920, height: 1080 } }
+    ],
+    { primaryId: 1 }
+  );
+  assert.strictEqual(bounds.ok, true);
+  assert.strictEqual(resolveDesktopMouseDisplayRelative({}), true);
+  assert.strictEqual(resolveDesktopMouseDisplayRelative({ coordSpace: "absolute" }), false);
+  assert.strictEqual(resolveDesktopMouseDisplayRelative({ relative: false }), false);
+  const none = resolveDesktopMouseDisplayTarget({}, bounds);
+  assert.strictEqual(none.ok, true);
+  assert.strictEqual(none.targeted, false);
+  const primary = resolveDesktopMouseDisplayTarget({ display: "primary" }, bounds);
+  assert.strictEqual(primary.ok, true);
+  assert.strictEqual(primary.display.id, 1);
+  assert.match(primary.displayLabel, /primary/);
+  const byId = resolveDesktopMouseDisplayTarget({ displayId: 2 }, bounds);
+  assert.strictEqual(byId.ok, true);
+  assert.strictEqual(byId.display.x, -1920);
+  assert.strictEqual(byId.displayIndex, 1);
+  const byIndex = resolveDesktopMouseDisplayTarget({ displayIndex: 1 }, bounds);
+  assert.strictEqual(byIndex.ok, true);
+  assert.strictEqual(byIndex.display.id, 2);
+  const missing = resolveDesktopMouseDisplayTarget({ displayId: 99 }, bounds);
+  assert.strictEqual(missing.ok, false);
+  assert.strictEqual(missing.code, "UNKNOWN_DISPLAY");
+  const badIdx = resolveDesktopMouseDisplayTarget({ displayIndex: 5 }, bounds);
+  assert.strictEqual(badIdx.ok, false);
+  assert.strictEqual(badIdx.code, "UNKNOWN_DISPLAY");
+  assert.strictEqual(formatDesktopMouseDisplayLabel({ id: 2 }, 1), "display #2");
+  assert.strictEqual(formatDesktopMouseDisplayLabel({ primary: true, id: 1 }, 0), "display primary");
+  const scoped = desktopMouseDisplayBounds(byId.display, 1);
+  assert.strictEqual(scoped.minX, -1920);
+  assert.strictEqual(scoped.maxX, -1);
+  const off = offsetDesktopMousePointToDisplay(100, 50, byId.display);
+  assert.strictEqual(off.x, -1820);
+  assert.strictEqual(off.y, 150);
+  assert.strictEqual(off.relativeX, 100);
+  const applied = applyDesktopMouseDisplayOffset({ x: 10, y: 20 }, bounds, { displayId: 2 });
+  assert.strictEqual(applied.ok, true);
+  assert.strictEqual(applied.offsetApplied, true);
+  assert.strictEqual(applied.x, -1910);
+  assert.strictEqual(applied.y, 120);
+  assert.strictEqual(applied.relativeX, 10);
+  const abs = applyDesktopMouseDisplayOffset({ x: -1800, y: 120 }, bounds, {
+    displayId: 2,
+    coordSpace: "absolute"
+  });
+  assert.strictEqual(abs.ok, true);
+  assert.strictEqual(abs.offsetApplied, false);
+  assert.strictEqual(abs.x, -1800);
+  assert.strictEqual(abs.displayLabel, "display #2");
+  const noop = applyDesktopMouseDisplayOffset({ x: 5, y: 6, toX: 7, toY: 8 }, bounds, {});
+  assert.strictEqual(noop.offsetApplied, false);
+  assert.strictEqual(noop.x, 5);
+  assert.strictEqual(noop.toX, 7);
+  const resolved = resolveDesktopMouseActionCoords({ x: 100, y: 200 }, bounds, { displayId: 2 });
+  assert.strictEqual(resolved.ok, true);
+  assert.strictEqual(resolved.x, -1820);
+  assert.strictEqual(resolved.y, 300);
+  assert.strictEqual(resolved.offsetApplied, true);
+  assert.strictEqual(resolved.displayId, 2);
+  assert.match(resolved.displayLabel, /#2/);
+  // Clamp relative overflow to selected display bounds.
+  const clampedDisp = resolveDesktopMouseActionCoords({ x: 5000, y: 10 }, bounds, { displayId: 2 });
+  assert.strictEqual(clampedDisp.ok, true);
+  assert.strictEqual(clampedDisp.x, -1); // display maxX
+  assert.strictEqual(clampedDisp.clamped, true);
+  const rejectDisp = resolveDesktopMouseActionCoords({ x: 5000, y: 10 }, bounds, {
+    displayId: 2,
+    screenClamp: "reject"
+  });
+  assert.strictEqual(rejectDisp.ok, false);
+  assert.strictEqual(rejectDisp.code, "OUT_OF_SCREEN");
+  const unknown = resolveDesktopMouseActionCoords({ x: 1, y: 2 }, bounds, { displayId: "nope" });
+  assert.strictEqual(unknown.ok, false);
+  assert.strictEqual(unknown.code, "UNKNOWN_DISPLAY");
+  const dragOff = resolveDesktopMouseActionCoords(
+    { x: 0, y: 0, toX: 50, toY: 60 },
+    bounds,
+    { display: "primary" }
+  );
+  assert.strictEqual(dragOff.ok, true);
+  assert.strictEqual(dragOff.x, 0);
+  assert.strictEqual(dragOff.toX, 50);
+  assert.strictEqual(dragOff.relativeToX, 50);
+  assert.strictEqual(formatDesktopMouseDisplayOkSuffix(dragOff), " [display primary relative]");
+  const meta = pickDesktopMouseCoordMeta(resolved, { success: true });
+  assert.strictEqual(meta.displayId, 2);
+  assert.strictEqual(meta.offsetApplied, true);
+  assert.strictEqual(meta.relativeX, 100);
+  assert.ok(meta.displayOrigin && meta.displayOrigin.x === -1920);
 });
 
 check("buildLinuxXdotool mouse/type/hotkey commands", () => {
