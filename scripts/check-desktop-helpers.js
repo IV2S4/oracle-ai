@@ -138,6 +138,11 @@ const {
   formatDesktopMouseClickCountLabel,
   applyDesktopMouseClickCountDefault,
   summarizeDesktopMouseClickCountPreference,
+  hasExplicitDesktopMouseScrollAmount,
+  normalizeDesktopMouseScrollAmountPreference,
+  formatDesktopMouseScrollAmountLabel,
+  applyDesktopMouseScrollAmountDefault,
+  summarizeDesktopMouseScrollAmountPreference,
   summarizeDesktopRectUnion,
   pickDesktopMouseClampBounds,
   normalizeDesktopMouseButton,
@@ -1578,6 +1583,78 @@ check("persisted Settings mouse click-count default helpers", () => {
   );
   assert.strictEqual(dblResolved.ok, true);
   assert.strictEqual(dblResolved.clicks, 2);
+});
+
+check("persisted Settings mouse scroll-amount default helpers", () => {
+  assert.strictEqual(DESKTOP_MOUSE_SCROLL_DEFAULT, 3);
+  assert.strictEqual(normalizeDesktopMouseScrollAmountPreference(undefined), 3);
+  assert.strictEqual(normalizeDesktopMouseScrollAmountPreference(""), 3);
+  assert.strictEqual(normalizeDesktopMouseScrollAmountPreference(1), 1);
+  assert.strictEqual(normalizeDesktopMouseScrollAmountPreference("5"), 5);
+  assert.strictEqual(normalizeDesktopMouseScrollAmountPreference(10), 10);
+  assert.strictEqual(normalizeDesktopMouseScrollAmountPreference(99), DESKTOP_MOUSE_SCROLL_DELTA_MAX);
+  assert.strictEqual(normalizeDesktopMouseScrollAmountPreference(0), 3);
+  assert.strictEqual(normalizeDesktopMouseScrollAmountPreference("banana"), 3);
+  assert.strictEqual(formatDesktopMouseScrollAmountLabel(1), "1 notch");
+  assert.strictEqual(formatDesktopMouseScrollAmountLabel(3), "3 notches");
+  assert.strictEqual(formatDesktopMouseScrollAmountLabel(5), "5 notches");
+  assert.strictEqual(hasExplicitDesktopMouseScrollAmount({}), false);
+  assert.strictEqual(hasExplicitDesktopMouseScrollAmount({ amount: 5 }), true);
+  assert.strictEqual(hasExplicitDesktopMouseScrollAmount({ notches: 2 }), true);
+  assert.strictEqual(hasExplicitDesktopMouseScrollAmount({ ticks: 1 }), true);
+  assert.strictEqual(hasExplicitDesktopMouseScrollAmount({ count: 4 }), true);
+  assert.strictEqual(hasExplicitDesktopMouseScrollAmount({ dy: 3 }), true);
+  assert.strictEqual(hasExplicitDesktopMouseScrollAmount({ dx: 1 }), true);
+  assert.strictEqual(hasExplicitDesktopMouseScrollAmount({ deltaY: -2 }), true);
+  assert.strictEqual(hasExplicitDesktopMouseScrollAmount({ amount: "" }), false);
+  assert.strictEqual(hasExplicitDesktopMouseScrollAmount({ direction: "up" }), false);
+  const appliedAmt = applyDesktopMouseScrollAmountDefault({ action: "scroll", direction: "up" }, 5);
+  assert.strictEqual(appliedAmt.amount, 5);
+  const appliedKeep = applyDesktopMouseScrollAmountDefault(
+    { action: "scroll", amount: 2, direction: "down" },
+    10
+  );
+  assert.strictEqual(appliedKeep.amount, 2);
+  const appliedDy = applyDesktopMouseScrollAmountDefault({ action: "scroll", dy: 4 }, 10);
+  assert.strictEqual(appliedDy.amount, undefined);
+  const appliedClick = applyDesktopMouseScrollAmountDefault({ action: "click", x: 1, y: 2 }, 10);
+  assert.strictEqual(appliedClick.amount, undefined);
+  const appliedType = applyDesktopMouseScrollAmountDefault({ direction: "left" }, 5, "scroll");
+  assert.strictEqual(appliedType.amount, 5);
+  const appliedTypeNon = applyDesktopMouseScrollAmountDefault({ x: 1, y: 2 }, 5, "click");
+  assert.strictEqual(appliedTypeNon.amount, undefined);
+  const sum5 = summarizeDesktopMouseScrollAmountPreference("5");
+  assert.strictEqual(sum5.ok, true);
+  assert.strictEqual(sum5.desktopMouseScrollAmount, 5);
+  assert.strictEqual(sum5.desktopMouseScrollAmountDefault, 3);
+  assert.strictEqual(sum5.label, "5 notches");
+  const sumBad = summarizeDesktopMouseScrollAmountPreference("nope");
+  assert.strictEqual(sumBad.desktopMouseScrollAmount, 3);
+  // MCP/main apply path: preference fills omitted amount on direction scroll
+  const mcpApplied = applyDesktopMouseScrollAmountDefault(
+    { action: "scroll", direction: "down" },
+    sum5.desktopMouseScrollAmount
+  );
+  assert.strictEqual(mcpApplied.amount, 5);
+  const resolved = resolveDesktopMouseScrollOptions("scroll", mcpApplied);
+  assert.strictEqual(resolved.ok, true);
+  assert.strictEqual(resolved.dy, 5);
+  // Bare scroll uses Settings amount as down notches
+  const bare = resolveDesktopMouseScrollOptions(
+    "scroll",
+    applyDesktopMouseScrollAmountDefault({ action: "scroll" }, 10)
+  );
+  assert.strictEqual(bare.ok, true);
+  assert.strictEqual(bare.dy, 10);
+  // Explicit dy still wins
+  const mcpExplicit = applyDesktopMouseScrollAmountDefault(
+    { action: "scroll", dy: 2 },
+    sum5.desktopMouseScrollAmount
+  );
+  assert.strictEqual(mcpExplicit.amount, undefined);
+  const explicitResolved = resolveDesktopMouseScrollOptions("scroll", mcpExplicit);
+  assert.strictEqual(explicitResolved.ok, true);
+  assert.strictEqual(explicitResolved.dy, 2);
 });
 
 check("workArea clamp region / usable bounds targeting", () => {
