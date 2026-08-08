@@ -62,9 +62,20 @@ const {
   LINUX_YDOTOOL_BTN_RIGHT_CLICK,
   LINUX_YDOTOOL_BTN_MIDDLE_CLICK,
   DESKTOP_MOUSE_CLICK_COUNT_MAX,
+  DESKTOP_MOUSE_SCROLL_DELTA_MAX,
+  DESKTOP_MOUSE_SCROLL_DEFAULT,
+  DESKTOP_MOUSE_SCROLL_WHEEL_DELTA,
   normalizeDesktopMouseButton,
   normalizeDesktopMouseClickCount,
   resolveDesktopMouseClickOptions,
+  normalizeDesktopMouseScrollDelta,
+  isDesktopMouseScrollAction,
+  resolveDesktopMouseScrollOptions,
+  formatDesktopMouseScrollDelta,
+  buildWindowsMouseScrollPowerShell,
+  buildMacosMouseScrollJxaScript,
+  buildLinuxXdotoolScrollCommand,
+  buildLinuxYdotoolScrollCommand,
   linuxXdotoolBtnNumber,
   linuxYdotoolBtnCode,
   windowsMouseButtonFlags,
@@ -748,6 +759,71 @@ check("resolveDesktopMouseClickOptions button/clicks/aliases", () => {
   assert.strictEqual(isLinuxDesktopMouseAction("doubleClick"), true);
   assert.strictEqual(isLinuxDesktopMouseAction("rightClick"), true);
   assert.strictEqual(isLinuxDesktopMouseAction("middleClick"), true);
+});
+
+check("resolveDesktopMouseScrollOptions dx/dy/direction + builders", () => {
+  assert.strictEqual(isDesktopMouseScrollAction("scroll"), true);
+  assert.strictEqual(isDesktopMouseScrollAction("mouseWheel"), true);
+  assert.strictEqual(isDesktopMouseScrollAction("click"), false);
+  assert.strictEqual(isLinuxDesktopMouseAction("scroll"), true);
+  assert.strictEqual(normalizeDesktopMouseScrollDelta(99), DESKTOP_MOUSE_SCROLL_DELTA_MAX);
+  assert.strictEqual(normalizeDesktopMouseScrollDelta(-3), -3);
+  assert.strictEqual(formatDesktopMouseScrollDelta(3), "+3");
+  assert.strictEqual(formatDesktopMouseScrollDelta(-2), "-2");
+  const def = resolveDesktopMouseScrollOptions("scroll", {});
+  assert.strictEqual(def.ok, true);
+  assert.strictEqual(def.dy, DESKTOP_MOUSE_SCROLL_DEFAULT);
+  assert.strictEqual(def.dx, 0);
+  assert.strictEqual(def.moveCursor, false);
+  const up = resolveDesktopMouseScrollOptions("wheel", { direction: "up", amount: 5 });
+  assert.strictEqual(up.dy, -5);
+  assert.strictEqual(up.dx, 0);
+  const right = resolveDesktopMouseScrollOptions("scroll", { direction: "right", notches: 2 });
+  assert.strictEqual(right.dx, 2);
+  assert.strictEqual(right.dy, 0);
+  const both = resolveDesktopMouseScrollOptions("scroll", { dx: 1, dy: -4, x: 10, y: 20 });
+  assert.strictEqual(both.dx, 1);
+  assert.strictEqual(both.dy, -4);
+  assert.strictEqual(both.moveCursor, true);
+  assert.strictEqual(both.x, 10);
+  assert.strictEqual(both.y, 20);
+  const badDir = resolveDesktopMouseScrollOptions("scroll", { direction: "diagonal" });
+  assert.strictEqual(badDir.ok, false);
+  assert.strictEqual(badDir.code, "BAD_MOUSE_SCROLL");
+  const zero = resolveDesktopMouseScrollOptions("scroll", { dx: 0, dy: 0 });
+  assert.strictEqual(zero.ok, false);
+  assert.strictEqual(zero.code, "BAD_MOUSE_SCROLL");
+  const ps = buildWindowsMouseScrollPowerShell(8, 9, 0, 3, { moveCursor: true });
+  assert.match(ps, /SetCursorPos\(8,9\)/);
+  assert.match(ps, /mouse_event\(0x0800,/);
+  assert.match(ps, /\[uint32\]-360/);
+  const psH = buildWindowsMouseScrollPowerShell(0, 0, 2, 0, { moveCursor: false });
+  assert.doesNotMatch(psH, /::SetCursorPos\(/);
+  assert.match(psH, /mouse_event\(0x1000,/);
+  assert.match(psH, /\[uint32\]240/);
+  const jxa = buildMacosMouseScrollJxaScript(1, 2, 0, 3, { moveCursor: true });
+  assert.match(jxa, /CGEventCreateScrollWheelEvent/);
+  assert.match(jxa, /kCGScrollEventUnitLine, 2, -3, 0/);
+  assert.match(jxa, /CGEventCreateMouseEvent/);
+  const xdDown = buildLinuxXdotoolScrollCommand(10, 20, 0, 3, "xdotool", { moveCursor: true });
+  assert.strictEqual(xdDown, "xdotool mousemove --sync 10 20 click --repeat 3 --delay 40 5");
+  const xdUp = buildLinuxXdotoolScrollCommand(0, 0, 0, -1, "xdotool", { moveCursor: false });
+  assert.strictEqual(xdUp, "xdotool click 4");
+  const xdRight = buildLinuxXdotoolScrollCommand(0, 0, 2, 0, "xdotool", {});
+  assert.strictEqual(xdRight, "xdotool click --repeat 2 --delay 40 7");
+  const yd = buildLinuxYdotoolScrollCommand(100, 200, 0, 3, "ydotool", { moveCursor: true });
+  assert.strictEqual(yd, "ydotool mousemove --absolute -x 100 -y 200 && ydotool mousemove -w -- 0 -3");
+  const ydLeft = buildLinuxYdotoolScrollCommand(0, 0, -2, 0, "ydotool", {});
+  assert.strictEqual(ydLeft, "ydotool mousemove -w -- -2 0");
+  const routed = buildLinuxDesktopMouseCommand("scroll", 5, 6, "xdotool", "xdotool", {
+    dx: 0,
+    dy: 1,
+    moveCursor: true
+  });
+  assert.strictEqual(routed.engine, "xdotool");
+  assert.strictEqual(routed.command, "xdotool mousemove --sync 5 6 click 5");
+  const routedY = buildLinuxDesktopMouseCommand("scroll", 0, 0, "ydotool", "ydotool", { dx: 1, dy: -1 });
+  assert.strictEqual(routedY.command, "ydotool mousemove -w -- 1 1");
 });
 
 check("buildLinuxXdotool mouse/type/hotkey commands", () => {
@@ -2467,6 +2543,9 @@ check("buildMacosMouseJxaScript flips Y and can click", () => {
   const cmd = buildMacosOsascriptCommand(click, "JavaScript");
   assert.match(cmd, /^osascript -l JavaScript -e /);
   assert.ok(cmd.includes("CGEventPost"));
+  const scroll = buildMacosMouseScrollJxaScript(3, 4, 1, -2, { moveCursor: false });
+  assert.match(scroll, /CGEventCreateScrollWheelEvent\(null, \$\.kCGScrollEventUnitLine, 2, 2, 1\)/);
+  assert.doesNotMatch(scroll, /CGEventCreateMouseEvent/);
 });
 
 check("buildMacosTypeTextScript escapes and maps newlines", () => {
