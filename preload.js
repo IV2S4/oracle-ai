@@ -60,6 +60,8 @@ contextBridge.exposeInMainWorld("oracleLocal", {
   getDesktopTypeTextDelay: () => ipcRenderer.invoke("desktop:getTypeTextDelay"),
   setDesktopHotkeyHold: (hold) => ipcRenderer.invoke("desktop:setHotkeyHold", hold),
   getDesktopHotkeyHold: () => ipcRenderer.invoke("desktop:getHotkeyHold"),
+  setDesktopHotkeyTimes: (times) => ipcRenderer.invoke("desktop:setHotkeyTimes", times),
+  getDesktopHotkeyTimes: () => ipcRenderer.invoke("desktop:getHotkeyTimes"),
   setDesktopYdotoolSocketWait: (prefs) => ipcRenderer.invoke("desktop:setYdotoolSocketWait", prefs || {}),
   getDesktopYdotoolSocketWait: () => ipcRenderer.invoke("desktop:getYdotoolSocketWait"),
   captureScreenshot: (opts) => ipcRenderer.invoke("desktop:screenshot", opts || {}),
