@@ -229,8 +229,35 @@ if (!/tool === "screenshot"[\s\S]*captureScreenshotWithFallback/.test(main)) {
   console.error("MCP screenshot tool must use captureScreenshotWithFallback (not PowerShell-only)");
   failed += 1;
 }
+if (
+  !/function\s+resolveScreenshotCaptureTarget\s*\(/.test(main) ||
+  !/resolveScreenshotDisplayTarget/.test(main) ||
+  !/pickDesktopCapturerSourceForDisplay/.test(main) ||
+  !/buildWindowsScreenshotPowerShell/.test(main) ||
+  !/captureScreenshotWithFallback\(/.test(main) ||
+  !/captureScreenshotElectron\(shotOpts\)/.test(main) ||
+  !/captureScreenshotWindows\(shotOpts\)/.test(main) ||
+  !/captureScreenshotLinuxCli\(shotOpts\)/.test(main) ||
+  !/captureScreenshotMacosCli\(shotOpts\)/.test(main) ||
+  !/desktop:screenshot[\s\S]*opts/.test(main) ||
+  !/captureScreenshot:\s*\(opts\)\s*=>\s*ipcRenderer\.invoke\("desktop:screenshot"/.test(preload) ||
+  !/displayId\/displayIndex\/display/.test(main)
+) {
+  console.error("MISSING per-display screenshot targeting wiring in main.js / preload.js");
+  failed += 1;
+}
 
 const html = fs.readFileSync(path.join(root, "ORACLE.html"), "utf8");
+if (
+  !/displayId\/displayIndex\/display:\\"primary\\"/.test(html) ||
+  !/shotOpts\.displayId/.test(html) ||
+  !/UNKNOWN_DISPLAY/.test(html) ||
+  !/screenshot capture when displayId/.test(html) ||
+  !/capturas screenshot/.test(html)
+) {
+  console.error("MISSING per-display screenshot agent/Settings copy in ORACLE.html");
+  failed += 1;
+}
 if (!/displaysSettingsTitle/.test(html) || !/refresh-displays/.test(html) || !/screenBoundsChips/.test(html) || !/displayName/.test(html) || !/scaleFactor/.test(html) || !/clampRegion/.test(html) || !/workArea/.test(html) || !/data-displays-workarea/.test(html) || !/displaysClampRegionTitle/.test(html) || !/set-clamp-region/.test(html) || !/desktopMouseClampRegion/.test(html) || !/function\s+normalizeDesktopMouseClampRegionPreference\s*\(/.test(html) || !/function\s+applyDesktopMouseClampRegionDefault\s*\(/.test(html) || !/function\s+currentDesktopMouseClampRegion\s*\(/.test(html) || !/function\s+syncDesktopMouseClampRegionToMain\s*\(/.test(html) || !/setDesktopMouseClampRegion/.test(html) || !/syncDesktopMouseClampRegionToMain\(\)/.test(html) || !/data-displays-clamp-region/.test(html) || !/applyDesktopMouseClampRegionDefault\(a,\s*currentDesktopMouseClampRegion\(\)\)/.test(html) || !/envInfo\.desktopMouseClampRegion/.test(html) || !/displaysScreenClampTitle/.test(html) || !/set-screen-clamp/.test(html) || !/desktopMouseScreenClamp/.test(html) || !/function\s+normalizeDesktopMouseScreenClampPreference\s*\(/.test(html) || !/function\s+applyDesktopMouseScreenClampDefault\s*\(/.test(html) || !/function\s+currentDesktopMouseScreenClamp\s*\(/.test(html) || !/function\s+syncDesktopMouseScreenClampToMain\s*\(/.test(html) || !/setDesktopMouseScreenClamp/.test(html) || !/syncDesktopMouseScreenClampToMain\(\)/.test(html) || !/data-displays-screen-clamp/.test(html) || !/applyDesktopMouseScreenClampDefault\(daOpts,\s*currentDesktopMouseScreenClamp\(\)\)/.test(html) || !/envInfo\.desktopMouseScreenClamp/.test(html) || !/displaysDisplayTargetTitle/.test(html) || !/set-display-target/.test(html) || !/desktopMouseDisplayTarget/.test(html) || !/function\s+normalizeDesktopMouseDisplayTargetPreference\s*\(/.test(html) || !/function\s+applyDesktopMouseDisplayTargetDefault\s*\(/.test(html) || !/function\s+currentDesktopMouseDisplayTarget\s*\(/.test(html) || !/function\s+syncDesktopMouseDisplayTargetToMain\s*\(/.test(html) || !/setDesktopMouseDisplayTarget/.test(html) || !/syncDesktopMouseDisplayTargetToMain\(\)/.test(html) || !/data-displays-display-target/.test(html) || !/applyDesktopMouseDisplayTargetDefault\(daOpts,\s*currentDesktopMouseDisplayTarget\(\)\)/.test(html) || !/envInfo\.desktopMouseDisplayTarget/.test(html) || !/displaysMouseButtonTitle/.test(html) || !/set-mouse-button/.test(html) || !/desktopMouseButton/.test(html) || !/function\s+normalizeDesktopMouseButtonPreference\s*\(/.test(html) || !/function\s+applyDesktopMouseButtonDefault\s*\(/.test(html) || !/function\s+currentDesktopMouseButton\s*\(/.test(html) || !/function\s+syncDesktopMouseButtonToMain\s*\(/.test(html) || !/setDesktopMouseButton/.test(html) || !/syncDesktopMouseButtonToMain\(\)/.test(html) || !/data-displays-mouse-button/.test(html) || !/applyDesktopMouseButtonDefault\(daOpts,\s*currentDesktopMouseButton\(\)\)/.test(html) || !/envInfo\.desktopMouseButton/.test(html) || !/displaysMouseClickCountTitle/.test(html) || !/set-mouse-click-count/.test(html) || !/desktopMouseClickCount/.test(html) || !/function\s+normalizeDesktopMouseClickCountPreference\s*\(/.test(html) || !/function\s+applyDesktopMouseClickCountDefault\s*\(/.test(html) || !/function\s+currentDesktopMouseClickCount\s*\(/.test(html) || !/function\s+syncDesktopMouseClickCountToMain\s*\(/.test(html) || !/setDesktopMouseClickCount/.test(html) || !/syncDesktopMouseClickCountToMain\(\)/.test(html) || !/data-displays-mouse-click-count/.test(html) || !/applyDesktopMouseClickCountDefault\(daOpts,\s*currentDesktopMouseClickCount\(\)\)/.test(html) || !/envInfo\.desktopMouseClickCount/.test(html) || !/displaysMouseScrollAmountTitle/.test(html) || !/set-mouse-scroll-amount/.test(html) || !/desktopMouseScrollAmount/.test(html) || !/function\s+normalizeDesktopMouseScrollAmountPreference\s*\(/.test(html) || !/function\s+applyDesktopMouseScrollAmountDefault\s*\(/.test(html) || !/function\s+currentDesktopMouseScrollAmount\s*\(/.test(html) || !/function\s+syncDesktopMouseScrollAmountToMain\s*\(/.test(html) || !/setDesktopMouseScrollAmount/.test(html) || !/syncDesktopMouseScrollAmountToMain\(\)/.test(html) || !/displaysMouseDragStepsTitle/.test(html) || !/set-mouse-drag-steps/.test(html) || !/desktopMouseDragSteps/.test(html) || !/function\s+normalizeDesktopMouseDragStepsPreference\s*\(/.test(html) || !/function\s+applyDesktopMouseDragStepsDefault\s*\(/.test(html) || !/function\s+currentDesktopMouseDragSteps\s*\(/.test(html) || !/function\s+syncDesktopMouseDragStepsToMain\s*\(/.test(html) || !/setDesktopMouseDragSteps/.test(html) || !/syncDesktopMouseDragStepsToMain\(\)/.test(html) || !/data-displays-mouse-drag-steps/.test(html) || !/applyDesktopMouseDragStepsDefault\(daOpts,\s*currentDesktopMouseDragSteps\(\)\)/.test(html) || !/envInfo\.desktopMouseDragSteps/.test(html) || !/data-displays-mouse-scroll-amount/.test(html) || !/applyDesktopMouseScrollAmountDefault\(daOpts,\s*currentDesktopMouseScrollAmount\(\)\)/.test(html) || !/envInfo\.desktopMouseScrollAmount/.test(html) || !/rot90/.test(html) || !/internal:true/.test(html) || !/da\.internal/.test(html) || !/da\.rotation/.test(html)) {
   console.error("MISSING Settings active-displays chips / refresh-displays / displayName / scaleFactor / workArea / clampRegion + screenClamp + mouseButton + mouseClickCount + mouseScrollAmount / mouseDragSteps Settings default + main sync wiring in ORACLE.html");
   failed += 1;

@@ -775,7 +775,7 @@ body{
       displaysScreenClampReject:"Reject (strict)",
       displaysScreenClampOff:"Off (no clamp)",
       displaysDisplayTargetTitle:"Mouse display target",
-      displaysDisplayTargetD:"Default for agent + MCP desktop_action mouse coords when displayId / displayIndex / displayName / internal / rotation is omitted (synced to main process). Explicit action opts always win. Virtual = absolute virtual-desktop coords; Primary / a monitor chip treats x,y as that display-relative (tokens like internal / external / rot90 also work). Live value: envInfo.desktopMouseDisplayTarget.",
+      displaysDisplayTargetD:"Default for agent + MCP desktop_action mouse coords and screenshot capture when displayId / displayIndex / displayName / internal / rotation is omitted (synced to main process). Explicit action opts always win. Virtual = absolute virtual-desktop coords / primary screenshot; Primary / a monitor chip treats mouse x,y as that display-relative and screenshots that monitor (tokens like internal / external / rot90 also work). Live value: envInfo.desktopMouseDisplayTarget.",
       displaysDisplayTargetNone:"Virtual",
       displaysDisplayTargetPrimary:"Primary",
       displaysMouseButtonTitle:"Mouse button default",
@@ -916,7 +916,7 @@ body{
       displaysScreenClampReject:"Reject (estricto)",
       displaysScreenClampOff:"Off (sin clamp)",
       displaysDisplayTargetTitle:"Pantalla objetivo del mouse",
-      displaysDisplayTargetD:"Predeterminado para coords de mouse en desktopAction del agente y MCP desktop_action cuando no se envía displayId / displayIndex / displayName / internal / rotation (sincronizado al proceso main). Lo explícito en la acción siempre gana. Virtual = coords absolutas del escritorio virtual; Primary / un chip de monitor trata x,y como relativas a esa pantalla (también valen tokens internal / external / rot90). Valor vivo: envInfo.desktopMouseDisplayTarget.",
+      displaysDisplayTargetD:"Predeterminado para coords de mouse en desktopAction y capturas screenshot del agente/MCP cuando no se envía displayId / displayIndex / displayName / internal / rotation (sincronizado al proceso main). Lo explícito siempre gana. Virtual = coords absolutas del escritorio virtual / captura del primario; Primary / un chip de monitor trata x,y como relativas a esa pantalla y captura ese monitor (también valen tokens internal / external / rot90). Valor vivo: envInfo.desktopMouseDisplayTarget.",
       displaysDisplayTargetNone:"Virtual",
       displaysDisplayTargetPrimary:"Primary",
       displaysMouseButtonTitle:"Botón de mouse predeterminado",
@@ -986,7 +986,7 @@ body{
 
   function detectLang() { try { var n = (navigator.language || "es").slice(0, 2).toLowerCase(); for (var i = 0; i < LANGS.length; i++) if (LANGS[i].code === n) return n; return "es"; } catch (e) { return "es"; } }
 
-  var ORACLE_FALLBACK_VERSION = "2.9.99";
+  var ORACLE_FALLBACK_VERSION = "2.9.100";
   var activeProviderAbort = null;
   var LOCAL_PROBE_DEBOUNCE_MS = 450;
   var LOCAL_PROBE_AGE_TICK_MS = 1000;
@@ -3697,7 +3697,7 @@ body{
       if (S.lastBuildIndexPath && isSiteEditRequest(userText)) {
         s += "\n\n*** MODO EDICION ACTIVO *** Proyecto actual: " + S.lastBuildIndexPath + " (carpeta: " + (S.activeProjectDir || "?") + "). El usuario pide CAMBIOS, NO un sitio nuevo. OBLIGATORIO: 1) readFile del index.html (y styles.css/app.js si existen); 2) patchFile con oldText/newText exactos O writeFile solo del archivo modificado; 3) NO recrees carpetas ni borres el proyecto; 4) aplica SOLO lo pedido (colores, textos, secciones, items). Responde con oracle-actions ejecutables.";
       }
-      s += "\n\nVISION DE ESCRITORIO: Puedes pedir captura con {\"type\":\"screenshot\"} (requiere Full Access). Analiza la imagen para entender ventanas, errores visuales, UI o contexto del PC. En Linux Wayland, si falla con WAYLAND_SCREEN_CAPTURE/BLANK_SCREEN, pide autorizar screen-share (xdg-desktop-portal) o instalar grim / gnome-screenshot / spectacle / flameshot / scrot / maim (ORACLE intenta fallback CLI), o usar sesion X11 / ELECTRON_OZONE_PLATFORM_HINT=x11. Revisa envInfo.waylandCapture (portal/backends/PipeWire ready=ok|partial|missing) y waylandCaptureSummary antes de diagnosticar. En macOS, si falla con MACOS_SCREEN_CAPTURE/BLANK_SCREEN, pide autorizar Grabacion de pantalla (System Settings → Privacy & Security → Screen Recording) y reiniciar; ORACLE intenta fallback CLI screencapture (-x -t png). Para abrir el panel de permisos en macOS usa {\"type\":\"desktopAction\",\"action\":\"openScreenshotSettings\"} o openUrl con screenshotSettingsUrl de envInfo (x-apple.systempreferences…Privacy_ScreenCapture). En macOS, moveMouse/click/typeText/hotkey usan osascript (JXA CGEvent + System Events) y requieren Accesibilidad; si falla con MACOS_ACCESSIBILITY_DENIED usa {\"type\":\"desktopAction\",\"action\":\"openAccessibilitySettings\"} o openUrl con accessibilitySettingsUrl de envInfo (Privacy_Accessibility). Hotkeys: ^s / cmd+s / {ENTER}. No inventes el contenido de la pantalla.";
+      s += "\n\nVISION DE ESCRITORIO: Puedes pedir captura con {\"type\":\"screenshot\"} (requiere Full Access; opcional displayId/displayIndex/display:\"primary\"|\"internal\"|\"external\"/displayName/rotation — omit → Settings envInfo.desktopMouseDisplayTarget, factory none=primary; UNKNOWN_DISPLAY si no hay match). Analiza la imagen para entender ventanas, errores visuales, UI o contexto del PC. En Linux Wayland, si falla con WAYLAND_SCREEN_CAPTURE/BLANK_SCREEN, pide autorizar screen-share (xdg-desktop-portal) o instalar grim / gnome-screenshot / spectacle / flameshot / scrot / maim (ORACLE intenta fallback CLI), o usar sesion X11 / ELECTRON_OZONE_PLATFORM_HINT=x11. Revisa envInfo.waylandCapture (portal/backends/PipeWire ready=ok|partial|missing) y waylandCaptureSummary antes de diagnosticar. En macOS, si falla con MACOS_SCREEN_CAPTURE/BLANK_SCREEN, pide autorizar Grabacion de pantalla (System Settings → Privacy & Security → Screen Recording) y reiniciar; ORACLE intenta fallback CLI screencapture (-x -t png). Para abrir el panel de permisos en macOS usa {\"type\":\"desktopAction\",\"action\":\"openScreenshotSettings\"} o openUrl con screenshotSettingsUrl de envInfo (x-apple.systempreferences…Privacy_ScreenCapture). En macOS, moveMouse/click/typeText/hotkey usan osascript (JXA CGEvent + System Events) y requieren Accesibilidad; si falla con MACOS_ACCESSIBILITY_DENIED usa {\"type\":\"desktopAction\",\"action\":\"openAccessibilitySettings\"} o openUrl con accessibilitySettingsUrl de envInfo (Privacy_Accessibility). Hotkeys: ^s / cmd+s / {ENTER}. No inventes el contenido de la pantalla.";
     }
     s += "\n\nMODO BUILDER PROFESIONAL SIN PEREZA: Eres un asistente maximamente util, resolutivo y constructor. Para cualquier tarea legitima de crear, componer, programar, disenar, automatizar, redactar o explicar (por ejemplo 'como se crea una web'), NUNCA te quedes en teoria ni en un fragmento si puedes entregar o construir el resultado completo. Piensa como un senior builder: objetivo, arquitectura, archivos, UI, datos, scripts, comandos, pruebas, errores y entrega final. Prefiere actuar antes que preguntar; solo pregunta si falta una decision imprescindible.";
     s += "\n\nREGLA DE CONSTRUCCION END-TO-END: Si el usuario pide crear una web, app, script, bot, dashboard, juego, extension, automatizacion, landing, herramienta o proyecto, debes producir una solucion completa y usable. Incluye todos los apartados necesarios segun el caso: carpetas, index/main, estilos, scripts, componentes, datos/config, README o instrucciones, estados de UI, manejo de errores y comandos de ejecucion/build/test. Si Full Access esta activo, NO respondas solo con codigo: crea los archivos mediante oracle-actions, ejecuta comandos razonables y continua corrigiendo hasta que quede listo o hasta que falte una credencial/decision real.";
@@ -4077,11 +4077,25 @@ body{
         if (ty === "screenshot") {
           if (!api.captureScreenshot) { lines.push("screenshot no disponible"); continue; }
           if (!S.workspace.fullAccess) { lines.push("screenshot: requiere Full Access"); continue; }
-          var sc = await api.captureScreenshot().catch(function (e) { return { error: String(e.message || e) }; });
+          var shotOpts = {};
+          if (a.displayId != null) shotOpts.displayId = a.displayId;
+          if (a.display != null) shotOpts.display = a.display;
+          if (a.displayName != null) shotOpts.displayName = a.displayName;
+          if (a.displayIndex != null) shotOpts.displayIndex = a.displayIndex;
+          if (a.monitorIndex != null) shotOpts.monitorIndex = a.monitorIndex;
+          if (a.screenIndex != null) shotOpts.screenIndex = a.screenIndex;
+          if (a.monitor != null) shotOpts.monitor = a.monitor;
+          if (a.screen != null) shotOpts.screen = a.screen;
+          if (a.internal != null) shotOpts.internal = a.internal;
+          if (a.rotation != null) shotOpts.rotation = a.rotation;
+          if (a.displayRotation != null) shotOpts.displayRotation = a.displayRotation;
+          var sc = await api.captureScreenshot(shotOpts).catch(function (e) { return { error: String(e.message || e) }; });
           if (sc.error) {
             var shotToast = describeScreenshotFailureToast(sc.error, screenshotToastExtras(sc));
             lines.push("screenshot error: " + shotToast.toast);
-            if (shotToast.kind === "macos") {
+            if (/UNKNOWN_DISPLAY/i.test(String(sc.error || ""))) {
+              lines.push("screenshot hint: usa displayId/displayIndex/display:\"primary\"/displayName o Settings Active displays target (envInfo.desktopMouseDisplayTarget)");
+            } else if (shotToast.kind === "macos") {
               lines.push("screenshot hint: " + t("shotMacosHint"));
             } else if (shotToast.kind === "wayland") {
               lines.push("screenshot hint: " + t("shotWaylandHint"));
@@ -4092,7 +4106,11 @@ body{
             }
           } else {
             lastShot = sc;
-            lines.push("screenshot OK: captura de pantalla lista (" + (sc.mime || "image/png") + ")" + (sc.via ? " via " + sc.via : "") + (sc.wayland ? " [wayland]" : (sc.displayServer ? (" [" + sc.displayServer + "]") : "")));
+            var shotDisp = "";
+            if (sc.displayLabel) shotDisp = " @" + sc.displayLabel;
+            else if (sc.displayIndex != null) shotDisp = " #" + sc.displayIndex;
+            else if (sc.displayTargeted && sc.displayPrimary) shotDisp = " primary";
+            lines.push("screenshot OK: captura de pantalla lista (" + (sc.mime || "image/png") + ")" + (sc.via ? " via " + sc.via : "") + shotDisp + (sc.wayland ? " [wayland]" : (sc.displayServer ? (" [" + sc.displayServer + "]") : "")));
           }
         } else if (ty === "mkdir") {
           var r1 = await api.makeDir(a.path); lines.push("mkdir OK: " + r1.path);
@@ -5370,7 +5388,10 @@ body{
       return;
     }
     S.attachments.push({ name: "screenshot-" + Date.now() + ".png", text: "[Captura de pantalla del escritorio]", image: sc.base64, mime: sc.mime || "image/png" });
-    setWorkspaceStatus("Captura lista — adjuntada al mensaje" + (sc.wayland ? " (Wayland)" : "") + (sc.via && sc.via !== "electron" ? " via " + sc.via : ""));
+    var shotDispNote = "";
+    if (sc.displayLabel) shotDispNote = " @" + sc.displayLabel;
+    else if (sc.displayIndex != null) shotDispNote = " #" + sc.displayIndex;
+    setWorkspaceStatus("Captura lista — adjuntada al mensaje" + shotDispNote + (sc.wayland ? " (Wayland)" : "") + (sc.via && sc.via !== "electron" ? " via " + sc.via : ""));
     render();
     focusComposer();
   }

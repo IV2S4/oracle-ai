@@ -255,6 +255,13 @@ const {
   pickLinuxScreenshotCli,
   buildLinuxScreenshotArgs,
   buildMacosScreenshotArgs,
+  resolveScreenshotDisplayTarget,
+  screenshotDisplayThumbnailSize,
+  pickDesktopCapturerSourceForDisplay,
+  screenshotDisplayCaptureRegion,
+  pickScreenshotDisplayMeta,
+  formatScreenshotDisplayNote,
+  buildWindowsScreenshotPowerShell,
   pngFileLooksCaptureWorthy,
   enrichScreenshotError,
   extractScreenshotErrorCore,
@@ -638,6 +645,84 @@ check("buildLinuxScreenshotArgs for grim/gnome/spectacle/flameshot/import/scrot/
   });
   assert.strictEqual(buildLinuxScreenshotArgs("grim", ""), null);
   assert.strictEqual(buildLinuxScreenshotArgs("nope", "/tmp/x.png"), null);
+});
+
+check("per-display screenshot targeting helpers", () => {
+  const bounds = summarizeDesktopScreenBounds([
+    { id: 11, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, scaleFactor: 1, primary: true, label: "eDP-1" },
+    { id: 22, bounds: { x: 1920, y: 0, width: 2560, height: 1440 }, scaleFactor: 1.25, label: "HDMI-A-1", internal: false }
+  ], { primaryId: 11 });
+  assert.strictEqual(bounds.ok, true);
+  const primary = resolveScreenshotDisplayTarget({}, bounds);
+  assert.strictEqual(primary.ok, true);
+  assert.strictEqual(primary.targeted, false);
+  assert.strictEqual(primary.displayId, 11);
+  assert.strictEqual(primary.primary, true);
+  const byIndex = resolveScreenshotDisplayTarget({ displayIndex: 1 }, bounds);
+  assert.strictEqual(byIndex.ok, true);
+  assert.strictEqual(byIndex.targeted, true);
+  assert.strictEqual(byIndex.displayId, 22);
+  assert.match(byIndex.displayLabel, /HDMI/i);
+  const byName = resolveScreenshotDisplayTarget({ displayName: "hdmi-a-1" }, bounds);
+  assert.strictEqual(byName.ok, true);
+  assert.strictEqual(byName.displayId, 22);
+  const missing = resolveScreenshotDisplayTarget({ displayId: 999 }, bounds);
+  assert.strictEqual(missing.ok, false);
+  assert.strictEqual(missing.code, "UNKNOWN_DISPLAY");
+  const thumb = screenshotDisplayThumbnailSize(byIndex.display);
+  assert.strictEqual(thumb.width, Math.round(2560 * 1.25));
+  assert.strictEqual(thumb.height, Math.round(1440 * 1.25));
+  const region = screenshotDisplayCaptureRegion(byIndex.display);
+  assert.strictEqual(region.ok, true);
+  assert.strictEqual(region.geometry, "2560x1440+1920+0");
+  assert.strictEqual(region.scrotRegion, "1920,0,2560,1440");
+  const sources = [
+    { id: "s0", display_id: "11", name: "Screen 1" },
+    { id: "s1", display_id: "22", name: "HDMI-A-1" }
+  ];
+  const picked = pickDesktopCapturerSourceForDisplay(sources, byIndex);
+  assert.strictEqual(picked.ok, true);
+  assert.strictEqual(picked.source.display_id, "22");
+  assert.strictEqual(picked.matchedBy, "display_id");
+  const meta = pickScreenshotDisplayMeta(byIndex);
+  assert.strictEqual(meta.displayTargeted, true);
+  assert.strictEqual(formatScreenshotDisplayNote(meta), " @HDMI-A-1");
+  assert.deepStrictEqual(buildMacosScreenshotArgs("/tmp/m.png", "screencapture", { displayIndex: 1 }), {
+    tool: "screencapture",
+    bin: "screencapture",
+    args: ["-x", "-t", "png", "-D", "2", "/tmp/m.png"]
+  });
+  assert.deepStrictEqual(buildLinuxScreenshotArgs("grim", "/tmp/g.png", { display: byIndex.display }), {
+    tool: "grim",
+    bin: "grim",
+    args: ["-o", "HDMI-A-1", "/tmp/g.png"]
+  });
+  // Electron marketing labels must not become grim -o args.
+  assert.deepStrictEqual(
+    buildLinuxScreenshotArgs("grim", "/tmp/g2.png", {
+      display: { x: 0, y: 0, width: 100, height: 100, label: "Built-in Retina Display" }
+    }),
+    { tool: "grim", bin: "grim", args: ["/tmp/g2.png"] }
+  );
+  assert.deepStrictEqual(buildLinuxScreenshotArgs("maim", "/tmp/m2.png", { display: byIndex.display }), {
+    tool: "maim",
+    bin: "maim",
+    args: ["-g", "2560x1440+1920+0", "/tmp/m2.png"]
+  });
+  assert.deepStrictEqual(buildLinuxScreenshotArgs("import", "/tmp/i.png", { display: byIndex.display }), {
+    tool: "import",
+    bin: "import",
+    args: ["-window", "root", "-crop", "2560x1440+1920+0", "/tmp/i.png"]
+  });
+  assert.deepStrictEqual(buildLinuxScreenshotArgs("scrot", "/tmp/s2.png", { display: byIndex.display }), {
+    tool: "scrot",
+    bin: "scrot",
+    args: ["-a", "1920,0,2560,1440", "/tmp/s2.png"]
+  });
+  const ps = buildWindowsScreenshotPowerShell("C:\\tmp\\a.png", byIndex.display);
+  assert.match(ps, /New-Object System\.Drawing\.Rectangle 1920,0,2560,1440/);
+  const psPrimary = buildWindowsScreenshotPowerShell("C:\\tmp\\b.png", null);
+  assert.match(psPrimary, /PrimaryScreen\.Bounds/);
 });
 
 check("pngFileLooksCaptureWorthy size heuristic", () => {

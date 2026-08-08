@@ -58,7 +58,7 @@ contextBridge.exposeInMainWorld("oracleLocal", {
   getDesktopMouseDragSteps: () => ipcRenderer.invoke("desktop:getMouseDragSteps"),
   setDesktopYdotoolSocketWait: (prefs) => ipcRenderer.invoke("desktop:setYdotoolSocketWait", prefs || {}),
   getDesktopYdotoolSocketWait: () => ipcRenderer.invoke("desktop:getYdotoolSocketWait"),
-  captureScreenshot: () => ipcRenderer.invoke("desktop:screenshot"),
+  captureScreenshot: (opts) => ipcRenderer.invoke("desktop:screenshot", opts || {}),
   importPaths: (paths) => ipcRenderer.invoke("workspace:importPaths", paths || []),
   importFiles: (files) => ipcRenderer.invoke("workspace:importPaths", pathsFromFiles(files)),
   webSearch: (query) => ipcRenderer.invoke("web:search", query),

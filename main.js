@@ -105,6 +105,12 @@ const {
   pickLinuxScreenshotCli,
   buildLinuxScreenshotArgs,
   buildMacosScreenshotArgs,
+  resolveScreenshotDisplayTarget,
+  screenshotDisplayThumbnailSize,
+  pickDesktopCapturerSourceForDisplay,
+  pickScreenshotDisplayMeta,
+  formatScreenshotDisplayNote,
+  buildWindowsScreenshotPowerShell,
   pngFileLooksCaptureWorthy,
   enrichScreenshotError: enrichScreenshotErrorBase,
   summarizeScreenshotFailure,
@@ -1440,16 +1446,45 @@ function runPowerShell(script, timeout = 20000) {
   });
 }
 
-async function captureScreenshotElectron() {
+/**
+ * Resolve screenshot display targeting (explicit opts + Settings display-target default).
+ * @param {Record<string, unknown>|null|undefined} opts
+ */
+function resolveScreenshotCaptureTarget(opts) {
+  const applied = applyDesktopMouseDisplayTargetDefault(
+    opts || {},
+    desktopMouseDisplayTargetPreference
+  );
+  const bounds = probeDesktopScreenBounds();
+  const target = resolveScreenshotDisplayTarget(applied, bounds);
+  if (!target.ok) {
+    const err = enrichScreenshotError(target.code || "UNKNOWN_DISPLAY", target.error || "UNKNOWN_DISPLAY");
+    throw err;
+  }
+  return { opts: applied, bounds, target, meta: pickScreenshotDisplayMeta(target) };
+}
+
+async function captureScreenshotElectron(opts = {}) {
+  const { target, meta } = resolveScreenshotCaptureTarget(opts);
   const primary = screen.getPrimaryDisplay();
-  const scale = primary.scaleFactor || 1;
-  const width = Math.max(1, Math.round((primary.size && primary.size.width ? primary.size.width : 1280) * scale));
-  const height = Math.max(1, Math.round((primary.size && primary.size.height ? primary.size.height : 720) * scale));
+  const thumb = screenshotDisplayThumbnailSize(
+    target.display
+      ? {
+          width: target.display.width,
+          height: target.display.height,
+          scaleFactor: target.display.scaleFactor
+        }
+      : {
+          width: primary && primary.size ? primary.size.width : 1280,
+          height: primary && primary.size ? primary.size.height : 720,
+          scaleFactor: primary && primary.scaleFactor
+        }
+  );
   let sources = [];
   try {
     sources = await desktopCapturer.getSources({
       types: ["screen"],
-      thumbnailSize: { width, height },
+      thumbnailSize: { width: thumb.width, height: thumb.height },
       fetchWindowIcons: false
     });
   } catch (e) {
@@ -1458,13 +1493,14 @@ async function captureScreenshotElectron() {
   if (!sources || !sources.length) {
     throw enrichScreenshotError("NO_SCREEN_SOURCE", "desktopCapturer returned no screen sources");
   }
-  const primaryId = String(primary.id);
-  const source = sources.find((s) => String(s.display_id || "") === primaryId)
-    || sources.find((s) => /screen|display|monitor|entire/i.test(String(s.name || "")))
-    || sources[0];
-  if (!source || !source.thumbnail) {
-    throw enrichScreenshotError("EMPTY_SCREEN_THUMBNAIL", "selected source has no thumbnail");
+  const picked = pickDesktopCapturerSourceForDisplay(sources, target);
+  if (!picked.ok || !picked.source || !picked.source.thumbnail) {
+    throw enrichScreenshotError(
+      picked.code || "EMPTY_SCREEN_THUMBNAIL",
+      picked.error || "selected source has no thumbnail"
+    );
   }
+  const source = picked.source;
   if (thumbnailLooksBlank(source.thumbnail)) {
     throw enrichScreenshotError(
       "BLANK_SCREEN_THUMBNAIL",
@@ -1476,35 +1512,33 @@ async function captureScreenshotElectron() {
     throw enrichScreenshotError("EMPTY_SCREEN_THUMBNAIL", "toPNG produced no bytes");
   }
   const display = detectDisplayServer();
-  return {
-    ok: true,
-    base64: png.toString("base64"),
-    mime: "image/png",
-    via: "electron",
-    displayServer: display.sessionType,
-    wayland: !!display.wayland
-  };
+  return Object.assign(
+    {
+      ok: true,
+      base64: png.toString("base64"),
+      mime: "image/png",
+      via: "electron",
+      displayServer: display.sessionType,
+      wayland: !!display.wayland,
+      matchedBy: picked.matchedBy || ""
+    },
+    meta
+  );
 }
 
-async function captureScreenshotWindows() {
+async function captureScreenshotWindows(opts = {}) {
+  const { target, meta } = resolveScreenshotCaptureTarget(opts);
   const tmp = path.join(os.tmpdir(), "oracle-shot-" + Date.now() + ".png");
-  const safe = tmp.replace(/'/g, "''");
-  const ps = [
-    "Add-Type -AssemblyName System.Windows.Forms,System.Drawing",
-    "$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds",
-    "$bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height",
-    "$g=[System.Drawing.Graphics]::FromImage($bmp)",
-    "$g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size)",
-    "$bmp.Save('" + safe + "',[System.Drawing.Imaging.ImageFormat]::Png)",
-    "$g.Dispose();$bmp.Dispose()",
-    "Write-Output OK"
-  ].join(";");
+  const ps = buildWindowsScreenshotPowerShell(tmp, target.display);
   const r = await runPowerShell(ps, 30000);
   if (r.code !== 0) throw new Error(r.stderr || "SCREENSHOT_FAILED");
   const data = await fsp.readFile(tmp);
   const b64 = data.toString("base64");
   await fsp.unlink(tmp).catch(() => {});
-  return { ok: true, base64: b64, mime: "image/png", via: "powershell", displayServer: "windows", wayland: false };
+  return Object.assign(
+    { ok: true, base64: b64, mime: "image/png", via: "powershell", displayServer: "windows", wayland: false },
+    meta
+  );
 }
 
 function whichBinary(bin) {
@@ -2105,10 +2139,11 @@ async function resolveLinuxScreenshotTool() {
   }, display);
 }
 
-async function captureScreenshotLinuxCli() {
+async function captureScreenshotLinuxCli(opts = {}) {
   if (process.platform === "win32" || process.platform === "darwin") {
     throw enrichScreenshotError("LINUX_CLI_SCREENSHOT_UNSUPPORTED", "CLI screenshot fallback is Linux-only");
   }
+  const { target, meta } = resolveScreenshotCaptureTarget(opts);
   const display = detectDisplayServer();
   const tool = await resolveLinuxScreenshotTool();
   if (!tool) {
@@ -2118,7 +2153,11 @@ async function captureScreenshotLinuxCli() {
     );
   }
   const tmp = path.join(os.tmpdir(), "oracle-shot-" + Date.now() + ".png");
-  const built = buildLinuxScreenshotArgs(tool, tmp);
+  // Pass monitor rect/name only when the caller targeted a display (or Settings default did).
+  // Untargeted primary keeps full-capture CLI args for max compatibility.
+  const built = buildLinuxScreenshotArgs(tool, tmp, {
+    display: target.targeted && target.display ? target.display : null
+  });
   if (!built) {
     throw enrichScreenshotError("LINUX_CLI_SCREENSHOT_UNSUPPORTED", "unknown tool " + tool);
   }
@@ -2157,14 +2196,17 @@ async function captureScreenshotLinuxCli() {
   }
   const data = await fsp.readFile(tmp);
   await fsp.unlink(tmp).catch(() => {});
-  return {
-    ok: true,
-    base64: data.toString("base64"),
-    mime: "image/png",
-    via: built.tool,
-    displayServer: display.sessionType,
-    wayland: !!display.wayland
-  };
+  return Object.assign(
+    {
+      ok: true,
+      base64: data.toString("base64"),
+      mime: "image/png",
+      via: built.tool,
+      displayServer: display.sessionType,
+      wayland: !!display.wayland
+    },
+    meta
+  );
 }
 
 async function resolveMacosScreenshotBin() {
@@ -2179,10 +2221,11 @@ async function resolveMacosScreenshotBin() {
   }
 }
 
-async function captureScreenshotMacosCli() {
+async function captureScreenshotMacosCli(opts = {}) {
   if (process.platform !== "darwin") {
     throw enrichScreenshotError("MACOS_CLI_SCREENSHOT_UNSUPPORTED", "screencapture CLI fallback is macOS-only");
   }
+  const { target, meta } = resolveScreenshotCaptureTarget(opts);
   const display = detectDisplayServer();
   const bin = await resolveMacosScreenshotBin();
   if (!bin) {
@@ -2192,7 +2235,9 @@ async function captureScreenshotMacosCli() {
     );
   }
   const tmp = path.join(os.tmpdir(), "oracle-shot-" + Date.now() + ".png");
-  const built = buildMacosScreenshotArgs(tmp, bin);
+  const built = buildMacosScreenshotArgs(tmp, bin, {
+    displayIndex: target.displayIndex
+  });
   if (!built) {
     throw enrichScreenshotError("MACOS_CLI_SCREENSHOT_UNSUPPORTED", "invalid screencapture args");
   }
@@ -2231,14 +2276,17 @@ async function captureScreenshotMacosCli() {
   }
   const data = await fsp.readFile(tmp);
   await fsp.unlink(tmp).catch(() => {});
-  return {
-    ok: true,
-    base64: data.toString("base64"),
-    mime: "image/png",
-    via: built.tool,
-    displayServer: display.sessionType,
-    wayland: false
-  };
+  return Object.assign(
+    {
+      ok: true,
+      base64: data.toString("base64"),
+      mime: "image/png",
+      via: built.tool,
+      displayServer: display.sessionType,
+      wayland: false
+    },
+    meta
+  );
 }
 
 function shouldTryLinuxScreenshotFallback(err) {
@@ -2253,16 +2301,20 @@ function shouldTryMacosScreenshotFallback(err) {
   return /MACOS_SCREEN_CAPTURE|BLANK_|NO_SCREEN_|DESKTOP_CAPTURER_|EMPTY_SCREEN_|SCREENSHOT_FAILED|MACOS_CLI_/i.test(code + " " + msg);
 }
 
-async function captureScreenshotWithFallback() {
+async function captureScreenshotWithFallback(opts = {}) {
+  const shotOpts = opts && typeof opts === "object" ? opts : {};
   if (process.platform === "linux") {
     try { await probeWaylandCaptureStack(false); } catch (_) {}
   }
   try {
-    return await captureScreenshotElectron();
+    return await captureScreenshotElectron(shotOpts);
   } catch (electronErr) {
+    // Display targeting errors should not fall through to CLI retries.
+    const earlyCode = String((electronErr && electronErr.code) || "");
+    if (earlyCode === "UNKNOWN_DISPLAY") throw electronErr;
     if (process.platform === "win32") {
       try {
-        return await captureScreenshotWindows();
+        return await captureScreenshotWindows(shotOpts);
       } catch (winErr) {
         throw enrichScreenshotError(
           "SCREENSHOT_FAILED",
@@ -2272,7 +2324,7 @@ async function captureScreenshotWithFallback() {
     }
     if (process.platform === "linux" && shouldTryLinuxScreenshotFallback(electronErr)) {
       try {
-        return await captureScreenshotLinuxCli();
+        return await captureScreenshotLinuxCli(shotOpts);
       } catch (cliErr) {
         const cliMsg = String(cliErr && cliErr.message ? cliErr.message : cliErr);
         const electronMsg = String(electronErr && electronErr.message ? electronErr.message : electronErr);
@@ -2281,7 +2333,7 @@ async function captureScreenshotWithFallback() {
     }
     if (process.platform === "darwin" && shouldTryMacosScreenshotFallback(electronErr)) {
       try {
-        return await captureScreenshotMacosCli();
+        return await captureScreenshotMacosCli(shotOpts);
       } catch (cliErr) {
         const cliMsg = String(cliErr && cliErr.message ? cliErr.message : cliErr);
         const electronMsg = String(electronErr && electronErr.message ? electronErr.message : electronErr);
@@ -3190,10 +3242,10 @@ async function runMacosDesktopUiAction(type, opts = {}) {
   return Object.assign({ type }, describeDesktopUiUnsupported("darwin"));
 }
 
-ipcMain.handle("desktop:screenshot", async () => {
+ipcMain.handle("desktop:screenshot", async (_evt, opts) => {
   if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
   try {
-    return await captureScreenshotWithFallback();
+    return await captureScreenshotWithFallback(opts && typeof opts === "object" ? opts : {});
   } catch (e) {
     // Structured failure so the renderer can toast portal/PipeWire stack status
     // without relying only on Error.message serialization.
@@ -3867,7 +3919,7 @@ const ORACLE_BUILTIN_MCP_TOOLS = [
   { name: "clipboard_read", description: "Leer portapapeles", server: "oracle-builtin" },
   { name: "clipboard_write", description: "Escribir portapapeles", server: "oracle-builtin" },
   { name: "env_info", description: "OS, Node, npm, Python, Git detectados", server: "oracle-builtin" },
-  { name: "screenshot", description: "Capturar pantalla", server: "oracle-builtin" }
+  { name: "screenshot", description: "Capturar pantalla (opcional displayId/displayIndex/display/displayName/internal/rotation; omit → Settings live envInfo.desktopMouseDisplayTarget, factory none=primary; UNKNOWN_DISPLAY si no hay match)", server: "oracle-builtin" }
 ];
 
 async function loadBridgeToken() {
@@ -3920,7 +3972,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.99",
+          version: "2.9.100",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -4302,7 +4354,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.99",
+      version: "2.9.100",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,
@@ -4322,14 +4374,19 @@ async function executeBuiltinMcpTool(tool, args) {
   if (tool === "screenshot") {
     if (!fullAccess) throw new Error("FULL_ACCESS_REQUIRED");
     try {
-      const shot = await captureScreenshotWithFallback();
+      const shot = await captureScreenshotWithFallback(args || {});
       return {
         ok: !!shot.ok,
         base64: shot.base64,
         mime: shot.mime || "image/png",
         via: shot.via || "electron",
         displayServer: shot.displayServer || "",
-        wayland: !!shot.wayland
+        wayland: !!shot.wayland,
+        displayId: shot.displayId,
+        displayIndex: shot.displayIndex,
+        displayLabel: shot.displayLabel || "",
+        displayTargeted: !!shot.displayTargeted,
+        displayPrimary: !!shot.displayPrimary
       };
     } catch (e) {
       return summarizeScreenshotFailure(e, {
