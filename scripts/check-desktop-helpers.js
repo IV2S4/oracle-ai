@@ -59,7 +59,10 @@ const {
   LINUX_WTYPE_KEY_NAMES,
   LINUX_YDOTOOL_KEY_CODES,
   LINUX_YDOTOOL_BTN_LEFT_CLICK,
+  YDOTOOLD_SYSTEMD_UNIT_CANDIDATES,
   listYdotoolSocketCandidates,
+  parseSystemctlShowOutput,
+  summarizeYdotooldSystemdUnit,
   summarizeYdotoolStack,
   formatYdotoolStackNote,
   linuxDesktopUiHint,
@@ -781,6 +784,60 @@ check("summarizeYdotoolStack n/a off Linux", () => {
   assert.strictEqual(s.applicable, false);
   assert.strictEqual(s.ready, "n/a");
   assert.strictEqual(formatYdotoolStackNote(s), "");
+  assert.ok(s.systemd);
+  assert.strictEqual(s.systemd.applicable, false);
+});
+
+check("parseSystemctlShowOutput + summarizeYdotooldSystemdUnit", () => {
+  assert.ok(YDOTOOLD_SYSTEMD_UNIT_CANDIDATES.includes("ydotoold.service"));
+  const parsed = parseSystemctlShowOutput(
+    "Id=ydotoold.service\nLoadState=loaded\nActiveState=active\nSubState=running\nUnitFileState=enabled\n"
+  );
+  assert.strictEqual(parsed.Id, "ydotoold.service");
+  assert.strictEqual(parsed.ActiveState, "active");
+  const active = summarizeYdotooldSystemdUnit({
+    systemctl: true,
+    busOk: true,
+    unit: parsed.Id,
+    loadState: parsed.LoadState,
+    activeState: parsed.ActiveState,
+    subState: parsed.SubState,
+    unitFileState: parsed.UnitFileState
+  });
+  assert.strictEqual(active.ok, true);
+  assert.strictEqual(active.active, true);
+  assert.strictEqual(active.enabled, true);
+  assert.match(active.label, /systemd: running/);
+  const inactive = summarizeYdotooldSystemdUnit({
+    systemctl: true,
+    busOk: true,
+    unit: "ydotoold.service",
+    loadState: "loaded",
+    activeState: "inactive",
+    subState: "dead",
+    unitFileState: "disabled"
+  });
+  assert.strictEqual(inactive.ok, false);
+  assert.match(inactive.hint, /systemctl --user enable --now ydotoold/);
+  const noBus = summarizeYdotooldSystemdUnit({
+    systemctl: true,
+    busOk: false,
+    error: "no-bus"
+  });
+  assert.strictEqual(noBus.busOk, false);
+  assert.match(noBus.label, /bus/i);
+  const missingCtl = summarizeYdotooldSystemdUnit({ systemctl: false });
+  assert.strictEqual(missingCtl.applicable, false);
+  const notFound = summarizeYdotooldSystemdUnit({
+    systemctl: true,
+    busOk: true,
+    unit: "ydotoold.service",
+    loadState: "not-found",
+    activeState: "inactive",
+    subState: "dead"
+  });
+  assert.strictEqual(notFound.notFound, true);
+  assert.match(notFound.summary, /not installed/i);
 });
 
 check("summarizeYdotoolStack ready when client + socket", () => {
@@ -792,14 +849,52 @@ check("summarizeYdotoolStack ready when client + socket", () => {
     socketPath: "/run/user/1000/.ydotool_socket",
     uinputDevice: true,
     uinputAccessible: true,
-    inInputGroup: true
+    inInputGroup: true,
+    systemd: summarizeYdotooldSystemdUnit({
+      systemctl: true,
+      busOk: true,
+      unit: "ydotoold.service",
+      loadState: "loaded",
+      activeState: "active",
+      subState: "running",
+      unitFileState: "enabled"
+    })
   });
   assert.strictEqual(s.applicable, true);
   assert.strictEqual(s.ready, "ok");
-  assert.strictEqual(s.chips.length, 5);
+  assert.strictEqual(s.chips.length, 6);
   assert.ok(s.chips.every((c) => c.ok));
+  assert.ok(s.chips.some((c) => c.id === "systemd" && c.ok));
   assert.match(s.summary, /ready/i);
+  assert.match(s.summary, /systemd active/i);
   assert.strictEqual(formatYdotoolStackNote(s), s.summary);
+});
+
+check("summarizeYdotoolStack ready with live socket even if systemd inactive", () => {
+  const s = summarizeYdotoolStack({
+    linux: true,
+    ydotool: true,
+    ydotoold: true,
+    socket: true,
+    socketPath: "/tmp/.ydotool_socket",
+    uinputDevice: true,
+    uinputAccessible: true,
+    inInputGroup: true,
+    systemdSystemctl: true,
+    systemdBusOk: true,
+    systemdUnit: "ydotoold.service",
+    systemdLoadState: "loaded",
+    systemdActiveState: "inactive",
+    systemdSubState: "dead",
+    systemdUnitFileState: "disabled"
+  });
+  assert.strictEqual(s.ready, "ok");
+  assert.strictEqual(s.systemd.ok, false);
+  assert.ok(!s.missing.includes("systemd"));
+  assert.match(s.summary, /socket still live/i);
+  const systemdChip = s.chips.find((c) => c.id === "systemd");
+  assert.ok(systemdChip);
+  assert.strictEqual(systemdChip.ok, false);
 });
 
 check("summarizeYdotoolStack partial missing socket / input-group", () => {
@@ -810,12 +905,20 @@ check("summarizeYdotoolStack partial missing socket / input-group", () => {
     socket: false,
     uinputDevice: true,
     uinputAccessible: false,
-    inInputGroup: false
+    inInputGroup: false,
+    systemdSystemctl: true,
+    systemdBusOk: true,
+    systemdUnit: "ydotoold.service",
+    systemdLoadState: "loaded",
+    systemdActiveState: "inactive",
+    systemdSubState: "dead",
+    systemdUnitFileState: "disabled"
   });
   assert.strictEqual(s.ready, "partial");
   assert.ok(s.missing.includes("socket"));
   assert.ok(s.missing.includes("input-group"));
-  assert.match(formatYdotoolStackNote(s), /input group|ydotoold|socket/i);
+  assert.ok(s.missing.includes("systemd"));
+  assert.match(formatYdotoolStackNote(s), /input group|ydotoold|socket|systemctl/i);
 });
 
 check("summarizeYdotoolStack missing everything", () => {
@@ -825,8 +928,9 @@ check("summarizeYdotoolStack missing everything", () => {
   assert.match(s.hint, /Install ydotool/i);
 });
 
-check("linuxDesktopUiHint mentions ydotoolStack", () => {
+check("linuxDesktopUiHint mentions ydotoolStack and systemd", () => {
   assert.match(linuxDesktopUiHint(), /ydotoolStack/i);
+  assert.match(linuxDesktopUiHint(), /systemd/i);
 });
 
 check("macosAccessibilityHint describes live mouse/keyboard automation", () => {

@@ -153,12 +153,12 @@ if (!/linuxUi/.test(main) || !/xdotoolReady/.test(main) || !/wtypeReady/.test(ma
   console.error("MISSING envInfo linuxUi / xdotoolReady / wtypeReady / ydotoolReady / linux-desktop-ui guidance wiring");
   failed += 1;
 }
-if (!/function\s+listYdotoolSocketCandidates\s*\(/.test(desktopHelpers) || !/function\s+summarizeYdotoolStack\s*\(/.test(desktopHelpers) || !/function\s+formatYdotoolStackNote\s*\(/.test(desktopHelpers)) {
-  console.error("MISSING ydotool stack helpers in lib/desktop-helpers.js");
+if (!/function\s+listYdotoolSocketCandidates\s*\(/.test(desktopHelpers) || !/function\s+summarizeYdotoolStack\s*\(/.test(desktopHelpers) || !/function\s+formatYdotoolStackNote\s*\(/.test(desktopHelpers) || !/function\s+parseSystemctlShowOutput\s*\(/.test(desktopHelpers) || !/function\s+summarizeYdotooldSystemdUnit\s*\(/.test(desktopHelpers) || !/YDOTOOLD_SYSTEMD_UNIT_CANDIDATES/.test(desktopHelpers)) {
+  console.error("MISSING ydotool stack / systemd unit helpers in lib/desktop-helpers.js");
   failed += 1;
 }
-if (!/function\s+probeYdotoolStack\s*\(/.test(main) || !/ydotoolStack/.test(main) || !/ydotoolStackSummary/.test(main) || !/probeLinuxInputGroupMembership/.test(main) || !/summarizeYdotoolStack/.test(main)) {
-  console.error("MISSING probeYdotoolStack / envInfo ydotoolStack wiring in main.js");
+if (!/function\s+probeYdotoolStack\s*\(/.test(main) || !/function\s+probeYdotooldSystemdUnit\s*\(/.test(main) || !/ydotoolStack/.test(main) || !/ydotoolStackSummary/.test(main) || !/probeLinuxInputGroupMembership/.test(main) || !/summarizeYdotoolStack/.test(main) || !/summarizeYdotooldSystemdUnit/.test(main)) {
+  console.error("MISSING probeYdotoolStack / probeYdotooldSystemdUnit / envInfo ydotoolStack wiring in main.js");
   failed += 1;
 }
 if (!/clickAx/.test(main) || !/listAx/.test(main) || !/focusAx/.test(main) || !/setValueAx/.test(main) || !/toggleAx/.test(main) || !/selectAx/.test(main) || !/menuAx/.test(main) || !/buildMacosAxScript/.test(main) || !/summarizeMacosAxResult/.test(main) || !/resolveMacosAxQuery/.test(main) || !/AX_UNSUPPORTED/.test(main)) {

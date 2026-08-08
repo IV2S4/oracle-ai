@@ -68,6 +68,9 @@ const {
   summarizeWaylandCaptureStack,
   WAYLAND_PORTAL_BACKENDS,
   listYdotoolSocketCandidates,
+  YDOTOOLD_SYSTEMD_UNIT_CANDIDATES,
+  parseSystemctlShowOutput,
+  summarizeYdotooldSystemdUnit,
   summarizeYdotoolStack,
   formatYdotoolStackNote,
   thumbnailLooksBlank
@@ -1425,7 +1428,7 @@ async function probeWaylandCaptureStack(force = false) {
   return cachedWaylandCaptureStack;
 }
 
-/** Cached ydotool / ydotoold / uinput / input-group probe (warmed by envInfo + Linux UI path). */
+/** Cached ydotool / ydotoold / systemd --user / uinput / input-group probe (warmed by envInfo + Linux UI path). */
 let cachedYdotoolStack = null;
 let cachedYdotoolStackAt = 0;
 const YDOTOOL_STACK_CACHE_MS = 60000;
@@ -1460,7 +1463,103 @@ function probeLinuxInputGroupMembership() {
 }
 
 /**
- * Detect ydotool client, ydotoold socket, and uinput/input-group permissions.
+ * Probe systemd --user unit status for ydotoold (ydotoold.service / ydotool.service).
+ * Pure status shaping lives in summarizeYdotooldSystemdUnit.
+ */
+async function probeYdotooldSystemdUnit() {
+  const systemctlPath = await whichBinary("systemctl");
+  if (!systemctlPath) {
+    return summarizeYdotooldSystemdUnit({ systemctl: false });
+  }
+
+  const runShow = (unit) => new Promise((resolve) => {
+    execFile(
+      systemctlPath,
+      [
+        "--user",
+        "show",
+        unit,
+        "-p", "Id",
+        "-p", "LoadState",
+        "-p", "ActiveState",
+        "-p", "SubState",
+        "-p", "UnitFileState"
+      ],
+      { timeout: 4000, windowsHide: true, env: process.env },
+      (err, stdout, stderr) => {
+        resolve({
+          err,
+          stdout: String(stdout || ""),
+          stderr: String(stderr || "")
+        });
+      }
+    );
+  });
+
+  let lastBusError = "";
+  let sawNotFound = false;
+  for (const unit of YDOTOOLD_SYSTEMD_UNIT_CANDIDATES) {
+    const r = await runShow(unit);
+    const combined = (
+      r.stderr + "\n" + r.stdout + "\n" + ((r.err && r.err.message) || "")
+    ).toLowerCase();
+    const looksLikeBusFailure =
+      /failed to connect to bus|no medium found|cannot connect.*bus|no such file or directory.*bus|dbus.*failed/.test(combined)
+      && !/loadstate=/i.test(r.stdout);
+    if (looksLikeBusFailure) {
+      lastBusError = "no-bus";
+      break;
+    }
+    const parsed = parseSystemctlShowOutput(r.stdout);
+    if (!parsed.LoadState) {
+      if (r.err) lastBusError = lastBusError || "show-failed";
+      continue;
+    }
+    const load = String(parsed.LoadState || "").toLowerCase();
+    if (load === "not-found" || load === "notfound") {
+      sawNotFound = true;
+      continue;
+    }
+    return summarizeYdotooldSystemdUnit({
+      systemctl: true,
+      busOk: true,
+      unit: parsed.Id || unit,
+      loadState: parsed.LoadState,
+      activeState: parsed.ActiveState,
+      subState: parsed.SubState,
+      unitFileState: parsed.UnitFileState
+    });
+  }
+
+  if (lastBusError) {
+    return summarizeYdotooldSystemdUnit({
+      systemctl: true,
+      busOk: false,
+      error: lastBusError
+    });
+  }
+
+  if (sawNotFound) {
+    return summarizeYdotooldSystemdUnit({
+      systemctl: true,
+      busOk: true,
+      unit: YDOTOOLD_SYSTEMD_UNIT_CANDIDATES[0],
+      loadState: "not-found",
+      activeState: "inactive",
+      subState: "dead",
+      unitFileState: ""
+    });
+  }
+
+  return summarizeYdotooldSystemdUnit({
+    systemctl: true,
+    busOk: false,
+    error: "show-failed"
+  });
+}
+
+/**
+ * Detect ydotool client, ydotoold socket, systemd --user unit, and uinput/input-group permissions.
  * Pure status shaping lives in summarizeYdotoolStack.
  */
 async function probeYdotoolStack(force = false) {
@@ -1480,9 +1579,10 @@ async function probeYdotoolStack(force = false) {
   }
 
   const uid = typeof process.getuid === "function" ? process.getuid() : null;
-  const [ydotoolPath, ydotooldPath] = await Promise.all([
+  const [ydotoolPath, ydotooldPath, systemd] = await Promise.all([
     whichBinary("ydotool"),
-    whichBinary("ydotoold")
+    whichBinary("ydotoold"),
+    probeYdotooldSystemdUnit()
   ]);
 
   const candidates = listYdotoolSocketCandidates(process.env, uid);
@@ -1518,7 +1618,8 @@ async function probeYdotoolStack(force = false) {
     socketPath,
     uinputDevice,
     uinputAccessible,
-    inInputGroup: probeLinuxInputGroupMembership()
+    inInputGroup: probeLinuxInputGroupMembership(),
+    systemd
   });
   cachedYdotoolStackAt = Date.now();
   return cachedYdotoolStack;
@@ -2851,7 +2952,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.70",
+          version: "2.9.71",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -3201,7 +3302,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.70",
+      version: "2.9.71",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,
