@@ -892,7 +892,7 @@ body{
 
   function detectLang() { try { var n = (navigator.language || "es").slice(0, 2).toLowerCase(); for (var i = 0; i < LANGS.length; i++) if (LANGS[i].code === n) return n; return "es"; } catch (e) { return "es"; } }
 
-  var ORACLE_FALLBACK_VERSION = "2.9.74";
+  var ORACLE_FALLBACK_VERSION = "2.9.75";
   var activeProviderAbort = null;
   var LOCAL_PROBE_DEBOUNCE_MS = 450;
   var LOCAL_PROBE_AGE_TICK_MS = 1000;
@@ -5278,7 +5278,13 @@ body{
     });
     await applyYdotooldStackActionResult(r, unit);
     var summary = r && r.ok
-      ? ((r.hint || ("Restarted " + (r.unit || unit))) + (r.ydotoolStack && r.ydotoolStack.summary ? (" · " + r.ydotoolStack.summary) : ""))
+      ? ((r.hint || ("Restarted " + (r.unit || unit)))
+        + (r.socketWait && r.socketWait.summary && !(r.hint && /Socket:/i.test(r.hint))
+          ? (" · " + r.socketWait.summary)
+          : "")
+        + (r.ydotoolStack && r.ydotoolStack.summary && !(r.hint && /Stack:/i.test(r.hint))
+          ? (" · " + r.ydotoolStack.summary)
+          : ""))
       : ("restart ydotoold: " + ((r && (r.error || r.hint)) || "failed"));
     setWorkspaceStatus(t("accessYdotoolStackTitle") + ": " + summary);
     render();
@@ -5326,7 +5332,13 @@ body{
     });
     await applyYdotooldStackActionResult(r, unit);
     var summary = r && r.ok
-      ? ((r.hint || ("Enabled " + (r.unit || unit))) + (r.ydotoolStack && r.ydotoolStack.summary ? (" · " + r.ydotoolStack.summary) : ""))
+      ? ((r.hint || ("Enabled " + (r.unit || unit)))
+        + (r.socketWait && r.socketWait.summary && !(r.hint && /Socket:/i.test(r.hint))
+          ? (" · " + r.socketWait.summary)
+          : "")
+        + (r.ydotoolStack && r.ydotoolStack.summary && !(r.hint && /Stack:/i.test(r.hint))
+          ? (" · " + r.ydotoolStack.summary)
+          : ""))
       : ("enable ydotoold: " + ((r && (r.error || r.hint)) || "failed"));
     setWorkspaceStatus(t("accessYdotoolStackTitle") + ": " + summary);
     render();

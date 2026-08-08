@@ -73,6 +73,7 @@ const {
   summarizeYdotooldSystemdUnit,
   summarizeYdotoolStack,
   formatYdotoolStackNote,
+  waitForYdotoolSocketReady,
   canRestartYdotooldSystemdUnit,
   canEnableNowYdotooldSystemdUnit,
   resolveYdotooldSystemdRestartUnit,
@@ -160,6 +161,8 @@ let storedAutomations = [];
 const ORACLE_PORT = 17830;
 const MCP_BRIDGE_PORT = 17831;
 const activeChildProcs = new Set();
+/** Soft cancel flag for post-restart/enable ydotoold socket wait loops (Stop / cancelExec). */
+let ydotoolSocketWaitCanceled = false;
 const chatAbortRegistry = createChatAbortRegistry();
 const webAbortRegistry = createChatAbortRegistry();
 const mcpAbortRegistry = createChatAbortRegistry();
@@ -278,6 +281,7 @@ function trackedExec(command, options = {}) {
 }
 
 function cancelAllTrackedExecs() {
+  ydotoolSocketWaitCanceled = true;
   let killed = 0;
   for (const child of Array.from(activeChildProcs)) {
     try {
@@ -294,6 +298,21 @@ function cancelAllTrackedExecs() {
     abortedWeb: chats.abortedWeb || 0,
     abortedMcp: chats.abortedMcp || 0
   };
+}
+
+/**
+ * After systemctl restart/enable --now, poll ydotoolStack until the ydotoold
+ * socket appears (or the wait budget expires). Stop/cancelExec aborts the wait.
+ */
+async function probeYdotoolStackAfterDaemonChange(opts = {}) {
+  ydotoolSocketWaitCanceled = false;
+  const out = await waitForYdotoolSocketReady(
+    () => probeYdotoolStack(true),
+    Object.assign({}, opts, {
+      isCanceled: () => ydotoolSocketWaitCanceled
+    })
+  );
+  return out;
 }
 
 function getOracleWindows() {
@@ -1687,7 +1706,8 @@ async function probeYdotoolStack(force = false) {
 
 /**
  * Restart ydotoold via `systemctl --user restart <unit>` (Linux only).
- * Requires Full Access (caller) + explicit confirm:true. Re-probes ydotoolStack after.
+ * Requires Full Access (caller) + explicit confirm:true. After systemctl succeeds,
+ * waits/retries briefly for the ydotoold socket before returning ydotoolStack.
  */
 async function restartYdotooldSystemdUnit(opts = {}) {
   const display = detectDisplayServer();
@@ -1791,19 +1811,24 @@ async function restartYdotooldSystemdUnit(opts = {}) {
     __stdoutLimit: 4000,
     __stderrLimit: 4000
   });
-  const stack = await probeYdotoolStack(true);
+  // systemctl may return before ydotoold rebinds its socket — wait/retry briefly.
+  const probed = (result.canceled || result.timedOut || (result.code && result.code !== 0))
+    ? { stack: await probeYdotoolStack(true), socketWait: null }
+    : await probeYdotoolStackAfterDaemonChange();
   return summarizeYdotooldSystemdRestartResult(result, {
     linux: true,
     confirm: true,
     systemctl: true,
     unit: built.unit,
-    ydotoolStack: stack
+    ydotoolStack: probed.stack,
+    socketWait: probed.socketWait
   });
 }
 
 /**
  * Enable + start ydotoold via `systemctl --user enable --now <unit>` (Linux only).
- * Requires Full Access (caller) + explicit confirm:true. Re-probes ydotoolStack after.
+ * Requires Full Access (caller) + explicit confirm:true. Re-probes ydotoolStack after
+ * a short socket wait/retry so Settings does not declare ready before ydotoold binds.
  * Offered when the unit is inactive and/or not enabled for login.
  */
 async function enableYdotooldSystemdUnit(opts = {}) {
@@ -1908,13 +1933,17 @@ async function enableYdotooldSystemdUnit(opts = {}) {
     __stdoutLimit: 4000,
     __stderrLimit: 4000
   });
-  const stack = await probeYdotoolStack(true);
+  // enable --now often races the first socket bind — wait/retry before reporting stack.
+  const probed = (result.canceled || result.timedOut || (result.code && result.code !== 0))
+    ? { stack: await probeYdotoolStack(true), socketWait: null }
+    : await probeYdotoolStackAfterDaemonChange();
   return summarizeYdotooldSystemdEnableNowResult(result, {
     linux: true,
     confirm: true,
     systemctl: true,
     unit: built.unit,
-    ydotoolStack: stack
+    ydotoolStack: probed.stack,
+    socketWait: probed.socketWait
   });
 }
 
@@ -3257,7 +3286,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.74",
+          version: "2.9.75",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -3619,7 +3648,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.74",
+      version: "2.9.75",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,

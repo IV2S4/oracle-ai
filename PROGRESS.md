@@ -41,8 +41,9 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Settings General: screenshot permission guidance | Working (**macOS Screen Recording deep-link**; **Wayland portal/PipeWire stack chips + recheck**) |
 | Settings General: Accessibility / UI guidance | Working (**macOS Accessibility TCC deep-link**; **Linux desktop UI** via `linux-desktop-ui` — xdotool + **wtype/ydotool** incl. **ydotool mouse** + **ydotoolStack chips** for socket/**systemd --user** (failed → last-exit + journal)/uinput/input-group + **Enable ydotoold** + **Restart ydotoold** buttons) |
 | ydotool / uinput readiness probe | Working (`envInfo.ydotoolStack` — client, ydotoold/socket, **systemd --user unit** + **last-exit/journal on failed**, `/dev/uinput` RW, `input` group; Settings recheck) |
-| ydotoold systemd restart | Working (`desktopAction restartYdotoold` + Settings button; Full Access + **confirm:true**; `systemctl --user restart` whitelisted units; re-probes stack) |
-| ydotoold systemd enable --now | Working (`desktopAction enableYdotoold` + Settings button when inactive/not-enabled; Full Access + **confirm:true**; `systemctl --user enable --now` whitelisted units; re-probes stack) |
+| ydotoold systemd restart | Working (`desktopAction restartYdotoold` + Settings button; Full Access + **confirm:true**; `systemctl --user restart` whitelisted units; **post-restart socket wait/retry** then re-probes stack) |
+| ydotoold systemd enable --now | Working (`desktopAction enableYdotoold` + Settings button when inactive/not-enabled; Full Access + **confirm:true**; `systemctl --user enable --now` whitelisted units; **post-enable socket wait/retry** then re-probes stack) |
+| ydotoold socket wait after daemon change | Working (`waitForYdotoolSocketReady` / `probeYdotoolStackAfterDaemonChange`; default ~4s / 250ms polls; Stop cancels wait; `socketWait` on restart/enable results) |
 | MCP client manager + bridge + install configs | Working (`oracle_git_commit` + `oracle_git_stash` branch/rename/restoreIndex; status shares IPC path; web_search/web_fetch use timed cascade; download_file + **http_request** + **unzip** share cancellable paths; **desktop_action** mouse/keyboard on Windows/macOS/**Linux xdotool + Wayland wtype/ydotool (ydotool mouse)** + **restartYdotoold** + **enableYdotoold**; **external callTool + listTools timed/cancellable with connect inside race + aggressive stdio kill + Unix process-group + Windows taskkill /T tree-kill**) |
 | Automations tick + cloud sync (Supabase) | Working |
 | Desktop openPath / openUrl / wait | Cross-platform (`openUrl` allows http(s) + macOS Screen Recording **and Accessibility** privacy URLs only) |
@@ -55,16 +56,16 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Desktop mouse/keyboard | **Windows + macOS + Linux** (Linux: **xdotool** on X11/XWayland for mouse+keyboard; **wtype** then **ydotool** for `typeText`/`hotkey` on pure Wayland; **ydotool** absolute `mousemove` + `click 0xC0` for `moveMouse`/`click` when DISPLAY/xdotool absent; codes `XDOTOOL_MISSING` / `WTYPE_MISSING` / `YDOTOOL_MISSING` / `LINUX_KB_MISSING` / `LINUX_UI_NO_DISPLAY`; macOS Accessibility TCC; AX/UIA targeting still Windows+macOS only) |
 | Desktop AX / UIA targeting | **macOS AX + Windows UIA:** `clickAx` / `listAx` / `focusAx` / `setValueAx` / `toggleAx` / `selectAx` / `menuAx` (nested MenuBar path; Windows ExpandCollapse + macOS System Events). Role+title targeting; optional process/index/match. |
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
-| Smoke tests | `npm run check` (HTML JS + preload API + git incl. **stash branch/rename agent dry-run** + desktop incl. **unzip cancel/timeout** + **macOS mouse/keyboard + AX + Windows UIA + Linux xdotool/wtype/ydotool mouse+keyboard helpers** + **ydotoolStack summarize/probe + systemd --user unit + last-exit/journal + restart + enable-now helpers** + local-model + provider-helpers + web-helpers + **mcp-helpers** callTool + **listTools** + **connect-inside-callTool race** + **stdio force-close** + **process-group kill** + **Windows taskkill /T tree-kill**) |
+| Smoke tests | `npm run check` (HTML JS + preload API + git incl. **stash branch/rename agent dry-run** + desktop incl. **unzip cancel/timeout** + **macOS mouse/keyboard + AX + Windows UIA + Linux xdotool/wtype/ydotool mouse+keyboard helpers** + **ydotoolStack summarize/probe + systemd --user unit + last-exit/journal + restart + enable-now + socket wait/retry helpers** + local-model + provider-helpers + web-helpers + **mcp-helpers** callTool + **listTools** + **connect-inside-callTool race** + **stdio force-close** + **process-group kill** + **Windows taskkill /T tree-kill**) |
 
-## Done this run (v2.9.74)
-- **One-click ydotoold enable --now**: pure helpers `canEnableNowYdotooldSystemdUnit` / `buildYdotooldSystemdEnableNowCommand` / `summarizeYdotooldSystemdEnableNowResult` (candidate units only; requires `confirm:true`; offered when inactive and/or not enabled).
-- Main `enableYdotooldSystemdUnit` runs `systemctl --user enable --now` via `trackedExec`, then force-reprobes `ydotoolStack`; wired through `desktop:action` + MCP `desktop_action`.
-- `envInfo.canEnableYdotoold` / `ydotoolEnableUnit`; Settings Accessibility shows **Enable ydotoold** (confirm + Full Access gate) beside Recheck / Restart when applicable.
-- Agent prompt documents `enableYdotoold` with `confirm:true`; `check:desktop` + preload asserts; version → 2.9.74.
+## Done this run (v2.9.75)
+- **Post-restart / post-enable ydotoold socket wait**: pure helpers `resolveYdotoolSocketWaitOptions` / `summarizeYdotoolSocketWait` / `formatYdotoolSocketWaitNote` / `waitForYdotoolSocketReady` / `ydotoolStackSocketReady` (default ~4s budget, 250ms interval, injectable probe/sleep/cancel).
+- Main `probeYdotoolStackAfterDaemonChange` polls `probeYdotoolStack(true)` after successful `restartYdotoold` / `enableYdotoold`; Stop/`cancelExec` sets `ydotoolSocketWaitCanceled`.
+- Restart/enable result payloads include `socketWait`; hints note immediate vs delayed socket readiness (or timeout); Settings status prefers the richer hint.
+- `check:desktop` covers wait options/summarize + async wait loop; preload asserts socket-wait wiring; version → 2.9.75.
 
 ## Next priorities
 1. Keep stash/git dry-run helpers in sync if new stash actions are added.
 2. Surface `setWorkspaceStatus` for any remaining agent-driven workspace status toasts if added later.
-3. Optional post-restart / post-enable socket wait/retry before declaring stack ready.
-4. Optional disable helper is out of scope unless a user explicitly asks.
+3. Optional disable helper is out of scope unless a user explicitly asks.
+4. Optional configurable socket-wait budget via Settings (currently fixed defaults).

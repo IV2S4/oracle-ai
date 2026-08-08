@@ -60,6 +60,10 @@ const {
   LINUX_YDOTOOL_KEY_CODES,
   LINUX_YDOTOOL_BTN_LEFT_CLICK,
   YDOTOOLD_SYSTEMD_UNIT_CANDIDATES,
+  YDOTOOL_SOCKET_WAIT_DEFAULT_MS,
+  YDOTOOL_SOCKET_WAIT_MAX_MS,
+  YDOTOOL_SOCKET_WAIT_INTERVAL_DEFAULT_MS,
+  YDOTOOL_SOCKET_WAIT_MAX_ATTEMPTS,
   listYdotoolSocketCandidates,
   parseSystemctlShowOutput,
   sanitizeSystemdJournalSnippet,
@@ -67,6 +71,11 @@ const {
   summarizeYdotooldSystemdUnit,
   summarizeYdotoolStack,
   formatYdotoolStackNote,
+  ydotoolStackSocketReady,
+  resolveYdotoolSocketWaitOptions,
+  summarizeYdotoolSocketWait,
+  formatYdotoolSocketWaitNote,
+  waitForYdotoolSocketReady,
   canRestartYdotooldSystemdUnit,
   canEnableNowYdotooldSystemdUnit,
   resolveYdotooldSystemdRestartUnit,
@@ -1045,6 +1054,63 @@ check("ydotoold systemd restart helpers (unit resolve + confirm + summarize)", (
   assert.match(ok.hint, /Restarted systemd --user ydotoold\.service/i);
   assert.match(ok.hint, /Stack:/i);
 
+  const okWaited = summarizeYdotooldSystemdRestartResult({ code: 0, stdout: "" }, {
+    linux: true,
+    confirm: true,
+    systemctl: true,
+    unit: "ydotoold.service",
+    ydotoolStack: summarizeYdotoolStack({
+      linux: true,
+      ydotool: true,
+      ydotoold: true,
+      socket: true,
+      socketPath: "/tmp/.ydotool_socket",
+      uinputDevice: true,
+      uinputAccessible: true,
+      inInputGroup: true,
+      systemd: active
+    }),
+    socketWait: summarizeYdotoolSocketWait({
+      waited: true,
+      ready: true,
+      attempts: 3,
+      elapsedMs: 520,
+      socketPath: "/tmp/.ydotool_socket",
+      timeoutMs: 4000,
+      intervalMs: 250
+    })
+  });
+  assert.strictEqual(okWaited.ok, true);
+  assert.ok(okWaited.socketWait);
+  assert.strictEqual(okWaited.socketWait.ready, true);
+  assert.match(okWaited.hint, /Socket: socket ready after 520ms/i);
+
+  const okWaitTimeout = summarizeYdotooldSystemdRestartResult({ code: 0, stdout: "" }, {
+    linux: true,
+    confirm: true,
+    systemctl: true,
+    unit: "ydotoold.service",
+    ydotoolStack: summarizeYdotoolStack({
+      linux: true,
+      ydotool: true,
+      ydotoold: true,
+      socket: false,
+      systemd: active
+    }),
+    socketWait: summarizeYdotoolSocketWait({
+      waited: true,
+      ready: false,
+      timedOut: true,
+      attempts: 5,
+      elapsedMs: 4000,
+      timeoutMs: 4000,
+      intervalMs: 250
+    })
+  });
+  assert.strictEqual(okWaitTimeout.ok, true);
+  assert.strictEqual(okWaitTimeout.socketWait.timedOut, true);
+  assert.match(okWaitTimeout.hint, /socket not ready after 4000ms/i);
+
   const failedRestart = summarizeYdotooldSystemdRestartResult({
     code: 1,
     stderr: "Job for ydotoold.service failed"
@@ -1179,6 +1245,33 @@ check("ydotoold systemd enable --now helpers", () => {
   assert.match(ok.hint, /Enabled and started systemd --user ydotoold\.service/i);
   assert.match(ok.hint, /Stack:/i);
 
+  const okWaited = summarizeYdotooldSystemdEnableNowResult({ code: 0, stdout: "Created symlink" }, {
+    linux: true,
+    confirm: true,
+    systemctl: true,
+    unit: "ydotoold.service",
+    ydotoolStack: summarizeYdotoolStack({
+      linux: true,
+      ydotool: true,
+      ydotoold: true,
+      socket: true,
+      socketPath: "/run/user/1000/.ydotool_socket",
+      uinputDevice: true,
+      uinputAccessible: true,
+      inInputGroup: true,
+      systemd: activeEnabled
+    }),
+    socketWait: summarizeYdotoolSocketWait({
+      waited: true,
+      ready: true,
+      attempts: 2,
+      elapsedMs: 260,
+      socketPath: "/run/user/1000/.ydotool_socket"
+    })
+  });
+  assert.strictEqual(okWaited.ok, true);
+  assert.match(okWaited.hint, /Socket: socket ready after 260ms/i);
+
   const failedEnable = summarizeYdotooldSystemdEnableNowResult({
     code: 1,
     stderr: "Failed to enable unit: Access denied"
@@ -1200,6 +1293,84 @@ check("ydotoold systemd enable --now helpers", () => {
   });
   assert.strictEqual(canceled.error, "CANCELED");
   assert.strictEqual(canceled.unit, "ydotool.service");
+});
+
+check("ydotool socket wait options + summarize", () => {
+  assert.ok(YDOTOOL_SOCKET_WAIT_DEFAULT_MS >= 1000);
+  assert.ok(YDOTOOL_SOCKET_WAIT_MAX_MS >= YDOTOOL_SOCKET_WAIT_DEFAULT_MS);
+  assert.ok(YDOTOOL_SOCKET_WAIT_INTERVAL_DEFAULT_MS >= 50);
+  assert.ok(YDOTOOL_SOCKET_WAIT_MAX_ATTEMPTS >= 4);
+
+  const defaults = resolveYdotoolSocketWaitOptions();
+  assert.strictEqual(defaults.wait, true);
+  assert.strictEqual(defaults.timeoutMs, YDOTOOL_SOCKET_WAIT_DEFAULT_MS);
+  assert.strictEqual(defaults.intervalMs, YDOTOOL_SOCKET_WAIT_INTERVAL_DEFAULT_MS);
+  assert.ok(defaults.maxAttempts >= 2);
+
+  const clamped = resolveYdotoolSocketWaitOptions({
+    timeoutMs: 999999,
+    intervalMs: 1,
+    maxAttempts: 999
+  });
+  assert.strictEqual(clamped.timeoutMs, YDOTOOL_SOCKET_WAIT_MAX_MS);
+  assert.strictEqual(clamped.intervalMs, 50);
+  assert.strictEqual(clamped.maxAttempts, YDOTOOL_SOCKET_WAIT_MAX_ATTEMPTS);
+
+  const disabled = resolveYdotoolSocketWaitOptions({ wait: false, timeoutMs: 0 });
+  assert.strictEqual(disabled.wait, false);
+
+  const readyStack = summarizeYdotoolStack({
+    linux: true,
+    ydotool: true,
+    socket: true,
+    socketPath: "/tmp/.ydotool_socket"
+  });
+  assert.strictEqual(ydotoolStackSocketReady(readyStack), true);
+  assert.strictEqual(ydotoolStackSocketReady(summarizeYdotoolStack({ linux: true, ydotool: true })), false);
+  assert.strictEqual(ydotoolStackSocketReady(null), false);
+
+  const immediate = summarizeYdotoolSocketWait({
+    waited: false,
+    ready: true,
+    attempts: 1,
+    elapsedMs: 0,
+    socketPath: "/tmp/.ydotool_socket"
+  });
+  assert.strictEqual(immediate.ready, true);
+  assert.strictEqual(immediate.timedOut, false);
+  assert.match(immediate.summary, /ready immediately/i);
+  assert.strictEqual(formatYdotoolSocketWaitNote(immediate), immediate.summary);
+
+  const delayed = summarizeYdotoolSocketWait({
+    waited: true,
+    ready: true,
+    attempts: 4,
+    elapsedMs: 900,
+    socketPath: "/run/user/1000/.ydotool_socket"
+  });
+  assert.match(delayed.summary, /ready after 900ms/i);
+  assert.match(delayed.summary, /4 probes/i);
+
+  const timedOut = summarizeYdotoolSocketWait({
+    waited: true,
+    ready: false,
+    timedOut: true,
+    attempts: 8,
+    elapsedMs: 4000,
+    timeoutMs: 4000
+  });
+  assert.strictEqual(timedOut.timedOut, true);
+  assert.match(timedOut.summary, /not ready after 4000ms/i);
+  assert.match(formatYdotoolSocketWaitNote(timedOut), /journalctl --user -u ydotoold/i);
+
+  const skipped = summarizeYdotoolSocketWait({
+    skipped: true,
+    reason: "wait-disabled",
+    attempts: 1,
+    ready: false
+  });
+  assert.strictEqual(skipped.skipped, true);
+  assert.strictEqual(formatYdotoolSocketWaitNote(skipped), "");
 });
 
 check("summarizeYdotoolStack ready when client + socket", () => {
@@ -1294,6 +1465,7 @@ check("linuxDesktopUiHint mentions ydotoolStack and systemd", () => {
   assert.match(linuxDesktopUiHint(), /ydotoolStack/i);
   assert.match(linuxDesktopUiHint(), /systemd/i);
   assert.match(linuxDesktopUiHint(), /last-exit|journalctl/i);
+  assert.match(linuxDesktopUiHint(), /waits briefly|re-probes|socket/i);
 });
 
 check("macosAccessibilityHint describes live mouse/keyboard automation", () => {
@@ -2207,8 +2379,136 @@ check("resolveWorkspaceStatusUpdate clears sticky offer on unrelated status", ()
   assert.strictEqual(resolveWorkspaceStatusUpdate(offer, null).status, "");
 });
 
-if (failed) {
-  console.error("desktop helpers check FAILED (" + failed + ")");
-  process.exit(1);
+async function checkAsync(name, fn) {
+  try {
+    await fn();
+    console.log("ok -", name);
+  } catch (e) {
+    failed += 1;
+    console.error("FAIL -", name + ":", e && e.message ? e.message : e);
+  }
 }
-console.log("desktop helpers OK");
+
+(async () => {
+  await checkAsync("waitForYdotoolSocketReady resolves immediately when socket live", async () => {
+    let probes = 0;
+    const stack = summarizeYdotoolStack({
+      linux: true,
+      ydotool: true,
+      ydotoold: true,
+      socket: true,
+      socketPath: "/tmp/.ydotool_socket"
+    });
+    const out = await waitForYdotoolSocketReady(() => {
+      probes += 1;
+      return stack;
+    }, {
+      timeoutMs: 1000,
+      intervalMs: 50,
+      sleep: async () => {
+        throw new Error("sleep should not run when socket already ready");
+      }
+    });
+    assert.strictEqual(probes, 1);
+    assert.strictEqual(out.stack, stack);
+    assert.strictEqual(out.socketWait.ready, true);
+    assert.strictEqual(out.socketWait.timedOut, false);
+    assert.match(out.socketWait.summary, /ready immediately/i);
+  });
+
+  await checkAsync("waitForYdotoolSocketReady retries until socket appears", async () => {
+    let probes = 0;
+    let now = 1000;
+    const sleeps = [];
+    const out = await waitForYdotoolSocketReady(() => {
+      probes += 1;
+      if (probes < 3) {
+        return summarizeYdotoolStack({ linux: true, ydotool: true, socket: false });
+      }
+      return summarizeYdotoolStack({
+        linux: true,
+        ydotool: true,
+        socket: true,
+        socketPath: "/run/user/1000/.ydotool_socket"
+      });
+    }, {
+      timeoutMs: 2000,
+      intervalMs: 100,
+      maxAttempts: 10,
+      now: () => now,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+        now += ms;
+      }
+    });
+    assert.strictEqual(probes, 3);
+    assert.deepStrictEqual(sleeps, [100, 100]);
+    assert.strictEqual(out.socketWait.ready, true);
+    assert.strictEqual(out.socketWait.attempts, 3);
+    assert.ok(out.socketWait.elapsedMs >= 200);
+    assert.match(out.socketWait.summary, /ready after/i);
+  });
+
+  await checkAsync("waitForYdotoolSocketReady times out when socket never appears", async () => {
+    let probes = 0;
+    let now = 0;
+    const out = await waitForYdotoolSocketReady(() => {
+      probes += 1;
+      return summarizeYdotoolStack({ linux: true, ydotool: true, socket: false });
+    }, {
+      timeoutMs: 300,
+      intervalMs: 100,
+      maxAttempts: 10,
+      now: () => now,
+      sleep: async (ms) => { now += ms; }
+    });
+    assert.ok(probes >= 2);
+    assert.strictEqual(out.socketWait.ready, false);
+    assert.strictEqual(out.socketWait.timedOut, true);
+    assert.match(out.socketWait.summary, /not ready after/i);
+  });
+
+  await checkAsync("waitForYdotoolSocketReady honors cancel + wait:false", async () => {
+    let now = 0;
+    let probes = 0;
+    let cancelAfterProbe = false;
+    const cancelMid = await waitForYdotoolSocketReady(() => {
+      probes += 1;
+      cancelAfterProbe = true;
+      return summarizeYdotoolStack({ linux: true, ydotool: true, socket: false });
+    }, {
+      timeoutMs: 1000,
+      intervalMs: 50,
+      maxAttempts: 8,
+      now: () => now,
+      sleep: async (ms) => { now += ms; },
+      isCanceled: () => cancelAfterProbe
+    });
+    assert.strictEqual(probes, 1);
+    assert.strictEqual(cancelMid.socketWait.canceled, true);
+    assert.strictEqual(cancelMid.socketWait.ready, false);
+    assert.strictEqual(cancelMid.socketWait.timedOut, false);
+
+    const skipped = await waitForYdotoolSocketReady(
+      () => summarizeYdotoolStack({
+        linux: true,
+        ydotool: true,
+        socket: true,
+        socketPath: "/tmp/.ydotool_socket"
+      }),
+      { wait: false }
+    );
+    assert.strictEqual(skipped.socketWait.skipped, true);
+    assert.strictEqual(skipped.socketWait.ready, true);
+    assert.strictEqual(skipped.socketWait.reason, "wait-disabled");
+  });
+
+  if (failed) {
+    console.error("desktop helpers check FAILED (" + failed + ")");
+    process.exit(1);
+  }
+  console.log("desktop helpers OK");
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});
