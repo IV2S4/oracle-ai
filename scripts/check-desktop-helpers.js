@@ -88,6 +88,7 @@ const {
   pickYdotoolSocketWaitMaxAttempts,
   resolveYdotoolSocketWaitOptsFromBudget,
   resolveYdotoolSocketWaitOptions,
+  appendYdotoolSocketWaitBudgetNote,
   appendYdotoolSocketWaitIntervalNote,
   appendYdotoolSocketWaitMaxAttemptsNote,
   summarizeYdotoolSocketWait,
@@ -1093,7 +1094,8 @@ check("ydotoold systemd restart helpers (unit resolve + confirm + summarize)", (
       attempts: 3,
       elapsedMs: 520,
       socketPath: "/tmp/.ydotool_socket",
-      timeoutMs: 4000,
+      timeoutMs: 8000,
+      timeoutExplicit: true,
       intervalMs: 500,
       intervalExplicit: true,
       maxAttempts: 12,
@@ -1103,9 +1105,11 @@ check("ydotoold systemd restart helpers (unit resolve + confirm + summarize)", (
   assert.strictEqual(okWaited.ok, true);
   assert.ok(okWaited.socketWait);
   assert.strictEqual(okWaited.socketWait.ready, true);
+  assert.strictEqual(okWaited.socketWait.timeoutExplicit, true);
   assert.strictEqual(okWaited.socketWait.intervalExplicit, true);
   assert.strictEqual(okWaited.socketWait.maxAttemptsExplicit, true);
   assert.match(okWaited.hint, /Socket: socket ready after 520ms/i);
+  assert.match(okWaited.hint, /budget 8s/i);
   assert.match(okWaited.hint, /poll 500ms/i);
   assert.match(okWaited.hint, /max 12 attempts/i);
 
@@ -1339,14 +1343,17 @@ check("ydotool socket wait budget normalize + pick + fromBudget", () => {
   const fromDefault = resolveYdotoolSocketWaitOptsFromBudget(undefined);
   assert.strictEqual(fromDefault.wait, true);
   assert.strictEqual(fromDefault.timeoutMs, YDOTOOL_SOCKET_WAIT_DEFAULT_MS);
+  assert.strictEqual(fromDefault.timeoutExplicit, true);
 
   const fromZero = resolveYdotoolSocketWaitOptsFromBudget(0);
   assert.strictEqual(fromZero.wait, false);
   assert.strictEqual(fromZero.timeoutMs, 0);
+  assert.strictEqual(fromZero.timeoutExplicit, true);
 
   const fromCustom = resolveYdotoolSocketWaitOptsFromBudget(7500, { intervalMs: 500 });
   assert.strictEqual(fromCustom.wait, true);
   assert.strictEqual(fromCustom.timeoutMs, 7500);
+  assert.strictEqual(fromCustom.timeoutExplicit, true);
   assert.strictEqual(fromCustom.intervalMs, 500);
   assert.strictEqual(fromCustom.intervalExplicit, true);
 
@@ -1464,6 +1471,7 @@ check("ydotool socket wait options + summarize", () => {
   const defaults = resolveYdotoolSocketWaitOptions();
   assert.strictEqual(defaults.wait, true);
   assert.strictEqual(defaults.timeoutMs, YDOTOOL_SOCKET_WAIT_DEFAULT_MS);
+  assert.strictEqual(defaults.timeoutExplicit, false);
   assert.strictEqual(defaults.intervalMs, YDOTOOL_SOCKET_WAIT_INTERVAL_DEFAULT_MS);
   assert.strictEqual(defaults.intervalExplicit, false);
   assert.ok(defaults.maxAttempts >= 2);
@@ -1475,6 +1483,7 @@ check("ydotool socket wait options + summarize", () => {
     maxAttempts: 999
   });
   assert.strictEqual(clamped.timeoutMs, YDOTOOL_SOCKET_WAIT_MAX_MS);
+  assert.strictEqual(clamped.timeoutExplicit, true);
   assert.strictEqual(clamped.intervalMs, 50);
   assert.strictEqual(clamped.intervalExplicit, true);
   assert.strictEqual(clamped.maxAttempts, YDOTOOL_SOCKET_WAIT_MAX_ATTEMPTS);
@@ -1482,8 +1491,30 @@ check("ydotool socket wait options + summarize", () => {
 
   const disabled = resolveYdotoolSocketWaitOptions({ wait: false, timeoutMs: 0 });
   assert.strictEqual(disabled.wait, false);
+  assert.strictEqual(disabled.timeoutExplicit, true);
   assert.strictEqual(disabled.intervalExplicit, false);
   assert.strictEqual(disabled.maxAttemptsExplicit, false);
+
+  assert.strictEqual(
+    appendYdotoolSocketWaitBudgetNote("socket ready immediately", 8000, true),
+    "socket ready immediately; budget 8s"
+  );
+  assert.strictEqual(
+    appendYdotoolSocketWaitBudgetNote("socket ready immediately", 4000, true),
+    "socket ready immediately"
+  );
+  assert.strictEqual(
+    appendYdotoolSocketWaitBudgetNote("socket ready immediately", 8000, false),
+    "socket ready immediately"
+  );
+  assert.strictEqual(
+    appendYdotoolSocketWaitBudgetNote("socket ready; budget 2s", 2000, true),
+    "socket ready; budget 2s"
+  );
+  assert.strictEqual(
+    appendYdotoolSocketWaitBudgetNote("socket wait skipped", 0, true),
+    "socket wait skipped; budget 0s"
+  );
 
   assert.strictEqual(
     appendYdotoolSocketWaitIntervalNote("socket ready immediately", 500, true),
@@ -1533,9 +1564,11 @@ check("ydotool socket wait options + summarize", () => {
   });
   assert.strictEqual(immediate.ready, true);
   assert.strictEqual(immediate.timedOut, false);
+  assert.strictEqual(immediate.timeoutExplicit, false);
   assert.strictEqual(immediate.intervalExplicit, false);
   assert.strictEqual(immediate.maxAttemptsExplicit, false);
   assert.match(immediate.summary, /ready immediately/i);
+  assert.doesNotMatch(immediate.summary, /;\s*budget\s+/i);
   assert.doesNotMatch(immediate.summary, /;\s*poll\s+/i);
   assert.doesNotMatch(immediate.summary, /max\s+\d+\s+attempts?/i);
   assert.strictEqual(formatYdotoolSocketWaitNote(immediate), immediate.summary);
@@ -1549,6 +1582,32 @@ check("ydotool socket wait options + summarize", () => {
   });
   assert.match(delayed.summary, /ready after 900ms/i);
   assert.match(delayed.summary, /4 probes/i);
+
+  const explicitBudget = summarizeYdotoolSocketWait({
+    waited: true,
+    ready: true,
+    attempts: 2,
+    elapsedMs: 400,
+    timeoutMs: 8000,
+    timeoutExplicit: true,
+    socketPath: "/tmp/.ydotool_socket"
+  });
+  assert.strictEqual(explicitBudget.timeoutMs, 8000);
+  assert.strictEqual(explicitBudget.timeoutExplicit, true);
+  assert.match(explicitBudget.summary, /ready after 400ms/i);
+  assert.match(explicitBudget.summary, /budget 8s/i);
+  assert.doesNotMatch(explicitBudget.summary, /;\s*poll\s+/i);
+
+  const defaultBudgetExplicit = summarizeYdotoolSocketWait({
+    waited: true,
+    ready: true,
+    attempts: 2,
+    elapsedMs: 400,
+    timeoutMs: YDOTOOL_SOCKET_WAIT_DEFAULT_MS,
+    timeoutExplicit: true
+  });
+  assert.strictEqual(defaultBudgetExplicit.timeoutExplicit, false);
+  assert.doesNotMatch(defaultBudgetExplicit.summary, /;\s*budget\s+/i);
 
   const explicitInterval = summarizeYdotoolSocketWait({
     waited: true,
@@ -1581,6 +1640,8 @@ check("ydotool socket wait options + summarize", () => {
     ready: true,
     attempts: 3,
     elapsedMs: 500,
+    timeoutMs: 1500,
+    timeoutExplicit: true,
     intervalMs: 1000,
     intervalExplicit: true,
     maxAttempts: 10,
@@ -1589,10 +1650,14 @@ check("ydotool socket wait options + summarize", () => {
   });
   assert.strictEqual(explicitCap.maxAttempts, 10);
   assert.strictEqual(explicitCap.maxAttemptsExplicit, true);
+  assert.strictEqual(explicitCap.timeoutExplicit, true);
   assert.strictEqual(explicitCap.intervalExplicit, true);
   assert.match(explicitCap.summary, /ready after 500ms/i);
+  assert.match(explicitCap.summary, /budget 1\.5s/i);
   assert.match(explicitCap.summary, /poll 1s/i);
   assert.match(explicitCap.summary, /max 10 attempts/i);
+  assert.match(explicitCap.summary, /budget 1\.5s; poll 1s; max 10 attempts/i);
+  assert.match(formatYdotoolSocketWaitNote(explicitCap), /budget 1\.5s/i);
   assert.match(formatYdotoolSocketWaitNote(explicitCap), /poll 1s/i);
   assert.match(formatYdotoolSocketWaitNote(explicitCap), /max 10 attempts/i);
 
@@ -1601,18 +1666,22 @@ check("ydotool socket wait options + summarize", () => {
     ready: false,
     timedOut: true,
     attempts: 8,
-    elapsedMs: 4000,
-    timeoutMs: 4000,
+    elapsedMs: 2000,
+    timeoutMs: 2000,
+    timeoutExplicit: true,
     intervalMs: 100,
     intervalExplicit: true,
     maxAttempts: 8,
     maxAttemptsExplicit: true
   });
   assert.strictEqual(timedOut.timedOut, true);
-  assert.match(timedOut.summary, /not ready after 4000ms/i);
+  assert.strictEqual(timedOut.timeoutExplicit, true);
+  assert.match(timedOut.summary, /not ready after 2000ms/i);
+  assert.match(timedOut.summary, /budget 2s/i);
   assert.match(timedOut.summary, /poll 100ms/i);
   assert.match(timedOut.summary, /max 8 attempts/i);
   assert.match(formatYdotoolSocketWaitNote(timedOut), /journalctl --user -u ydotoold/i);
+  assert.match(formatYdotoolSocketWaitNote(timedOut), /budget 2s/i);
   assert.match(formatYdotoolSocketWaitNote(timedOut), /poll 100ms/i);
   assert.match(formatYdotoolSocketWaitNote(timedOut), /max 8 attempts/i);
 
@@ -1621,12 +1690,15 @@ check("ydotool socket wait options + summarize", () => {
     reason: "wait-disabled",
     attempts: 1,
     ready: false,
+    timeoutMs: 0,
+    timeoutExplicit: true,
     intervalMs: 500,
     intervalExplicit: true,
     maxAttempts: 12,
     maxAttemptsExplicit: true
   });
   assert.strictEqual(skipped.skipped, true);
+  assert.doesNotMatch(skipped.summary, /;\s*budget\s+/i);
   assert.doesNotMatch(skipped.summary, /;\s*poll\s+/i);
   assert.doesNotMatch(skipped.summary, /max\s+\d+\s+attempts?/i);
   assert.strictEqual(formatYdotoolSocketWaitNote(skipped), "");
@@ -2672,9 +2744,11 @@ async function checkAsync(name, fn) {
     assert.strictEqual(out.stack, stack);
     assert.strictEqual(out.socketWait.ready, true);
     assert.strictEqual(out.socketWait.timedOut, false);
+    assert.strictEqual(out.socketWait.timeoutExplicit, true);
     assert.strictEqual(out.socketWait.intervalExplicit, true);
     assert.strictEqual(out.socketWait.maxAttemptsExplicit, false);
     assert.match(out.socketWait.summary, /ready immediately/i);
+    assert.match(out.socketWait.summary, /budget 1s/i);
     assert.match(out.socketWait.summary, /poll 50ms/i);
     assert.doesNotMatch(out.socketWait.summary, /max\s+\d+\s+attempts?/i);
   });
@@ -2709,10 +2783,12 @@ async function checkAsync(name, fn) {
     assert.strictEqual(out.socketWait.ready, true);
     assert.strictEqual(out.socketWait.attempts, 3);
     assert.strictEqual(out.socketWait.maxAttempts, 10);
+    assert.strictEqual(out.socketWait.timeoutExplicit, true);
     assert.strictEqual(out.socketWait.intervalExplicit, true);
     assert.strictEqual(out.socketWait.maxAttemptsExplicit, true);
     assert.ok(out.socketWait.elapsedMs >= 200);
     assert.match(out.socketWait.summary, /ready after/i);
+    assert.match(out.socketWait.summary, /budget 2s/i);
     assert.match(out.socketWait.summary, /poll 100ms/i);
     assert.match(out.socketWait.summary, /max 10 attempts/i);
   });
@@ -2733,9 +2809,11 @@ async function checkAsync(name, fn) {
     assert.ok(probes >= 2);
     assert.strictEqual(out.socketWait.ready, false);
     assert.strictEqual(out.socketWait.timedOut, true);
+    assert.strictEqual(out.socketWait.timeoutExplicit, true);
     assert.strictEqual(out.socketWait.intervalExplicit, true);
     assert.strictEqual(out.socketWait.maxAttemptsExplicit, true);
     assert.match(out.socketWait.summary, /not ready after/i);
+    assert.match(out.socketWait.summary, /budget 0\.3s/i);
     assert.match(out.socketWait.summary, /poll 100ms/i);
     assert.match(out.socketWait.summary, /max 10 attempts/i);
   });
