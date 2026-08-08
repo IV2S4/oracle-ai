@@ -82,6 +82,14 @@ const {
   resolveDesktopMouseActionCoords,
   pickDesktopMouseCoordMeta,
   formatDesktopMouseDisplayOkSuffix,
+  normalizeDesktopDisplayName,
+  normalizeDesktopDisplayScaleFactor,
+  formatDesktopDisplayScaleSuffix,
+  formatDesktopDisplayChip,
+  buildDesktopDisplayChips,
+  formatDesktopDisplaysDetailSummary,
+  formatDesktopDisplayKnownList,
+  matchDesktopDisplayByName,
   normalizeDesktopMouseButton,
   normalizeDesktopMouseClickCount,
   resolveDesktopMouseClickOptions,
@@ -1104,6 +1112,81 @@ check("per-display mouse targeting / origin offset", () => {
   assert.strictEqual(meta.offsetApplied, true);
   assert.strictEqual(meta.relativeX, 100);
   assert.ok(meta.displayOrigin && meta.displayOrigin.x === -1920);
+});
+
+check("display name + scaleFactor helpers / Settings chips", () => {
+  assert.strictEqual(normalizeDesktopDisplayName({ label: "Built-in Retina Display" }), "Built-in Retina Display");
+  assert.strictEqual(normalizeDesktopDisplayName({ name: "HDMI-1" }), "HDMI-1");
+  assert.strictEqual(normalizeDesktopDisplayName({ label: "2" }), "");
+  assert.strictEqual(normalizeDesktopDisplayScaleFactor(2), 2);
+  assert.strictEqual(normalizeDesktopDisplayScaleFactor(1.5), 1.5);
+  assert.strictEqual(normalizeDesktopDisplayScaleFactor(0), 1);
+  assert.strictEqual(formatDesktopDisplayScaleSuffix(2), "@2x");
+  assert.strictEqual(formatDesktopDisplayScaleSuffix(1.25), "@1.25x");
+  const bounds = summarizeDesktopScreenBounds(
+    [
+      {
+        id: 1,
+        label: "Built-in Retina Display",
+        scaleFactor: 2,
+        bounds: { x: 0, y: 0, width: 1512, height: 982 }
+      },
+      {
+        id: 2,
+        name: "HDMI-1",
+        scaleFactor: 1,
+        bounds: { x: -1920, y: 0, width: 1920, height: 1080 }
+      }
+    ],
+    { primaryId: 1 }
+  );
+  assert.strictEqual(bounds.ok, true);
+  assert.strictEqual(bounds.displays[0].label, "Built-in Retina Display");
+  assert.strictEqual(bounds.displays[0].scaleFactor, 2);
+  assert.strictEqual(bounds.displays[1].name, "HDMI-1");
+  assert.ok(bounds.chips.length === 2);
+  assert.match(bounds.chips[0].label, /Built-in Retina Display/);
+  assert.match(bounds.chips[0].label, /@2x/);
+  assert.match(bounds.chips[0].label, /primary/);
+  assert.match(bounds.detailSummary, /HDMI-1/);
+  assert.match(bounds.detailSummary, /@2x/);
+  assert.strictEqual(formatDesktopMouseDisplayLabel(bounds.displays[1], 1), "display HDMI-1");
+  assert.strictEqual(formatDesktopMouseDisplayLabel(bounds.displays[0], 0), "display primary");
+  const byName = resolveDesktopMouseDisplayTarget({ display: "hdmi-1" }, bounds);
+  assert.strictEqual(byName.ok, true);
+  assert.strictEqual(byName.display.id, 2);
+  assert.strictEqual(byName.displayLabel, "display HDMI-1");
+  const byPartial = resolveDesktopMouseDisplayTarget({ displayName: "Retina" }, bounds);
+  assert.strictEqual(byPartial.ok, true);
+  assert.strictEqual(byPartial.display.id, 1);
+  const amb = matchDesktopDisplayByName("display", [
+    { label: "Display A" },
+    { label: "Display B" }
+  ]);
+  assert.strictEqual(amb.ok, false);
+  assert.strictEqual(amb.ambiguous, true);
+  const known = formatDesktopDisplayKnownList(bounds.displays);
+  assert.match(known, /1:Built-in Retina Display/);
+  assert.match(known, /2:HDMI-1/);
+  const resolved = resolveDesktopMouseActionCoords({ x: 10, y: 20 }, bounds, { display: "HDMI-1" });
+  assert.strictEqual(resolved.ok, true);
+  assert.strictEqual(resolved.x, -1910);
+  assert.strictEqual(resolved.displayName, "HDMI-1");
+  assert.strictEqual(resolved.scaleFactor, 1);
+  assert.strictEqual(formatDesktopMouseDisplayOkSuffix(resolved), " [display HDMI-1 relative]");
+  const retina = resolveDesktopMouseActionCoords({ x: 5, y: 6 }, bounds, { display: "primary" });
+  assert.strictEqual(retina.scaleFactor, 2);
+  assert.strictEqual(formatDesktopMouseDisplayOkSuffix(retina), " [display primary relative @2x]");
+  const meta = pickDesktopMouseCoordMeta(resolved, { success: true });
+  assert.strictEqual(meta.displayName, "HDMI-1");
+  assert.strictEqual(meta.scaleFactor, 1);
+  const chips = buildDesktopDisplayChips(bounds);
+  assert.strictEqual(chips[1].name, "HDMI-1");
+  assert.strictEqual(formatDesktopDisplayChip(bounds.displays[0], 0).scaleFactor, 2);
+  assert.match(formatDesktopDisplaysDetailSummary(bounds), /2 displays/);
+  const missing = resolveDesktopMouseDisplayTarget({ display: "nope-monitor" }, bounds);
+  assert.strictEqual(missing.ok, false);
+  assert.match(missing.error, /HDMI-1/);
 });
 
 check("buildLinuxXdotool mouse/type/hotkey commands", () => {
