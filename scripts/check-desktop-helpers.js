@@ -59,6 +59,9 @@ const {
   LINUX_WTYPE_KEY_NAMES,
   LINUX_YDOTOOL_KEY_CODES,
   LINUX_YDOTOOL_BTN_LEFT_CLICK,
+  listYdotoolSocketCandidates,
+  summarizeYdotoolStack,
+  formatYdotoolStackNote,
   linuxDesktopUiHint,
   isLinuxDesktopKeyboardAction,
   isLinuxDesktopMouseAction,
@@ -739,9 +742,91 @@ check("summarizeLinuxDesktopUiResult cancel/timeout/missing/ok", () => {
     { type: "hotkey", engine: "ydotool" }
   );
   assert.strictEqual(yMissing.code, "YDOTOOL_MISSING");
+  const yStack = summarizeYdotoolStack({
+    linux: true,
+    ydotool: true,
+    ydotoold: true,
+    socket: false,
+    uinputDevice: true,
+    uinputAccessible: false,
+    inInputGroup: false
+  });
+  const yMissingStack = summarizeLinuxDesktopUiResult(
+    { code: 1, stderr: "cannot connect to ydotoold" },
+    { type: "hotkey", engine: "ydotool", ydotoolStack: yStack }
+  );
+  assert.strictEqual(yMissingStack.code, "YDOTOOL_MISSING");
+  assert.match(yMissingStack.error, /stack:/i);
+  assert.ok(yMissingStack.ydotoolStack);
   const ok = summarizeLinuxDesktopUiResult({ code: 0, stdout: "" }, { type: "hotkey", keys: "^s", engine: "xdotool" });
   assert.strictEqual(ok.ok, true);
   assert.strictEqual(ok.engine, "xdotool");
+});
+
+check("listYdotoolSocketCandidates prefers YDOTOOL_SOCKET then runtime dir", () => {
+  const list = listYdotoolSocketCandidates(
+    { YDOTOOL_SOCKET: "/custom/sock", XDG_RUNTIME_DIR: "/run/user/1000" },
+    1000
+  );
+  assert.strictEqual(list[0], "/custom/sock");
+  assert.ok(list.includes("/run/user/1000/.ydotool_socket"));
+  assert.ok(list.includes("/tmp/.ydotool_socket"));
+  assert.ok(list.includes("/run/ydotool.sock"));
+  const uidOnly = listYdotoolSocketCandidates({}, 42);
+  assert.ok(uidOnly.includes("/run/user/42/.ydotool_socket"));
+});
+
+check("summarizeYdotoolStack n/a off Linux", () => {
+  const s = summarizeYdotoolStack({ linux: false });
+  assert.strictEqual(s.applicable, false);
+  assert.strictEqual(s.ready, "n/a");
+  assert.strictEqual(formatYdotoolStackNote(s), "");
+});
+
+check("summarizeYdotoolStack ready when client + socket", () => {
+  const s = summarizeYdotoolStack({
+    linux: true,
+    ydotool: true,
+    ydotoold: true,
+    socket: true,
+    socketPath: "/run/user/1000/.ydotool_socket",
+    uinputDevice: true,
+    uinputAccessible: true,
+    inInputGroup: true
+  });
+  assert.strictEqual(s.applicable, true);
+  assert.strictEqual(s.ready, "ok");
+  assert.strictEqual(s.chips.length, 5);
+  assert.ok(s.chips.every((c) => c.ok));
+  assert.match(s.summary, /ready/i);
+  assert.strictEqual(formatYdotoolStackNote(s), s.summary);
+});
+
+check("summarizeYdotoolStack partial missing socket / input-group", () => {
+  const s = summarizeYdotoolStack({
+    linux: true,
+    ydotool: true,
+    ydotoold: true,
+    socket: false,
+    uinputDevice: true,
+    uinputAccessible: false,
+    inInputGroup: false
+  });
+  assert.strictEqual(s.ready, "partial");
+  assert.ok(s.missing.includes("socket"));
+  assert.ok(s.missing.includes("input-group"));
+  assert.match(formatYdotoolStackNote(s), /input group|ydotoold|socket/i);
+});
+
+check("summarizeYdotoolStack missing everything", () => {
+  const s = summarizeYdotoolStack({ linux: true });
+  assert.strictEqual(s.ready, "missing");
+  assert.ok(s.missing.includes("ydotool"));
+  assert.match(s.hint, /Install ydotool/i);
+});
+
+check("linuxDesktopUiHint mentions ydotoolStack", () => {
+  assert.match(linuxDesktopUiHint(), /ydotoolStack/i);
 });
 
 check("macosAccessibilityHint describes live mouse/keyboard automation", () => {

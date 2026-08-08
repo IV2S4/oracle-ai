@@ -67,6 +67,9 @@ const {
   summarizeScreenshotFailure,
   summarizeWaylandCaptureStack,
   WAYLAND_PORTAL_BACKENDS,
+  listYdotoolSocketCandidates,
+  summarizeYdotoolStack,
+  formatYdotoolStackNote,
   thumbnailLooksBlank
 } = require("./lib/desktop-helpers.js");
 const {
@@ -1422,6 +1425,105 @@ async function probeWaylandCaptureStack(force = false) {
   return cachedWaylandCaptureStack;
 }
 
+/** Cached ydotool / ydotoold / uinput / input-group probe (warmed by envInfo + Linux UI path). */
+let cachedYdotoolStack = null;
+let cachedYdotoolStackAt = 0;
+const YDOTOOL_STACK_CACHE_MS = 60000;
+
+/**
+ * Resolve whether the current process is in the Linux `input` group (for /dev/uinput).
+ * Pure-ish: reads /etc/group + process.getgroups when available.
+ */
+function probeLinuxInputGroupMembership() {
+  if (typeof process.getgroups !== "function") return false;
+  let groups;
+  try {
+    groups = process.getgroups();
+  } catch (_) {
+    return false;
+  }
+  if (!Array.isArray(groups) || !groups.length) return false;
+  let inputGid = null;
+  try {
+    const raw = fs.readFileSync("/etc/group", "utf8");
+    const line = raw.split(/\r?\n/).find((l) => /^input:/.test(l));
+    if (line) {
+      const parts = line.split(":");
+      const gid = Number(parts[2]);
+      if (Number.isFinite(gid)) inputGid = gid;
+    }
+  } catch (_) {
+    return false;
+  }
+  if (inputGid == null) return false;
+  return groups.map(Number).includes(inputGid);
+}
+
+/**
+ * Detect ydotool client, ydotoold socket, and uinput/input-group permissions.
+ * Pure status shaping lives in summarizeYdotoolStack.
+ */
+async function probeYdotoolStack(force = false) {
+  const display = detectDisplayServer();
+  if (display.platform !== "linux" && display.platform !== "android") {
+    cachedYdotoolStack = summarizeYdotoolStack({ linux: false });
+    cachedYdotoolStackAt = Date.now();
+    return cachedYdotoolStack;
+  }
+  if (
+    !force &&
+    cachedYdotoolStack &&
+    cachedYdotoolStack.applicable &&
+    Date.now() - cachedYdotoolStackAt < YDOTOOL_STACK_CACHE_MS
+  ) {
+    return cachedYdotoolStack;
+  }
+
+  const uid = typeof process.getuid === "function" ? process.getuid() : null;
+  const [ydotoolPath, ydotooldPath] = await Promise.all([
+    whichBinary("ydotool"),
+    whichBinary("ydotoold")
+  ]);
+
+  const candidates = listYdotoolSocketCandidates(process.env, uid);
+  let socketPath = "";
+  let socketOk = false;
+  for (const cand of candidates) {
+    try {
+      if (cand && fs.existsSync(cand)) {
+        socketPath = cand;
+        socketOk = true;
+        break;
+      }
+    } catch (_) {}
+  }
+
+  let uinputDevice = false;
+  let uinputAccessible = false;
+  try {
+    uinputDevice = fs.existsSync("/dev/uinput");
+    if (uinputDevice) {
+      fs.accessSync("/dev/uinput", fs.constants.R_OK | fs.constants.W_OK);
+      uinputAccessible = true;
+    }
+  } catch (_) {
+    uinputAccessible = false;
+  }
+
+  cachedYdotoolStack = summarizeYdotoolStack({
+    linux: true,
+    ydotool: !!ydotoolPath,
+    ydotoold: !!ydotooldPath,
+    socket: socketOk,
+    socketPath,
+    uinputDevice,
+    uinputAccessible,
+    inInputGroup: probeLinuxInputGroupMembership()
+  });
+  cachedYdotoolStackAt = Date.now();
+  return cachedYdotoolStack;
+}
+
 async function resolveLinuxScreenshotTool() {
   const display = detectDisplayServer();
   const [grim, gnome, spectacle, flameshot, magickImport, scrot, maim] = await Promise.all([
@@ -1746,8 +1848,21 @@ async function runLinuxDesktopUiAction(type, opts = {}) {
     hasYdotool: !!ydotoolPath,
     action: type
   });
+  const ydotoolStack =
+    !support.ok || String(support.engine || "") === "ydotool" || (!xdotoolPath && !wtypePath)
+      ? await probeYdotoolStack(false).catch(() => cachedYdotoolStack)
+      : null;
   if (!support.ok) {
-    return Object.assign({ type, ok: false }, support);
+    const stackNote = formatYdotoolStackNote(ydotoolStack);
+    return Object.assign(
+      { type, ok: false, ydotoolStack: ydotoolStack || null },
+      support,
+      stackNote
+        ? {
+            error: String(support.error || support.code || "LINUX_UI_FAILED") + " | stack: " + stackNote.slice(0, 240)
+          }
+        : {}
+    );
   }
   const engine = String(support.engine || "xdotool");
   const bin =
@@ -1763,7 +1878,8 @@ async function runLinuxDesktopUiAction(type, opts = {}) {
     waylandDisplay: support.waylandDisplay,
     x11: support.x11,
     wayland: support.wayland,
-    keyboardOnly: !!support.keyboardOnly
+    keyboardOnly: !!support.keyboardOnly,
+    ydotoolStack: engine === "ydotool" ? (ydotoolStack || null) : null
   };
   if (type === "moveMouse" || type === "click") {
     if (engine !== "xdotool" && engine !== "ydotool") {
@@ -2735,7 +2851,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.69",
+          version: "2.9.70",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -3085,7 +3201,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.69",
+      version: "2.9.70",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,
@@ -3418,6 +3534,10 @@ ipcMain.handle("system:envInfo", async () => {
   });
   const display = detectDisplayServer();
   const waylandStack = await probeWaylandCaptureStack(true);
+  const ydotoolStack =
+    display.platform === "linux" || display.platform === "android"
+      ? await probeYdotoolStack(true)
+      : summarizeYdotoolStack({ linux: false });
   const shotGuide = describeScreenshotPermissionGuidance(process.env, process.platform, {
     waylandStack: display.wayland ? waylandStack : null
   });
@@ -3494,7 +3614,16 @@ ipcMain.handle("system:envInfo", async () => {
       : "",
     waylandCapture: display.wayland ? waylandStack : null,
     waylandCaptureReady: display.wayland ? (waylandStack && waylandStack.ready) || "missing" : "n/a",
-    waylandCaptureSummary: display.wayland ? ((waylandStack && waylandStack.summary) || "") : ""
+    waylandCaptureSummary: display.wayland ? ((waylandStack && waylandStack.summary) || "") : "",
+    ydotoolStack: (display.platform === "linux" || display.platform === "android") ? ydotoolStack : null,
+    ydotoolStackReady:
+      display.platform === "linux" || display.platform === "android"
+        ? (ydotoolStack && ydotoolStack.ready) || "missing"
+        : "n/a",
+    ydotoolStackSummary:
+      display.platform === "linux" || display.platform === "android"
+        ? ((ydotoolStack && ydotoolStack.summary) || "")
+        : ""
   };
 });
 

@@ -153,6 +153,14 @@ if (!/linuxUi/.test(main) || !/xdotoolReady/.test(main) || !/wtypeReady/.test(ma
   console.error("MISSING envInfo linuxUi / xdotoolReady / wtypeReady / ydotoolReady / linux-desktop-ui guidance wiring");
   failed += 1;
 }
+if (!/function\s+listYdotoolSocketCandidates\s*\(/.test(desktopHelpers) || !/function\s+summarizeYdotoolStack\s*\(/.test(desktopHelpers) || !/function\s+formatYdotoolStackNote\s*\(/.test(desktopHelpers)) {
+  console.error("MISSING ydotool stack helpers in lib/desktop-helpers.js");
+  failed += 1;
+}
+if (!/function\s+probeYdotoolStack\s*\(/.test(main) || !/ydotoolStack/.test(main) || !/ydotoolStackSummary/.test(main) || !/probeLinuxInputGroupMembership/.test(main) || !/summarizeYdotoolStack/.test(main)) {
+  console.error("MISSING probeYdotoolStack / envInfo ydotoolStack wiring in main.js");
+  failed += 1;
+}
 if (!/clickAx/.test(main) || !/listAx/.test(main) || !/focusAx/.test(main) || !/setValueAx/.test(main) || !/toggleAx/.test(main) || !/selectAx/.test(main) || !/menuAx/.test(main) || !/buildMacosAxScript/.test(main) || !/summarizeMacosAxResult/.test(main) || !/resolveMacosAxQuery/.test(main) || !/AX_UNSUPPORTED/.test(main)) {
   console.error("MISSING clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx / AX_UNSUPPORTED wiring in main.js");
   failed += 1;
@@ -237,6 +245,10 @@ if (!/open-accessibility-settings/.test(html) || !/openAccessibilitySettings/.te
 }
 if (!/refresh-wayland-stack/.test(html) || !/function\s+refreshWaylandCaptureStack\s*\(/.test(html) || !/shotWaylandStackTitle/.test(html) || !/waylandCapture/.test(html)) {
   console.error("MISSING Wayland portal/PipeWire stack Settings UI in ORACLE.html");
+  failed += 1;
+}
+if (!/refresh-ydotool-stack/.test(html) || !/function\s+refreshYdotoolStack\s*\(/.test(html) || !/accessYdotoolStackTitle/.test(html) || !/ydotoolStack/.test(html) || !/data-ydotool-chip/.test(html)) {
+  console.error("MISSING ydotool/uinput stack Settings UI in ORACLE.html");
   failed += 1;
 }
 if (!/function\s+formatScreenshotError\s*\(/.test(html) || !/shotWaylandHint/.test(html)) {
