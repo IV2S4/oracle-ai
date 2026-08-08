@@ -1,0 +1,2077 @@
+#!/usr/bin/env node
+/**
+ * Unit smoke tests for lib/desktop-helpers.js (no Electron).
+ */
+const assert = require("assert");
+const {
+  summarizeExecError,
+  UNZIP_TIMEOUT_MS,
+  UNZIP_TIMEOUT_MAX_MS,
+  clampUnzipTimeoutMs,
+  buildUnzipCommand,
+  summarizeUnzipResult,
+  detectDisplayServer,
+  waylandScreenshotHint,
+  WAYLAND_PORTAL_BACKENDS,
+  listWaylandPortalBackendIds,
+  summarizeWaylandCaptureStack,
+  formatWaylandCaptureStackNote,
+  macosScreenshotHint,
+  MACOS_SCREEN_RECORDING_SETTINGS_URL,
+  macosScreenRecordingSettingsUrl,
+  MACOS_ACCESSIBILITY_SETTINGS_URL,
+  macosAccessibilitySettingsUrl,
+  macosAccessibilityHint,
+  applescriptStringLiteral,
+  buildMacosOsascriptCommand,
+  buildMacosMouseJxaScript,
+  buildMacosTypeTextScript,
+  parseDesktopHotkeyKeys,
+  buildMacosHotkeyScript,
+  normalizeMacosAxRole,
+  normalizeMacosAxMode,
+  sanitizeMacosAxValue,
+  parseMacosAxToggleState,
+  formatMacosAxMenuPath,
+  normalizeMacosAxMenuPath,
+  resolveMacosAxQuery,
+  buildMacosAxScript,
+  parseMacosAxScriptOutput,
+  classifyMacosAxFailure,
+  describeMacosAxFailure,
+  summarizeMacosAxResult,
+  MACOS_AX_VALUE_MAX,
+  MACOS_AX_MENU_PATH_MAX,
+  MACOS_AX_MENU_PATH_MIN,
+  WINDOWS_UIA_FROM_AX_ROLE,
+  WINDOWS_UIA_MODES,
+  powershellStringLiteral,
+  resolveWindowsUiaControlType,
+  isWindowsUiaModeSupported,
+  resolveWindowsUiaQuery,
+  buildWindowsUiaScript,
+  buildWindowsUiaPowerShellCommand,
+  summarizeWindowsUiaResult,
+  isMacosAccessibilityDeniedMessage,
+  describeMacosAccessibilityDenied,
+  summarizeMacosDesktopUiResult,
+  LINUX_XDOTOOL_KEY_NAMES,
+  LINUX_WTYPE_KEY_NAMES,
+  LINUX_YDOTOOL_KEY_CODES,
+  LINUX_YDOTOOL_BTN_LEFT_CLICK,
+  YDOTOOLD_SYSTEMD_UNIT_CANDIDATES,
+  listYdotoolSocketCandidates,
+  parseSystemctlShowOutput,
+  sanitizeSystemdJournalSnippet,
+  summarizeSystemdUnitLastExit,
+  summarizeYdotooldSystemdUnit,
+  summarizeYdotoolStack,
+  formatYdotoolStackNote,
+  canRestartYdotooldSystemdUnit,
+  resolveYdotooldSystemdRestartUnit,
+  buildYdotooldSystemdRestartCommand,
+  summarizeYdotooldSystemdRestartResult,
+  linuxDesktopUiHint,
+  isLinuxDesktopKeyboardAction,
+  isLinuxDesktopMouseAction,
+  mapLinuxXdotoolKeyName,
+  mapLinuxWtypeKeyName,
+  mapLinuxYdotoolKeyCode,
+  linuxDesktopUiHasDisplay,
+  linuxDesktopUiHasWayland,
+  resolveLinuxDesktopUiSupport,
+  buildLinuxXdotoolMouseCommand,
+  buildLinuxYdotoolMouseCommand,
+  buildLinuxDesktopMouseCommand,
+  buildLinuxXdotoolTypeCommand,
+  buildLinuxXdotoolHotkeyCommand,
+  buildLinuxWtypeTypeCommand,
+  buildLinuxWtypeHotkeyCommand,
+  buildLinuxYdotoolTypeCommand,
+  buildLinuxYdotoolHotkeyCommand,
+  buildLinuxDesktopKeyboardCommand,
+  isLinuxXdotoolMissingMessage,
+  isLinuxWtypeMissingMessage,
+  isLinuxYdotoolMissingMessage,
+  summarizeLinuxDesktopUiResult,
+  isSafeDesktopExternalUrl,
+  describeScreenshotPermissionGuidance,
+  describeAccessibilityPermissionGuidance,
+  describeDesktopUiUnsupported,
+  pickLinuxScreenshotCli,
+  buildLinuxScreenshotArgs,
+  buildMacosScreenshotArgs,
+  pngFileLooksCaptureWorthy,
+  enrichScreenshotError,
+  extractScreenshotErrorCore,
+  extractEmbeddedWaylandStackNote,
+  resolveScreenshotWaylandStackNote,
+  describeScreenshotFailureToast,
+  shouldOfferWaylandPortalRecheck,
+  nextShotFailOffer,
+  describeWorkspaceShotFailActions,
+  refreshShotFailOfferFromEnv,
+  nextWorkspaceShotFailOffer,
+  resolveWorkspaceStatusUpdate,
+  summarizeScreenshotFailure,
+  bitmapBufferLooksBlank,
+  thumbnailLooksBlank
+} = require("../lib/desktop-helpers.js");
+
+let failed = 0;
+function check(name, fn) {
+  try {
+    fn();
+    console.log("ok -", name);
+  } catch (e) {
+    failed += 1;
+    console.error("FAIL -", name + ":", e && e.message ? e.message : e);
+  }
+}
+
+check("summarizeExecError success has code 0", () => {
+  const r = summarizeExecError(null, "hello", "");
+  assert.strictEqual(r.code, 0);
+  assert.strictEqual(r.stdout, "hello");
+  assert.strictEqual(r.timedOut, false);
+  assert.strictEqual(r.canceled, false);
+});
+
+check("summarizeExecError numeric exit code", () => {
+  const err = new Error("Command failed");
+  err.code = 7;
+  const r = summarizeExecError(err, "", "boom");
+  assert.strictEqual(r.code, 7);
+  assert.strictEqual(r.stderr, "boom");
+  assert.strictEqual(r.timedOut, false);
+});
+
+check("summarizeExecError timeout with null code becomes 124", () => {
+  const err = new Error("Command failed: timed out");
+  err.code = null;
+  err.killed = true;
+  const r = summarizeExecError(err, "partial", "");
+  assert.strictEqual(r.code, 124);
+  assert.strictEqual(r.timedOut, true);
+  assert.match(r.stderr, /TIMEOUT:/);
+  assert.match(r.stderr, /tiempo limite/i);
+});
+
+check("summarizeExecError ETIMEDOUT message", () => {
+  const err = new Error("ETIMEDOUT");
+  err.code = "ETIMEDOUT";
+  const r = summarizeExecError(err, "", "still running");
+  assert.strictEqual(r.code, 124);
+  assert.strictEqual(r.timedOut, true);
+  assert.match(r.stderr, /TIMEOUT:/);
+  assert.match(r.stderr, /still running/);
+});
+
+check("summarizeExecError non-timeout string code becomes 1", () => {
+  const err = new Error("spawn foo ENOENT");
+  err.code = "ENOENT";
+  const r = summarizeExecError(err, "", "");
+  assert.strictEqual(r.code, 1);
+  assert.strictEqual(r.timedOut, false);
+  assert.match(r.stderr, /ENOENT/);
+});
+
+check("summarizeExecError truncates stdout/stderr", () => {
+  const r = summarizeExecError(null, "x".repeat(50), "y".repeat(50), { stdout: 10, stderr: 8 });
+  assert.strictEqual(r.stdout.length, 10);
+  assert.strictEqual(r.stderr.length, 8);
+});
+
+check("clampUnzipTimeoutMs defaults and clamps", () => {
+  assert.strictEqual(clampUnzipTimeoutMs(undefined), UNZIP_TIMEOUT_MS);
+  assert.strictEqual(clampUnzipTimeoutMs(0), UNZIP_TIMEOUT_MS);
+  assert.strictEqual(clampUnzipTimeoutMs(-5), UNZIP_TIMEOUT_MS);
+  assert.strictEqual(clampUnzipTimeoutMs(500), 1000);
+  assert.strictEqual(clampUnzipTimeoutMs(UNZIP_TIMEOUT_MAX_MS + 9999), UNZIP_TIMEOUT_MAX_MS);
+  assert.strictEqual(clampUnzipTimeoutMs(45000), 45000);
+});
+
+check("buildUnzipCommand win32 Expand-Archive escapes quotes", () => {
+  const cmd = buildUnzipCommand("C:\\tmp\\a'b.zip", "C:\\tmp\\out", "win32");
+  assert.match(cmd, /Expand-Archive/);
+  assert.match(cmd, /a''b\.zip/);
+  assert.match(cmd, /DestinationPath/);
+});
+
+check("buildUnzipCommand unix uses JSON.stringify paths", () => {
+  const cmd = buildUnzipCommand("/tmp/a b.zip", "/tmp/out dir", "linux");
+  assert.match(cmd, /^unzip -o /);
+  assert.ok(cmd.includes(JSON.stringify("/tmp/a b.zip")));
+  assert.ok(cmd.includes(JSON.stringify("/tmp/out dir")));
+});
+
+check("summarizeUnzipResult success / fail / cancel / timeout", () => {
+  const ok = summarizeUnzipResult({ code: 0, stdout: "inflating", stderr: "" }, { path: "out" });
+  assert.strictEqual(ok.ok, true);
+  assert.strictEqual(ok.code, 0);
+  assert.strictEqual(ok.path, "out");
+  assert.strictEqual(ok.canceled, false);
+  assert.strictEqual(ok.timedOut, false);
+  assert.strictEqual(ok.error, "");
+
+  const fail = summarizeUnzipResult({ code: 9, stdout: "", stderr: "cannot find zipfile" }, { path: "out" });
+  assert.strictEqual(fail.ok, false);
+  assert.strictEqual(fail.code, 9);
+  assert.match(fail.error, /cannot find zipfile/);
+
+  const canceled = summarizeUnzipResult({
+    code: 130,
+    stdout: "",
+    stderr: "CANCELED: comando abortado por el usuario",
+    canceled: true,
+    timedOut: true
+  }, { path: "out" });
+  assert.strictEqual(canceled.ok, false);
+  assert.strictEqual(canceled.code, "CANCELED");
+  assert.strictEqual(canceled.canceled, true);
+  assert.strictEqual(canceled.timedOut, false);
+  assert.match(canceled.error, /CANCELED:/);
+
+  const timed = summarizeUnzipResult({
+    code: 124,
+    stdout: "",
+    stderr: "TIMEOUT: comando cancelado por tiempo limite",
+    canceled: false,
+    timedOut: true
+  }, { path: "out" });
+  assert.strictEqual(timed.ok, false);
+  assert.strictEqual(timed.code, "TIMEOUT");
+  assert.strictEqual(timed.timedOut, true);
+  assert.strictEqual(timed.error, "TIMEOUT");
+});
+
+check("detectDisplayServer win32 / darwin", () => {
+  const win = detectDisplayServer({}, "win32");
+  assert.strictEqual(win.sessionType, "windows");
+  assert.strictEqual(win.wayland, false);
+  const mac = detectDisplayServer({}, "darwin");
+  assert.strictEqual(mac.sessionType, "aqua");
+  assert.strictEqual(mac.x11, false);
+});
+
+check("detectDisplayServer wayland via session", () => {
+  const d = detectDisplayServer({
+    XDG_SESSION_TYPE: "wayland",
+    WAYLAND_DISPLAY: "wayland-0",
+    DISPLAY: ":0"
+  }, "linux");
+  assert.strictEqual(d.wayland, true);
+  assert.strictEqual(d.sessionType, "wayland");
+  assert.strictEqual(d.x11, false);
+});
+
+check("detectDisplayServer x11 session", () => {
+  const d = detectDisplayServer({
+    XDG_SESSION_TYPE: "x11",
+    DISPLAY: ":1",
+    WAYLAND_DISPLAY: ""
+  }, "linux");
+  assert.strictEqual(d.x11, true);
+  assert.strictEqual(d.wayland, false);
+  assert.strictEqual(d.sessionType, "x11");
+});
+
+check("detectDisplayServer wayland via WAYLAND_DISPLAY when session empty", () => {
+  const d = detectDisplayServer({
+    WAYLAND_DISPLAY: "wayland-1",
+    DISPLAY: ""
+  }, "linux");
+  assert.strictEqual(d.wayland, true);
+  assert.strictEqual(d.sessionType, "wayland");
+});
+
+check("enrichScreenshotError adds WAYLAND_SCREEN_CAPTURE on wayland", () => {
+  const err = enrichScreenshotError(
+    "BLANK_SCREEN_THUMBNAIL",
+    "empty",
+    { XDG_SESSION_TYPE: "wayland", WAYLAND_DISPLAY: "wayland-0" },
+    "linux"
+  );
+  assert.strictEqual(err.code, "BLANK_SCREEN_THUMBNAIL");
+  assert.match(err.message, /WAYLAND_SCREEN_CAPTURE/);
+  assert.match(err.message, /xdg-desktop-portal/i);
+  assert.strictEqual(err.displayServer.wayland, true);
+  assert.match(waylandScreenshotHint(), /PipeWire/);
+});
+
+check("enrichScreenshotError unknown linux session hint", () => {
+  const err = enrichScreenshotError("NO_SCREEN_SOURCE", "none", {}, "linux");
+  assert.match(err.message, /could not detect X11\/Wayland/i);
+  assert.strictEqual(err.displayServer.sessionType, "unknown");
+});
+
+check("enrichScreenshotError adds MACOS_SCREEN_CAPTURE on darwin", () => {
+  const err = enrichScreenshotError(
+    "BLANK_SCREEN_THUMBNAIL",
+    "empty",
+    {},
+    "darwin"
+  );
+  assert.strictEqual(err.code, "BLANK_SCREEN_THUMBNAIL");
+  assert.match(err.message, /MACOS_SCREEN_CAPTURE/);
+  assert.match(err.message, /Screen Recording/i);
+  assert.strictEqual(err.displayServer.sessionType, "aqua");
+  assert.match(macosScreenshotHint(), /screencapture/i);
+});
+
+check("buildMacosScreenshotArgs uses silent PNG dump", () => {
+  assert.deepStrictEqual(buildMacosScreenshotArgs("/tmp/mac.png"), {
+    tool: "screencapture",
+    bin: "screencapture",
+    args: ["-x", "-t", "png", "/tmp/mac.png"]
+  });
+  assert.deepStrictEqual(buildMacosScreenshotArgs("/tmp/mac2.png", "/usr/sbin/screencapture"), {
+    tool: "screencapture",
+    bin: "/usr/sbin/screencapture",
+    args: ["-x", "-t", "png", "/tmp/mac2.png"]
+  });
+  assert.strictEqual(buildMacosScreenshotArgs(""), null);
+});
+
+check("bitmapBufferLooksBlank detects black vs lit pixels", () => {
+  const black = Buffer.alloc(64, 0);
+  assert.strictEqual(bitmapBufferLooksBlank(black), true);
+  assert.strictEqual(bitmapBufferLooksBlank(null), true);
+
+  const lit = Buffer.alloc(256, 0);
+  for (let i = 0; i < 8; i++) {
+    const o = i * 16;
+    lit[o] = 40;
+    lit[o + 1] = 40;
+    lit[o + 2] = 40;
+    lit[o + 3] = 255;
+  }
+  assert.strictEqual(bitmapBufferLooksBlank(lit), false);
+});
+
+check("thumbnailLooksBlank duck-typed nativeImage", () => {
+  assert.strictEqual(thumbnailLooksBlank(null), true);
+  assert.strictEqual(thumbnailLooksBlank({
+    isEmpty: () => true,
+    getSize: () => ({ width: 100, height: 100 }),
+    toBitmap: () => Buffer.alloc(0)
+  }), true);
+  assert.strictEqual(thumbnailLooksBlank({
+    isEmpty: () => false,
+    getSize: () => ({ width: 1, height: 1 }),
+    toBitmap: () => Buffer.alloc(16, 255)
+  }), true);
+
+  const lit = Buffer.alloc(256, 0);
+  for (let i = 0; i < 8; i++) {
+    const o = i * 16;
+    lit[o] = 50;
+    lit[o + 1] = 50;
+    lit[o + 2] = 50;
+    lit[o + 3] = 255;
+  }
+  assert.strictEqual(thumbnailLooksBlank({
+    isEmpty: () => false,
+    getSize: () => ({ width: 8, height: 8 }),
+    toBitmap: () => lit
+  }), false);
+});
+
+check("pickLinuxScreenshotCli prefers grim on Wayland", () => {
+  assert.strictEqual(pickLinuxScreenshotCli({
+    grim: true,
+    "gnome-screenshot": true,
+    spectacle: true,
+    flameshot: true,
+    import: true,
+    scrot: true,
+    maim: true
+  }, { wayland: true }), "grim");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    "gnome-screenshot": true,
+    spectacle: true,
+    flameshot: true,
+    import: true
+  }, { wayland: true }), "gnome-screenshot");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    spectacle: true,
+    flameshot: true,
+    import: true,
+    scrot: true
+  }, { wayland: true }), "spectacle");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    flameshot: true,
+    import: true,
+    scrot: true,
+    maim: true
+  }, { wayland: true }), "flameshot");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    import: true,
+    scrot: true,
+    maim: true
+  }, { wayland: true }), "import");
+  assert.strictEqual(pickLinuxScreenshotCli({ scrot: true, maim: true }, { wayland: true }), "scrot");
+  assert.strictEqual(pickLinuxScreenshotCli({ maim: true }, { wayland: true }), "maim");
+  assert.strictEqual(pickLinuxScreenshotCli({}, { wayland: true }), null);
+});
+
+check("pickLinuxScreenshotCli prefers gnome-screenshot on X11", () => {
+  assert.strictEqual(pickLinuxScreenshotCli({
+    grim: true,
+    "gnome-screenshot": true,
+    spectacle: true,
+    flameshot: true,
+    import: true,
+    scrot: true,
+    maim: true
+  }, { wayland: false, x11: true }), "gnome-screenshot");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    grim: true,
+    import: true,
+    maim: true,
+    spectacle: true,
+    flameshot: true,
+    scrot: true
+  }, { wayland: false, x11: true }), "import");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    grim: true,
+    maim: true,
+    spectacle: true,
+    flameshot: true,
+    scrot: true
+  }, { wayland: false, x11: true }), "maim");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    grim: true,
+    spectacle: true,
+    flameshot: true,
+    scrot: true
+  }, { wayland: false, x11: true }), "spectacle");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    grim: true,
+    flameshot: true,
+    scrot: true
+  }, { wayland: false, x11: true }), "flameshot");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    grim: true,
+    scrot: true
+  }, { wayland: false, x11: true }), "scrot");
+  assert.strictEqual(pickLinuxScreenshotCli({
+    grim: true
+  }, { wayland: false, x11: true }), "grim");
+});
+
+check("buildLinuxScreenshotArgs for grim/gnome/spectacle/flameshot/import/scrot/maim", () => {
+  assert.deepStrictEqual(buildLinuxScreenshotArgs("grim", "/tmp/a.png"), {
+    tool: "grim", bin: "grim", args: ["/tmp/a.png"]
+  });
+  assert.deepStrictEqual(buildLinuxScreenshotArgs("gnome-screenshot", "/tmp/b.png"), {
+    tool: "gnome-screenshot", bin: "gnome-screenshot", args: ["-f", "/tmp/b.png"]
+  });
+  assert.deepStrictEqual(buildLinuxScreenshotArgs("spectacle", "/tmp/s.png"), {
+    tool: "spectacle", bin: "spectacle", args: ["-b", "-n", "-o", "/tmp/s.png"]
+  });
+  assert.deepStrictEqual(buildLinuxScreenshotArgs("flameshot", "/tmp/f.png"), {
+    tool: "flameshot", bin: "flameshot", args: ["full", "-p", "/tmp/f.png"]
+  });
+  assert.deepStrictEqual(buildLinuxScreenshotArgs("import", "/tmp/c.png"), {
+    tool: "import", bin: "import", args: ["-window", "root", "/tmp/c.png"]
+  });
+  assert.deepStrictEqual(buildLinuxScreenshotArgs("scrot", "/tmp/d.png"), {
+    tool: "scrot", bin: "scrot", args: ["/tmp/d.png"]
+  });
+  assert.deepStrictEqual(buildLinuxScreenshotArgs("maim", "/tmp/m.png"), {
+    tool: "maim", bin: "maim", args: ["/tmp/m.png"]
+  });
+  assert.strictEqual(buildLinuxScreenshotArgs("grim", ""), null);
+  assert.strictEqual(buildLinuxScreenshotArgs("nope", "/tmp/x.png"), null);
+});
+
+check("pngFileLooksCaptureWorthy size heuristic", () => {
+  assert.strictEqual(pngFileLooksCaptureWorthy(0), false);
+  assert.strictEqual(pngFileLooksCaptureWorthy(120), false);
+  assert.strictEqual(pngFileLooksCaptureWorthy(800), true);
+  assert.strictEqual(pngFileLooksCaptureWorthy(2048, 1000), true);
+  assert.strictEqual(pngFileLooksCaptureWorthy(null), false);
+});
+
+check("waylandScreenshotHint mentions grim/flameshot/maim CLI fallback", () => {
+  assert.match(waylandScreenshotHint(), /grim/i);
+  assert.match(waylandScreenshotHint(), /spectacle/i);
+  assert.match(waylandScreenshotHint(), /scrot/i);
+  assert.match(waylandScreenshotHint(), /flameshot/i);
+  assert.match(waylandScreenshotHint(), /maim/i);
+});
+
+check("macosScreenshotHint mentions Screen Recording + screencapture", () => {
+  assert.match(macosScreenshotHint(), /Screen Recording/i);
+  assert.match(macosScreenshotHint(), /screencapture/i);
+  assert.match(macosScreenshotHint(), /Privacy & Security/i);
+  assert.match(macosScreenshotHint(), /Privacy_ScreenCapture/);
+});
+
+check("macosScreenRecordingSettingsUrl is x-apple privacy deep-link", () => {
+  assert.strictEqual(
+    macosScreenRecordingSettingsUrl(),
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+  );
+  assert.strictEqual(MACOS_SCREEN_RECORDING_SETTINGS_URL, macosScreenRecordingSettingsUrl());
+});
+
+check("isSafeDesktopExternalUrl allows http(s) and Screen Recording / Accessibility deep-links only", () => {
+  assert.strictEqual(isSafeDesktopExternalUrl("https://example.com/a"), true);
+  assert.strictEqual(isSafeDesktopExternalUrl("http://127.0.0.1:3000"), true);
+  assert.strictEqual(isSafeDesktopExternalUrl(MACOS_SCREEN_RECORDING_SETTINGS_URL), true);
+  assert.strictEqual(isSafeDesktopExternalUrl(MACOS_ACCESSIBILITY_SETTINGS_URL), true);
+  assert.strictEqual(
+    isSafeDesktopExternalUrl("x-apple.systempreferences:com.apple.Settings.extension?Privacy_ScreenCapture"),
+    true
+  );
+  assert.strictEqual(
+    isSafeDesktopExternalUrl("x-apple.systempreferences:com.apple.Settings.extension?Privacy_Accessibility"),
+    true
+  );
+  assert.strictEqual(isSafeDesktopExternalUrl("file:///etc/passwd"), false);
+  assert.strictEqual(isSafeDesktopExternalUrl("javascript:alert(1)"), false);
+  assert.strictEqual(isSafeDesktopExternalUrl("x-apple.systempreferences:com.apple.preference.security"), false);
+  assert.strictEqual(isSafeDesktopExternalUrl(""), false);
+});
+
+check("macosAccessibilitySettingsUrl is x-apple privacy deep-link", () => {
+  assert.strictEqual(
+    macosAccessibilitySettingsUrl(),
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+  );
+  assert.strictEqual(MACOS_ACCESSIBILITY_SETTINGS_URL, macosAccessibilitySettingsUrl());
+  assert.match(macosAccessibilityHint(), /Accessibility/i);
+  assert.match(macosAccessibilityHint(), /Privacy_Accessibility/);
+  assert.match(macosAccessibilityHint(), /osascript|CGEvent|System Events/i);
+});
+
+check("describeAccessibilityPermissionGuidance darwin opens Accessibility", () => {
+  const g = describeAccessibilityPermissionGuidance({}, "darwin");
+  assert.strictEqual(g.kind, "macos-accessibility");
+  assert.strictEqual(g.canOpenSettings, true);
+  assert.strictEqual(g.settingsUrl, MACOS_ACCESSIBILITY_SETTINGS_URL);
+  assert.match(g.hint, /Accessibility/i);
+});
+
+check("describeAccessibilityPermissionGuidance win32 has no deep-link", () => {
+  const g = describeAccessibilityPermissionGuidance({}, "win32");
+  assert.strictEqual(g.kind, "windows-ui");
+  assert.strictEqual(g.canOpenSettings, false);
+  assert.strictEqual(g.settingsUrl, "");
+  assert.match(g.hint, /clickAx\/listAx\/focusAx\/setValueAx\/toggleAx\/selectAx|UI Automation/i);
+  assert.match(g.hint, /menuAx|ExpandCollapse/i);
+});
+
+check("describeDesktopUiUnsupported darwin keeps Accessibility URL; linux mentions xdotool/wtype", () => {
+  const d = describeDesktopUiUnsupported("darwin");
+  assert.strictEqual(d.ok, false);
+  assert.strictEqual(d.code, "DESKTOP_UI_UNSUPPORTED");
+  assert.match(d.error, /DESKTOP_UI_UNSUPPORTED/);
+  assert.match(d.error, /Accessibility/i);
+  assert.strictEqual(d.accessibilitySettingsUrl, MACOS_ACCESSIBILITY_SETTINGS_URL);
+  assert.match(d.hint, /openAccessibilitySettings/);
+  const linux = describeDesktopUiUnsupported("linux");
+  assert.strictEqual(linux.ok, false);
+  assert.strictEqual(linux.code, "DESKTOP_UI_UNSUPPORTED");
+  assert.match(linux.error, /xdotool/i);
+  assert.match(linux.error, /wtype|ydotool/i);
+  assert.match(linux.error, /DISPLAY|X11|XWayland/i);
+  assert.match(linux.hint, /wtype|ydotool/i);
+  assert.strictEqual(linux.accessibilitySettingsUrl, undefined);
+});
+
+check("describeAccessibilityPermissionGuidance linux is desktop-ui", () => {
+  const g = describeAccessibilityPermissionGuidance({ DISPLAY: ":0" }, "linux");
+  assert.strictEqual(g.kind, "linux-desktop-ui");
+  assert.strictEqual(g.canOpenSettings, false);
+  assert.match(g.hint, /xdotool/i);
+  assert.match(g.hint, /wtype|ydotool/i);
+  assert.match(g.hint, /moveMouse|click|typeText|hotkey/i);
+  assert.match(linuxDesktopUiHint(), /X11|XWayland/i);
+  assert.match(linuxDesktopUiHint(), /ydotool/i);
+  assert.match(linuxDesktopUiHint(), /moveMouse\/click/i);
+});
+
+check("resolveLinuxDesktopUiSupport prefers xdotool; Wayland keyboard/mouse via wtype/ydotool", () => {
+  const noDisp = resolveLinuxDesktopUiSupport({
+    display: { platform: "linux", x11: false, wayland: true, display: "", waylandDisplay: "wayland-0" },
+    hasXdotool: true
+  });
+  assert.strictEqual(noDisp.ok, false);
+  assert.strictEqual(noDisp.code, "LINUX_UI_NO_DISPLAY");
+  const missing = resolveLinuxDesktopUiSupport({
+    display: { platform: "linux", x11: true, wayland: false, display: ":0" },
+    hasXdotool: false,
+    action: "click"
+  });
+  assert.strictEqual(missing.ok, false);
+  assert.strictEqual(missing.code, "XDOTOOL_MISSING");
+  const ok = resolveLinuxDesktopUiSupport({
+    display: { platform: "linux", x11: true, wayland: false, display: ":0" },
+    hasXdotool: true
+  });
+  assert.strictEqual(ok.ok, true);
+  assert.strictEqual(ok.engine, "xdotool");
+  const wtypeOk = resolveLinuxDesktopUiSupport({
+    display: { platform: "linux", x11: false, wayland: true, display: "", waylandDisplay: "wayland-0" },
+    hasXdotool: false,
+    hasWtype: true,
+    action: "typeText"
+  });
+  assert.strictEqual(wtypeOk.ok, true);
+  assert.strictEqual(wtypeOk.engine, "wtype");
+  assert.strictEqual(wtypeOk.keyboardOnly, true);
+  const ydoOk = resolveLinuxDesktopUiSupport({
+    display: { platform: "linux", x11: false, wayland: true, display: "", waylandDisplay: "wayland-0" },
+    hasYdotool: true,
+    action: "hotkey"
+  });
+  assert.strictEqual(ydoOk.ok, true);
+  assert.strictEqual(ydoOk.engine, "ydotool");
+  assert.strictEqual(ydoOk.keyboardOnly, false);
+  const mouseWaylandNoTool = resolveLinuxDesktopUiSupport({
+    display: { platform: "linux", x11: false, wayland: true, display: "", waylandDisplay: "wayland-0" },
+    hasWtype: true,
+    action: "moveMouse"
+  });
+  assert.strictEqual(mouseWaylandNoTool.ok, false);
+  assert.strictEqual(mouseWaylandNoTool.code, "LINUX_UI_NO_DISPLAY");
+  const mouseWaylandYdo = resolveLinuxDesktopUiSupport({
+    display: { platform: "linux", x11: false, wayland: true, display: "", waylandDisplay: "wayland-0" },
+    hasWtype: true,
+    hasYdotool: true,
+    action: "moveMouse"
+  });
+  assert.strictEqual(mouseWaylandYdo.ok, true);
+  assert.strictEqual(mouseWaylandYdo.engine, "ydotool");
+  assert.strictEqual(mouseWaylandYdo.keyboardOnly, false);
+  const mouseNoDispYdo = resolveLinuxDesktopUiSupport({
+    display: { platform: "linux", x11: true, wayland: false, display: ":0" },
+    hasXdotool: false,
+    hasYdotool: true,
+    action: "click"
+  });
+  assert.strictEqual(mouseNoDispYdo.ok, true);
+  assert.strictEqual(mouseNoDispYdo.engine, "ydotool");
+  const probeYdo = resolveLinuxDesktopUiSupport({
+    display: { platform: "linux", x11: false, wayland: true, display: "", waylandDisplay: "wayland-0" },
+    hasWtype: true,
+    hasYdotool: true
+  });
+  assert.strictEqual(probeYdo.ok, true);
+  assert.strictEqual(probeYdo.engine, "ydotool");
+  assert.strictEqual(probeYdo.keyboardOnly, false);
+  assert.strictEqual(isLinuxDesktopKeyboardAction("typeText"), true);
+  assert.strictEqual(isLinuxDesktopMouseAction("click"), true);
+  assert.strictEqual(linuxDesktopUiHasDisplay({ display: ":1" }), true);
+  assert.strictEqual(linuxDesktopUiHasDisplay({ x11: false, display: "" }), false);
+  assert.strictEqual(linuxDesktopUiHasWayland({ waylandDisplay: "wayland-1" }), true);
+});
+
+check("buildLinuxXdotool mouse/type/hotkey commands", () => {
+  assert.strictEqual(buildLinuxXdotoolMouseCommand("moveMouse", 10, 20), "xdotool mousemove --sync 10 20");
+  assert.strictEqual(buildLinuxXdotoolMouseCommand("click", 10, 20), "xdotool mousemove --sync 10 20 click 1");
+  const typed = buildLinuxXdotoolTypeCommand("hi\nthere");
+  assert.match(typed, /xdotool type --clearmodifiers --delay 12 -- "hi"/);
+  assert.match(typed, /xdotool key --clearmodifiers Return/);
+  assert.match(typed, /"there"/);
+  const hk = buildLinuxXdotoolHotkeyCommand("ctrl+s");
+  assert.strictEqual(hk.error, undefined);
+  assert.strictEqual(hk.command, "xdotool key --clearmodifiers ctrl+s");
+  const cmdS = buildLinuxXdotoolHotkeyCommand("cmd+shift+s");
+  assert.strictEqual(cmdS.command, "xdotool key --clearmodifiers shift+super+s");
+  const enter = buildLinuxXdotoolHotkeyCommand("{ENTER}");
+  assert.strictEqual(enter.command, "xdotool key --clearmodifiers Return");
+  assert.strictEqual(mapLinuxXdotoolKeyName("ESC"), "Escape");
+  assert.strictEqual(LINUX_XDOTOOL_KEY_NAMES.TAB, "Tab");
+  assert.strictEqual(buildLinuxXdotoolHotkeyCommand("").error, "NO_KEYS");
+});
+
+check("buildLinuxWtype/Ydotool type/hotkey/mouse commands", () => {
+  const typed = buildLinuxWtypeTypeCommand("hi\nthere");
+  assert.match(typed, /wtype -- "hi"/);
+  assert.match(typed, /wtype -k Return/);
+  assert.match(typed, /"there"/);
+  const hk = buildLinuxWtypeHotkeyCommand("ctrl+s");
+  assert.strictEqual(hk.error, undefined);
+  assert.strictEqual(hk.command, "wtype -M ctrl -k s -m ctrl");
+  const cmdS = buildLinuxWtypeHotkeyCommand("cmd+shift+s");
+  assert.strictEqual(cmdS.command, "wtype -M shift -M logo -k s -m logo -m shift");
+  assert.strictEqual(mapLinuxWtypeKeyName("ESC"), "Escape");
+  assert.strictEqual(LINUX_WTYPE_KEY_NAMES.TAB, "Tab");
+  const yTyped = buildLinuxYdotoolTypeCommand("a\nb");
+  assert.match(yTyped, /ydotool type -- "a"/);
+  assert.match(yTyped, /ydotool key 28:1 28:0/);
+  const yHk = buildLinuxYdotoolHotkeyCommand("ctrl+s");
+  assert.strictEqual(yHk.command, "ydotool key 29:1 31:1 31:0 29:0");
+  assert.strictEqual(mapLinuxYdotoolKeyCode("ENTER"), 28);
+  assert.strictEqual(LINUX_YDOTOOL_KEY_CODES.TAB, 15);
+  assert.strictEqual(LINUX_YDOTOOL_BTN_LEFT_CLICK, "0xC0");
+  assert.strictEqual(
+    buildLinuxYdotoolMouseCommand("moveMouse", 100, 200),
+    "ydotool mousemove --absolute -x 100 -y 200"
+  );
+  assert.strictEqual(
+    buildLinuxYdotoolMouseCommand("click", 100, 200),
+    "ydotool mousemove --absolute -x 100 -y 200 && ydotool click 0xC0"
+  );
+  const routedMouse = buildLinuxDesktopMouseCommand("click", 5, 6, "ydotool");
+  assert.match(routedMouse.command, /ydotool mousemove --absolute -x 5 -y 6 && ydotool click 0xC0/);
+  assert.strictEqual(routedMouse.engine, "ydotool");
+  const routedXd = buildLinuxDesktopMouseCommand("moveMouse", 1, 2, "xdotool");
+  assert.strictEqual(routedXd.command, "xdotool mousemove --sync 1 2");
+  const routed = buildLinuxDesktopKeyboardCommand("typeText", { text: "z" }, "wtype");
+  assert.match(routed.command, /wtype -- "z"/);
+  assert.strictEqual(routed.engine, "wtype");
+});
+
+check("summarizeLinuxDesktopUiResult cancel/timeout/missing/ok", () => {
+  const canceled = summarizeLinuxDesktopUiResult({ canceled: true }, { type: "click" });
+  assert.strictEqual(canceled.code, "CANCELED");
+  assert.strictEqual(canceled.ok, false);
+  const timed = summarizeLinuxDesktopUiResult({ timedOut: true, code: 124 }, { type: "typeText" });
+  assert.strictEqual(timed.code, "TIMEOUT");
+  assert.ok(isLinuxXdotoolMissingMessage("xdotool: command not found"));
+  const missing = summarizeLinuxDesktopUiResult(
+    { code: 127, stderr: "xdotool: command not found" },
+    { type: "moveMouse", engine: "xdotool" }
+  );
+  assert.strictEqual(missing.code, "XDOTOOL_MISSING");
+  assert.ok(isLinuxWtypeMissingMessage("wtype: command not found"));
+  const wMissing = summarizeLinuxDesktopUiResult(
+    { code: 127, stderr: "wtype: command not found" },
+    { type: "typeText", engine: "wtype" }
+  );
+  assert.strictEqual(wMissing.code, "WTYPE_MISSING");
+  assert.ok(isLinuxYdotoolMissingMessage("cannot connect to ydotoold"));
+  const yMissing = summarizeLinuxDesktopUiResult(
+    { code: 1, stderr: "cannot connect to ydotoold" },
+    { type: "hotkey", engine: "ydotool" }
+  );
+  assert.strictEqual(yMissing.code, "YDOTOOL_MISSING");
+  const yStack = summarizeYdotoolStack({
+    linux: true,
+    ydotool: true,
+    ydotoold: true,
+    socket: false,
+    uinputDevice: true,
+    uinputAccessible: false,
+    inInputGroup: false
+  });
+  const yMissingStack = summarizeLinuxDesktopUiResult(
+    { code: 1, stderr: "cannot connect to ydotoold" },
+    { type: "hotkey", engine: "ydotool", ydotoolStack: yStack }
+  );
+  assert.strictEqual(yMissingStack.code, "YDOTOOL_MISSING");
+  assert.match(yMissingStack.error, /stack:/i);
+  assert.ok(yMissingStack.ydotoolStack);
+  const ok = summarizeLinuxDesktopUiResult({ code: 0, stdout: "" }, { type: "hotkey", keys: "^s", engine: "xdotool" });
+  assert.strictEqual(ok.ok, true);
+  assert.strictEqual(ok.engine, "xdotool");
+});
+
+check("listYdotoolSocketCandidates prefers YDOTOOL_SOCKET then runtime dir", () => {
+  const list = listYdotoolSocketCandidates(
+    { YDOTOOL_SOCKET: "/custom/sock", XDG_RUNTIME_DIR: "/run/user/1000" },
+    1000
+  );
+  assert.strictEqual(list[0], "/custom/sock");
+  assert.ok(list.includes("/run/user/1000/.ydotool_socket"));
+  assert.ok(list.includes("/tmp/.ydotool_socket"));
+  assert.ok(list.includes("/run/ydotool.sock"));
+  const uidOnly = listYdotoolSocketCandidates({}, 42);
+  assert.ok(uidOnly.includes("/run/user/42/.ydotool_socket"));
+});
+
+check("summarizeYdotoolStack n/a off Linux", () => {
+  const s = summarizeYdotoolStack({ linux: false });
+  assert.strictEqual(s.applicable, false);
+  assert.strictEqual(s.ready, "n/a");
+  assert.strictEqual(formatYdotoolStackNote(s), "");
+  assert.ok(s.systemd);
+  assert.strictEqual(s.systemd.applicable, false);
+});
+
+check("parseSystemctlShowOutput + summarizeYdotooldSystemdUnit", () => {
+  assert.ok(YDOTOOLD_SYSTEMD_UNIT_CANDIDATES.includes("ydotoold.service"));
+  const parsed = parseSystemctlShowOutput(
+    "Id=ydotoold.service\nLoadState=loaded\nActiveState=active\nSubState=running\nUnitFileState=enabled\n"
+      + "Result=success\nExecMainCode=exited\nExecMainStatus=0\nNRestarts=0\nExecMainExitTimestamp=n/a\n"
+  );
+  assert.strictEqual(parsed.Id, "ydotoold.service");
+  assert.strictEqual(parsed.ActiveState, "active");
+  assert.strictEqual(parsed.Result, "success");
+  const active = summarizeYdotooldSystemdUnit({
+    systemctl: true,
+    busOk: true,
+    unit: parsed.Id,
+    loadState: parsed.LoadState,
+    activeState: parsed.ActiveState,
+    subState: parsed.SubState,
+    unitFileState: parsed.UnitFileState,
+    result: parsed.Result,
+    execMainCode: parsed.ExecMainCode,
+    execMainStatus: parsed.ExecMainStatus
+  });
+  assert.strictEqual(active.ok, true);
+  assert.strictEqual(active.active, true);
+  assert.strictEqual(active.failed, false);
+  assert.strictEqual(active.enabled, true);
+  assert.match(active.label, /systemd: running/);
+  const inactive = summarizeYdotooldSystemdUnit({
+    systemctl: true,
+    busOk: true,
+    unit: "ydotoold.service",
+    loadState: "loaded",
+    activeState: "inactive",
+    subState: "dead",
+    unitFileState: "disabled"
+  });
+  assert.strictEqual(inactive.ok, false);
+  assert.match(inactive.hint, /systemctl --user enable --now ydotoold/);
+  const noBus = summarizeYdotooldSystemdUnit({
+    systemctl: true,
+    busOk: false,
+    error: "no-bus"
+  });
+  assert.strictEqual(noBus.busOk, false);
+  assert.match(noBus.label, /bus/i);
+  const missingCtl = summarizeYdotooldSystemdUnit({ systemctl: false });
+  assert.strictEqual(missingCtl.applicable, false);
+  const notFound = summarizeYdotooldSystemdUnit({
+    systemctl: true,
+    busOk: true,
+    unit: "ydotoold.service",
+    loadState: "not-found",
+    activeState: "inactive",
+    subState: "dead"
+  });
+  assert.strictEqual(notFound.notFound, true);
+  assert.match(notFound.summary, /not installed/i);
+});
+
+check("sanitizeSystemdJournalSnippet + summarizeSystemdUnitLastExit + failed unit", () => {
+  const snip = sanitizeSystemdJournalSnippet(
+    "line1\n\n  ydotoold: cannot open /dev/uinput  \nfailed to bind socket\nextra\nmore\n",
+    { maxLines: 2, maxChars: 80 }
+  );
+  assert.deepStrictEqual(snip.lines, ["extra", "more"]);
+  assert.match(snip.text, /extra · more/);
+  const last = summarizeSystemdUnitLastExit({
+    result: "exit-code",
+    execMainCode: "exited",
+    execMainStatus: 1,
+    nRestarts: 3,
+    execMainExitTimestamp: "Fri 2026-08-08 03:55:01 UTC",
+    activeState: "failed"
+  });
+  assert.strictEqual(last.failed, true);
+  assert.match(last.summary, /Result=exit-code/);
+  assert.match(last.summary, /status=1/);
+  assert.match(last.summary, /NRestarts=3/);
+  const epoch = summarizeSystemdUnitLastExit({
+    result: "success",
+    execMainExitTimestamp: "n/a",
+    activeState: "active"
+  });
+  assert.strictEqual(epoch.failed, false);
+  assert.strictEqual(epoch.execMainExitTimestamp, "");
+  const failed = summarizeYdotooldSystemdUnit({
+    systemctl: true,
+    busOk: true,
+    unit: "ydotoold.service",
+    loadState: "loaded",
+    activeState: "failed",
+    subState: "failed",
+    unitFileState: "enabled",
+    result: "exit-code",
+    execMainCode: "exited",
+    execMainStatus: 1,
+    nRestarts: 2,
+    execMainExitTimestamp: "Fri 2026-08-08 03:55:01 UTC",
+    journal: "cannot open /dev/uinput\nsocket bind failed\n"
+  });
+  assert.strictEqual(failed.failed, true);
+  assert.strictEqual(failed.ok, false);
+  assert.match(failed.label, /failed/i);
+  assert.match(failed.summary, /Result=exit-code/);
+  assert.match(failed.summary, /journal:/i);
+  assert.match(failed.journalText, /uinput|socket/i);
+  assert.match(failed.hint, /journalctl --user -u ydotoold/);
+  assert.match(failed.hint, /systemctl --user restart ydotoold/);
+});
+
+check("summarizeYdotoolStack surfaces systemd-failed + journal", () => {
+  const s = summarizeYdotoolStack({
+    linux: true,
+    ydotool: true,
+    ydotoold: true,
+    socket: false,
+    uinputDevice: true,
+    uinputAccessible: false,
+    inInputGroup: true,
+    systemd: summarizeYdotooldSystemdUnit({
+      systemctl: true,
+      busOk: true,
+      unit: "ydotoold.service",
+      loadState: "loaded",
+      activeState: "failed",
+      subState: "failed",
+      unitFileState: "enabled",
+      result: "exit-code",
+      execMainCode: "exited",
+      execMainStatus: 1,
+      journal: "Permission denied on /dev/uinput"
+    })
+  });
+  assert.strictEqual(s.ready, "partial");
+  assert.ok(s.missing.includes("systemd-failed"));
+  assert.ok(s.missing.includes("socket"));
+  assert.strictEqual(s.systemd.failed, true);
+  assert.match(s.summary, /Result=exit-code|status=1/);
+  assert.match(formatYdotoolStackNote(s), /journalctl|Permission denied|restart/i);
+  const liveSocketFailedUnit = summarizeYdotoolStack({
+    linux: true,
+    ydotool: true,
+    ydotoold: true,
+    socket: true,
+    socketPath: "/tmp/.ydotool_socket",
+    uinputDevice: true,
+    uinputAccessible: true,
+    inInputGroup: true,
+    systemdResult: "signal",
+    systemdSystemctl: true,
+    systemdBusOk: true,
+    systemdUnit: "ydotoold.service",
+    systemdLoadState: "loaded",
+    systemdActiveState: "failed",
+    systemdSubState: "failed",
+    systemdUnitFileState: "enabled",
+    systemdExecMainCode: "killed",
+    systemdExecMainStatus: 9,
+    systemdJournal: "ydotoold killed by SIGKILL"
+  });
+  assert.strictEqual(liveSocketFailedUnit.ready, "ok");
+  assert.strictEqual(liveSocketFailedUnit.systemd.failed, true);
+  assert.match(liveSocketFailedUnit.summary, /systemd unit failed/);
+  assert.match(liveSocketFailedUnit.hint, /journal|restart|SIGKILL/i);
+});
+
+check("ydotoold systemd restart helpers (unit resolve + confirm + summarize)", () => {
+  assert.strictEqual(resolveYdotooldSystemdRestartUnit("ydotoold"), "ydotoold.service");
+  assert.strictEqual(resolveYdotooldSystemdRestartUnit("ydotool.service"), "ydotool.service");
+  assert.strictEqual(resolveYdotooldSystemdRestartUnit({ unit: "ydotoold.service" }), "ydotoold.service");
+  assert.strictEqual(resolveYdotooldSystemdRestartUnit("evil.service"), "");
+  assert.strictEqual(resolveYdotooldSystemdRestartUnit(""), "ydotoold.service");
+
+  const built = buildYdotooldSystemdRestartCommand("ydotoold");
+  assert.strictEqual(built.ok, true);
+  assert.deepStrictEqual(built.args, ["--user", "restart", "ydotoold.service"]);
+  assert.match(built.command, /systemctl --user restart ydotoold\.service/);
+  const badBuilt = buildYdotooldSystemdRestartCommand("not-a-unit.service");
+  assert.strictEqual(badBuilt.ok, false);
+  assert.strictEqual(badBuilt.error, "YDOTOOLD_UNIT_UNKNOWN");
+
+  const active = summarizeYdotooldSystemdUnit({
+    systemctl: true,
+    busOk: true,
+    unit: "ydotoold.service",
+    loadState: "loaded",
+    activeState: "active",
+    subState: "running",
+    unitFileState: "enabled"
+  });
+  assert.strictEqual(canRestartYdotooldSystemdUnit(active), true);
+  const notFound = summarizeYdotooldSystemdUnit({
+    systemctl: true,
+    busOk: true,
+    unit: "ydotoold.service",
+    loadState: "not-found",
+    activeState: "inactive",
+    subState: "dead"
+  });
+  assert.strictEqual(canRestartYdotooldSystemdUnit(notFound), false);
+  assert.strictEqual(canRestartYdotooldSystemdUnit({ systemctl: false }), false);
+  assert.strictEqual(canRestartYdotooldSystemdUnit({ systemctl: true, busOk: false, error: "no-bus" }), false);
+
+  const needConfirm = summarizeYdotooldSystemdRestartResult({ code: 0 }, {
+    linux: true,
+    confirm: false,
+    unit: "ydotoold.service"
+  });
+  assert.strictEqual(needConfirm.ok, false);
+  assert.strictEqual(needConfirm.error, "CONFIRM_REQUIRED");
+
+  const unsupported = summarizeYdotooldSystemdRestartResult({ code: 0 }, {
+    platform: "darwin",
+    confirm: true,
+    unit: "ydotoold.service"
+  });
+  assert.strictEqual(unsupported.ok, false);
+  assert.strictEqual(unsupported.error, "YDOTOOLD_RESTART_UNSUPPORTED");
+
+  const noCtl = summarizeYdotooldSystemdRestartResult({}, {
+    linux: true,
+    confirm: true,
+    systemctl: false,
+    unit: "ydotoold.service"
+  });
+  assert.strictEqual(noCtl.error, "SYSTEMCTL_MISSING");
+
+  const ok = summarizeYdotooldSystemdRestartResult({ code: 0, stdout: "" }, {
+    linux: true,
+    confirm: true,
+    systemctl: true,
+    unit: "ydotoold.service",
+    ydotoolStack: summarizeYdotoolStack({
+      linux: true,
+      ydotool: true,
+      ydotoold: true,
+      socket: true,
+      socketPath: "/tmp/.ydotool_socket",
+      uinputDevice: true,
+      uinputAccessible: true,
+      inInputGroup: true,
+      systemd: active
+    })
+  });
+  assert.strictEqual(ok.ok, true);
+  assert.strictEqual(ok.unit, "ydotoold.service");
+  assert.match(ok.hint, /Restarted systemd --user ydotoold\.service/i);
+  assert.match(ok.hint, /Stack:/i);
+
+  const failedRestart = summarizeYdotooldSystemdRestartResult({
+    code: 1,
+    stderr: "Job for ydotoold.service failed"
+  }, {
+    linux: true,
+    confirm: true,
+    systemctl: true,
+    unit: "ydotoold.service"
+  });
+  assert.strictEqual(failedRestart.ok, false);
+  assert.match(failedRestart.error, /RESTART_FAILED|Job for ydotoold/i);
+  assert.match(failedRestart.hint, /journalctl --user -u ydotoold/);
+
+  const canceled = summarizeYdotooldSystemdRestartResult({ canceled: true, code: 130 }, {
+    linux: true,
+    confirm: true,
+    systemctl: true,
+    unit: "ydotool.service"
+  });
+  assert.strictEqual(canceled.error, "CANCELED");
+  assert.strictEqual(canceled.unit, "ydotool.service");
+});
+
+check("summarizeYdotoolStack ready when client + socket", () => {
+  const s = summarizeYdotoolStack({
+    linux: true,
+    ydotool: true,
+    ydotoold: true,
+    socket: true,
+    socketPath: "/run/user/1000/.ydotool_socket",
+    uinputDevice: true,
+    uinputAccessible: true,
+    inInputGroup: true,
+    systemd: summarizeYdotooldSystemdUnit({
+      systemctl: true,
+      busOk: true,
+      unit: "ydotoold.service",
+      loadState: "loaded",
+      activeState: "active",
+      subState: "running",
+      unitFileState: "enabled"
+    })
+  });
+  assert.strictEqual(s.applicable, true);
+  assert.strictEqual(s.ready, "ok");
+  assert.strictEqual(s.chips.length, 6);
+  assert.ok(s.chips.every((c) => c.ok));
+  assert.ok(s.chips.some((c) => c.id === "systemd" && c.ok));
+  assert.match(s.summary, /ready/i);
+  assert.match(s.summary, /systemd active/i);
+  assert.strictEqual(formatYdotoolStackNote(s), s.summary);
+});
+
+check("summarizeYdotoolStack ready with live socket even if systemd inactive", () => {
+  const s = summarizeYdotoolStack({
+    linux: true,
+    ydotool: true,
+    ydotoold: true,
+    socket: true,
+    socketPath: "/tmp/.ydotool_socket",
+    uinputDevice: true,
+    uinputAccessible: true,
+    inInputGroup: true,
+    systemdSystemctl: true,
+    systemdBusOk: true,
+    systemdUnit: "ydotoold.service",
+    systemdLoadState: "loaded",
+    systemdActiveState: "inactive",
+    systemdSubState: "dead",
+    systemdUnitFileState: "disabled"
+  });
+  assert.strictEqual(s.ready, "ok");
+  assert.strictEqual(s.systemd.ok, false);
+  assert.ok(!s.missing.includes("systemd"));
+  assert.match(s.summary, /socket still live/i);
+  const systemdChip = s.chips.find((c) => c.id === "systemd");
+  assert.ok(systemdChip);
+  assert.strictEqual(systemdChip.ok, false);
+});
+
+check("summarizeYdotoolStack partial missing socket / input-group", () => {
+  const s = summarizeYdotoolStack({
+    linux: true,
+    ydotool: true,
+    ydotoold: true,
+    socket: false,
+    uinputDevice: true,
+    uinputAccessible: false,
+    inInputGroup: false,
+    systemdSystemctl: true,
+    systemdBusOk: true,
+    systemdUnit: "ydotoold.service",
+    systemdLoadState: "loaded",
+    systemdActiveState: "inactive",
+    systemdSubState: "dead",
+    systemdUnitFileState: "disabled"
+  });
+  assert.strictEqual(s.ready, "partial");
+  assert.ok(s.missing.includes("socket"));
+  assert.ok(s.missing.includes("input-group"));
+  assert.ok(s.missing.includes("systemd"));
+  assert.match(formatYdotoolStackNote(s), /input group|ydotoold|socket|systemctl/i);
+});
+
+check("summarizeYdotoolStack missing everything", () => {
+  const s = summarizeYdotoolStack({ linux: true });
+  assert.strictEqual(s.ready, "missing");
+  assert.ok(s.missing.includes("ydotool"));
+  assert.match(s.hint, /Install ydotool/i);
+});
+
+check("linuxDesktopUiHint mentions ydotoolStack and systemd", () => {
+  assert.match(linuxDesktopUiHint(), /ydotoolStack/i);
+  assert.match(linuxDesktopUiHint(), /systemd/i);
+  assert.match(linuxDesktopUiHint(), /last-exit|journalctl/i);
+});
+
+check("macosAccessibilityHint describes live mouse/keyboard automation", () => {
+  assert.match(macosAccessibilityHint(), /Accessibility/i);
+  assert.match(macosAccessibilityHint(), /Privacy_Accessibility/);
+  assert.match(macosAccessibilityHint(), /moveMouse|click|typeText|hotkey|clickAx|listAx|focusAx|setValueAx|toggleAx|selectAx|menuAx/i);
+  assert.doesNotMatch(macosAccessibilityHint(), /Windows-only/i);
+});
+
+check("normalizeMacosAxRole aliases and AX* passthrough", () => {
+  assert.strictEqual(normalizeMacosAxRole("button").role, "AXButton");
+  assert.strictEqual(normalizeMacosAxRole("textfield").role, "AXTextField");
+  assert.strictEqual(normalizeMacosAxRole("textarea").role, "AXTextArea");
+  assert.strictEqual(normalizeMacosAxRole("password").role, "AXSecureTextField");
+  assert.strictEqual(normalizeMacosAxRole("checkbox").role, "AXCheckBox");
+  assert.strictEqual(normalizeMacosAxRole("menuitem").role, "AXMenuItem");
+  assert.strictEqual(normalizeMacosAxRole("AXLink").role, "AXLink");
+  assert.strictEqual(normalizeMacosAxRole("").role, "");
+  assert.strictEqual(normalizeMacosAxRole("not-a-role").error, "BAD_AX_ROLE");
+});
+
+check("normalizeMacosAxMode + sanitizeMacosAxValue + parseMacosAxToggleState", () => {
+  assert.strictEqual(normalizeMacosAxMode("focusAx"), "focus");
+  assert.strictEqual(normalizeMacosAxMode("setValueAx"), "setvalue");
+  assert.strictEqual(normalizeMacosAxMode("fill"), "setvalue");
+  assert.strictEqual(normalizeMacosAxMode("listAx"), "list");
+  assert.strictEqual(normalizeMacosAxMode("toggleAx"), "toggle");
+  assert.strictEqual(normalizeMacosAxMode("check"), "toggle");
+  assert.strictEqual(normalizeMacosAxMode("selectAx"), "select");
+  assert.strictEqual(normalizeMacosAxMode("menuAx"), "menu");
+  assert.strictEqual(normalizeMacosAxMode("pickmenu"), "menu");
+  assert.strictEqual(sanitizeMacosAxValue("a\u0000b\nc").includes("\u0000"), false);
+  assert.strictEqual(sanitizeMacosAxValue("x".repeat(MACOS_AX_VALUE_MAX + 50)).length, MACOS_AX_VALUE_MAX);
+  assert.strictEqual(parseMacosAxToggleState(undefined).state, null);
+  assert.strictEqual(parseMacosAxToggleState("on").state, 1);
+  assert.strictEqual(parseMacosAxToggleState(false).state, 0);
+  assert.strictEqual(parseMacosAxToggleState("maybe").ok, false);
+});
+
+check("resolveMacosAxQuery requires role or title and accepts aliases", () => {
+  const bad = resolveMacosAxQuery({});
+  assert.strictEqual(bad.ok, false);
+  assert.strictEqual(bad.code, "BAD_AX_QUERY");
+  const q = resolveMacosAxQuery({ action: "listAx", role: "button", name: "Save", process: "TextEdit", index: 1 });
+  assert.strictEqual(q.ok, true);
+  assert.strictEqual(q.mode, "list");
+  assert.strictEqual(q.role, "AXButton");
+  assert.strictEqual(q.title, "Save");
+  assert.strictEqual(q.process, "TextEdit");
+  assert.strictEqual(q.index, 1);
+  assert.strictEqual(q.match, "contains");
+  const exact = resolveMacosAxQuery({ title: "OK", match: "exact" });
+  assert.strictEqual(exact.ok, true);
+  assert.strictEqual(exact.match, "exact");
+  assert.strictEqual(resolveMacosAxQuery({ role: "nope", title: "x" }).code, "BAD_AX_ROLE");
+  assert.strictEqual(resolveMacosAxQuery({ title: "x", index: -1 }).code, "BAD_AX_INDEX");
+  const focus = resolveMacosAxQuery({ action: "focusAx", role: "textfield", title: "Name" });
+  assert.strictEqual(focus.ok, true);
+  assert.strictEqual(focus.mode, "focus");
+  const missingVal = resolveMacosAxQuery({ action: "setValueAx", role: "textfield", title: "Name" });
+  assert.strictEqual(missingVal.ok, false);
+  assert.strictEqual(missingVal.code, "BAD_AX_VALUE");
+  const setv = resolveMacosAxQuery({
+    action: "setValueAx",
+    role: "textfield",
+    title: "Name",
+    value: 'Hello "you"'
+  });
+  assert.strictEqual(setv.ok, true);
+  assert.strictEqual(setv.mode, "setvalue");
+  assert.strictEqual(setv.value, 'Hello "you"');
+  const textAsValue = resolveMacosAxQuery({
+    action: "setValueAx",
+    role: "textarea",
+    title: "Notes",
+    text: "body"
+  });
+  assert.strictEqual(textAsValue.ok, true);
+  assert.strictEqual(textAsValue.title, "Notes");
+  assert.strictEqual(textAsValue.value, "body");
+  const emptyClear = resolveMacosAxQuery({ action: "setValueAx", role: "textfield", title: "X", value: "" });
+  assert.strictEqual(emptyClear.ok, true);
+  assert.strictEqual(emptyClear.value, "");
+  const toggleFlip = resolveMacosAxQuery({ action: "toggleAx", role: "checkbox", title: "Dark" });
+  assert.strictEqual(toggleFlip.ok, true);
+  assert.strictEqual(toggleFlip.mode, "toggle");
+  assert.strictEqual(toggleFlip.toggleState, null);
+  const toggleOn = resolveMacosAxQuery({ action: "toggleAx", role: "checkbox", title: "Dark", checked: true });
+  assert.strictEqual(toggleOn.toggleState, 1);
+  const select = resolveMacosAxQuery({ action: "selectAx", role: "menuitem", title: "Copy" });
+  assert.strictEqual(select.ok, true);
+  assert.strictEqual(select.mode, "select");
+  const menuBad = resolveMacosAxQuery({ action: "menuAx", menu: "File" });
+  assert.strictEqual(menuBad.ok, false);
+  assert.strictEqual(menuBad.code, "BAD_AX_QUERY");
+  const menu = resolveMacosAxQuery({
+    action: "menuAx",
+    menu: "File",
+    item: "Save",
+    submenu: "",
+    process: "TextEdit"
+  });
+  assert.strictEqual(menu.ok, true);
+  assert.strictEqual(menu.mode, "menu");
+  assert.strictEqual(menu.menu, "File");
+  assert.strictEqual(menu.item, "Save");
+  assert.deepStrictEqual(menu.path, ["File", "Save"]);
+  assert.strictEqual(menu.process, "TextEdit");
+  const nested = resolveMacosAxQuery({
+    action: "menuAx",
+    path: ["File", "Export", "PDF"],
+    process: "Preview"
+  });
+  assert.strictEqual(nested.ok, true);
+  assert.deepStrictEqual(nested.path, ["File", "Export", "PDF"]);
+  assert.strictEqual(nested.menu, "File");
+  assert.strictEqual(nested.item, "PDF");
+  assert.deepStrictEqual(nested.submenus, ["Export"]);
+  assert.strictEqual(nested.pathLabel, "File → Export → PDF");
+  const nestedStr = normalizeMacosAxMenuPath({ menuPath: "Edit > Find > Find and Replace…" });
+  assert.strictEqual(nestedStr.ok, true);
+  assert.deepStrictEqual(nestedStr.path, ["Edit", "Find", "Find and Replace…"]);
+  const viaSubs = normalizeMacosAxMenuPath({
+    menu: "File",
+    submenus: ["Export As", "PDF"],
+    item: "Best"
+  });
+  assert.strictEqual(viaSubs.ok, true);
+  assert.deepStrictEqual(viaSubs.path, ["File", "Export As", "PDF", "Best"]);
+  assert.strictEqual(viaSubs.submenus.length, 2);
+  const tooDeep = normalizeMacosAxMenuPath({
+    path: ["A", "B", "C", "D", "E", "F", "G"]
+  });
+  assert.strictEqual(tooDeep.ok, false);
+  assert.ok(MACOS_AX_MENU_PATH_MAX >= MACOS_AX_MENU_PATH_MIN);
+  assert.strictEqual(formatMacosAxMenuPath(["File", "Save"]), "File → Save");
+});
+
+check("buildMacosAxScript emits System Events AX search + click/list/focus/setvalue/toggle/select/menu protocol", () => {
+  const click = buildMacosAxScript("click", {
+    role: "AXButton",
+    title: 'Save "now"',
+    process: "",
+    index: 0,
+    match: "contains",
+    limit: 20
+  });
+  assert.match(click, /System Events/);
+  assert.match(click, /entire contents/);
+  assert.match(click, /set axAction to "click"/);
+  assert.match(click, /AX_CLICKED/);
+  assert.match(click, /AX_HIT/);
+  assert.match(click, /Save \\"now\\"/);
+  const list = buildMacosAxScript("list", { role: "AXButton", title: "OK", limit: 5 });
+  assert.match(list, /set axAction to "list"/);
+  assert.match(list, /AX_DONE/);
+  const focus = buildMacosAxScript("focus", { role: "AXTextField", title: "Name" });
+  assert.match(focus, /set axAction to "focus"/);
+  assert.match(focus, /set focused of target to true/);
+  assert.match(focus, /AX_FOCUSED/);
+  assert.match(focus, /AX_FOCUS_FAILED/);
+  const setv = buildMacosAxScript("setvalue", {
+    role: "AXTextField",
+    title: "Name",
+    value: 'Ada "Lovelace"'
+  });
+  assert.match(setv, /set axAction to "setvalue"/);
+  assert.match(setv, /set value of target to/);
+  assert.match(setv, /AX_SET_VALUE/);
+  assert.match(setv, /AX_SET_VALUE_FAILED/);
+  assert.match(setv, /Ada \\"Lovelace\\"/);
+  const toggle = buildMacosAxScript("toggle", {
+    role: "AXCheckBox",
+    title: "Dark Mode",
+    toggleState: 1
+  });
+  assert.match(toggle, /set axAction to "toggle"/);
+  assert.match(toggle, /set desiredToggle to 1/);
+  assert.match(toggle, /AX_TOGGLED/);
+  assert.match(toggle, /AX_TOGGLE_FAILED/);
+  const select = buildMacosAxScript("select", { role: "AXMenuItem", title: "Copy" });
+  assert.match(select, /set axAction to "select"/);
+  assert.match(select, /select target/);
+  assert.match(select, /AX_SELECTED/);
+  assert.match(select, /AX_SELECT_FAILED/);
+  const menu = buildMacosAxScript("menu", { menu: "File", item: "Save", submenu: "", process: "TextEdit" });
+  assert.match(menu, /menu bar 1/);
+  assert.match(menu, /click menu item/);
+  assert.match(menu, /AX_MENU/);
+  assert.match(menu, /AX_MENU_NOT_FOUND/);
+  assert.match(menu, /TextEdit/);
+  assert.match(menu, /click menu item "Save" of menu "File" of menu bar 1/);
+  const nestedMenu = buildMacosAxScript("menu", {
+    path: ["File", "Export", "PDF"],
+    process: "Preview"
+  });
+  assert.match(
+    nestedMenu,
+    /click menu item "PDF" of menu "Export" of menu item "Export" of menu "File" of menu bar 1/
+  );
+  assert.match(nestedMenu, /set pathSegs to \{"File", "Export", "PDF"\}/);
+  const deepMenu = buildMacosAxScript("menu", {
+    menu: "File",
+    submenus: ["Export As", "PDF"],
+    item: "Best"
+  });
+  assert.match(
+    deepMenu,
+    /click menu item "Best" of menu "PDF" of menu item "PDF" of menu "Export As" of menu item "Export As" of menu "File" of menu bar 1/
+  );
+  const cmd = buildMacosOsascriptCommand(click, "AppleScript");
+  assert.match(cmd, /^osascript -e /);
+});
+
+check("parseMacosAxScriptOutput + summarizeMacosAxResult", () => {
+  const parsed = parseMacosAxScriptOutput(
+    "AX_HIT\t0\tAXButton\tSave\tSave button\nAX_HIT\t1\tAXButton\tCancel\t\nAX_CLICKED\t0\tAXButton\tSave\nAX_DONE\t2\n"
+  );
+  assert.strictEqual(parsed.hits.length, 2);
+  assert.strictEqual(parsed.clicked.name, "Save");
+  assert.strictEqual(parsed.total, 2);
+  assert.strictEqual(classifyMacosAxFailure('error "AX_NOT_FOUND"'), "AX_NOT_FOUND");
+  assert.strictEqual(classifyMacosAxFailure('error "AX_FOCUS_FAILED"'), "AX_FOCUS_FAILED");
+  assert.strictEqual(classifyMacosAxFailure('error "AX_SET_VALUE_FAILED"'), "AX_SET_VALUE_FAILED");
+  assert.strictEqual(classifyMacosAxFailure('error "AX_TOGGLE_FAILED"'), "AX_TOGGLE_FAILED");
+  assert.strictEqual(classifyMacosAxFailure('error "AX_SELECT_FAILED"'), "AX_SELECT_FAILED");
+  assert.strictEqual(classifyMacosAxFailure('error "AX_MENU_NOT_FOUND"'), "AX_MENU_NOT_FOUND");
+  assert.match(describeMacosAxFailure("AX_SET_VALUE_FAILED", "x"), /focusAx \+ typeText/);
+  assert.match(describeMacosAxFailure("AX_MENU_NOT_FOUND", "x"), /path\/menu\/item|menu\/item/);
+  const ok = summarizeMacosAxResult(
+    { code: 0, stdout: "AX_HIT\t0\tAXButton\tOK\t\nAX_CLICKED\t0\tAXButton\tOK\nAX_DONE\t1\n", stderr: "" },
+    { type: "clickAx", role: "AXButton", title: "OK" }
+  );
+  assert.strictEqual(ok.ok, true);
+  assert.strictEqual(ok.clicked.role, "AXButton");
+  assert.strictEqual(ok.total, 1);
+  const focused = summarizeMacosAxResult(
+    {
+      code: 0,
+      stdout: "AX_HIT\t0\tAXTextField\tName\t\nAX_FOCUSED\t0\tAXTextField\tName\nAX_DONE\t1\n",
+      stderr: ""
+    },
+    { type: "focusAx", role: "AXTextField", title: "Name" }
+  );
+  assert.strictEqual(focused.ok, true);
+  assert.strictEqual(focused.focused.name, "Name");
+  const filled = summarizeMacosAxResult(
+    {
+      code: 0,
+      stdout: "AX_HIT\t0\tAXTextField\tName\t\nAX_SET_VALUE\t0\tAXTextField\tName\thello\nAX_DONE\t1\n",
+      stderr: ""
+    },
+    { type: "setValueAx", role: "AXTextField", title: "Name", value: "hello" }
+  );
+  assert.strictEqual(filled.ok, true);
+  assert.strictEqual(filled.setValue.value, "hello");
+  assert.strictEqual(filled.chars, 5);
+  const toggled = summarizeMacosAxResult(
+    {
+      code: 0,
+      stdout: "AX_HIT\t0\tAXCheckBox\tDark\t\nAX_TOGGLED\t0\tAXCheckBox\tDark\t1\nAX_DONE\t1\n",
+      stderr: ""
+    },
+    { type: "toggleAx", role: "AXCheckBox", title: "Dark" }
+  );
+  assert.strictEqual(toggled.ok, true);
+  assert.strictEqual(toggled.toggled.state, 1);
+  assert.strictEqual(toggled.checked, true);
+  const selected = summarizeMacosAxResult(
+    {
+      code: 0,
+      stdout: "AX_HIT\t0\tAXMenuItem\tCopy\t\nAX_SELECTED\t0\tAXMenuItem\tCopy\nAX_DONE\t1\n",
+      stderr: ""
+    },
+    { type: "selectAx", role: "AXMenuItem", title: "Copy" }
+  );
+  assert.strictEqual(selected.ok, true);
+  assert.strictEqual(selected.selected.name, "Copy");
+  const menuOk = summarizeMacosAxResult(
+    { code: 0, stdout: "AX_MENU\tFile\tSave\t\nAX_DONE\t1\n", stderr: "" },
+    { type: "menuAx", menu: "File", item: "Save" }
+  );
+  assert.strictEqual(menuOk.ok, true);
+  assert.strictEqual(menuOk.menu.menu, "File");
+  assert.strictEqual(menuOk.item, "Save");
+  assert.deepStrictEqual(menuOk.path, ["File", "Save"]);
+  const menuNestedOk = summarizeMacosAxResult(
+    { code: 0, stdout: "AX_MENU\tFile\tExport\tPDF\nAX_DONE\t1\n", stderr: "" },
+    { type: "menuAx", path: ["File", "Export", "PDF"] }
+  );
+  assert.strictEqual(menuNestedOk.ok, true);
+  assert.deepStrictEqual(menuNestedOk.path, ["File", "Export", "PDF"]);
+  assert.strictEqual(menuNestedOk.pathLabel, "File → Export → PDF");
+  assert.deepStrictEqual(menuNestedOk.submenus, ["Export"]);
+  assert.strictEqual(menuNestedOk.item, "PDF");
+  const missing = summarizeMacosAxResult(
+    { code: 1, stdout: "", stderr: "execution error: AX_NOT_FOUND (-2700)" },
+    { type: "clickAx" }
+  );
+  assert.strictEqual(missing.ok, false);
+  assert.strictEqual(missing.code, "AX_NOT_FOUND");
+  const setFail = summarizeMacosAxResult(
+    { code: 1, stdout: "", stderr: 'execution error: AX_SET_VALUE_FAILED (-2700)' },
+    { type: "setValueAx" }
+  );
+  assert.strictEqual(setFail.ok, false);
+  assert.strictEqual(setFail.code, "AX_SET_VALUE_FAILED");
+  const menuFail = summarizeMacosAxResult(
+    { code: 1, stdout: "", stderr: 'execution error: AX_MENU_NOT_FOUND (-2700)' },
+    { type: "menuAx" }
+  );
+  assert.strictEqual(menuFail.ok, false);
+  assert.strictEqual(menuFail.code, "AX_MENU_NOT_FOUND");
+  const canceled = summarizeMacosAxResult({ canceled: true, code: 130 }, { type: "listAx" });
+  assert.strictEqual(canceled.code, "CANCELED");
+});
+
+check("Windows UIA role map + query + script protocol for click/list/focus/setValue/toggle/select/menu", () => {
+  assert.strictEqual(WINDOWS_UIA_FROM_AX_ROLE.AXButton, "Button");
+  assert.strictEqual(WINDOWS_UIA_FROM_AX_ROLE.AXTextField, "Edit");
+  assert.strictEqual(WINDOWS_UIA_FROM_AX_ROLE.AXCheckBox, "CheckBox");
+  assert.ok(WINDOWS_UIA_MODES.includes("click"));
+  assert.ok(WINDOWS_UIA_MODES.includes("list"));
+  assert.ok(WINDOWS_UIA_MODES.includes("focus"));
+  assert.ok(WINDOWS_UIA_MODES.includes("setvalue"));
+  assert.ok(WINDOWS_UIA_MODES.includes("toggle"));
+  assert.ok(WINDOWS_UIA_MODES.includes("select"));
+  assert.ok(WINDOWS_UIA_MODES.includes("menu"));
+  assert.strictEqual(powershellStringLiteral("a'b"), "'a''b'");
+  assert.strictEqual(resolveWindowsUiaControlType("button").controlType, "Button");
+  assert.strictEqual(resolveWindowsUiaControlType("AXTextField").controlType, "Edit");
+  assert.strictEqual(resolveWindowsUiaControlType("Edit").controlType, "Edit");
+  assert.strictEqual(resolveWindowsUiaControlType("ControlType.Hyperlink").controlType, "Hyperlink");
+  assert.strictEqual(resolveWindowsUiaControlType("not-a-role").error, "BAD_AX_ROLE");
+  assert.strictEqual(isWindowsUiaModeSupported("clickAx"), true);
+  assert.strictEqual(isWindowsUiaModeSupported("listAx"), true);
+  assert.strictEqual(isWindowsUiaModeSupported("focusAx"), true);
+  assert.strictEqual(isWindowsUiaModeSupported("setValueAx"), true);
+  assert.strictEqual(isWindowsUiaModeSupported("toggleAx"), true);
+  assert.strictEqual(isWindowsUiaModeSupported("selectAx"), true);
+  assert.strictEqual(isWindowsUiaModeSupported("menuAx"), true);
+  const menuQ = resolveWindowsUiaQuery({
+    action: "menuAx",
+    path: ["File", "Export", "PDF"],
+    process: "notepad"
+  });
+  assert.strictEqual(menuQ.ok, true);
+  assert.strictEqual(menuQ.mode, "menu");
+  assert.deepStrictEqual(menuQ.path, ["File", "Export", "PDF"]);
+  assert.strictEqual(menuQ.menu, "File");
+  assert.strictEqual(menuQ.item, "PDF");
+  assert.strictEqual(menuQ.process, "notepad");
+  const menuBad = resolveWindowsUiaQuery({ action: "menuAx", menu: "File" });
+  assert.strictEqual(menuBad.ok, false);
+  assert.strictEqual(menuBad.code, "BAD_AX_QUERY");
+  const q = resolveWindowsUiaQuery({
+    action: "clickAx",
+    role: "button",
+    title: "Save",
+    process: "notepad.exe",
+    index: 0,
+    match: "exact"
+  });
+  assert.strictEqual(q.ok, true);
+  assert.strictEqual(q.mode, "click");
+  assert.strictEqual(q.controlType, "Button");
+  assert.strictEqual(q.title, "Save");
+  assert.strictEqual(q.process, "notepad.exe");
+  assert.strictEqual(q.match, "exact");
+  const listQ = resolveWindowsUiaQuery({ action: "listAx", role: "button", title: "OK", limit: 5 });
+  assert.strictEqual(listQ.ok, true);
+  assert.strictEqual(listQ.mode, "list");
+  assert.strictEqual(listQ.controlType, "Button");
+  const focusQ = resolveWindowsUiaQuery({ action: "focusAx", role: "textfield", name: "Name" });
+  assert.strictEqual(focusQ.ok, true);
+  assert.strictEqual(focusQ.mode, "focus");
+  assert.strictEqual(focusQ.controlType, "Edit");
+  const setQ = resolveWindowsUiaQuery({
+    action: "setValueAx",
+    role: "textfield",
+    title: "Name",
+    value: "hello'world"
+  });
+  assert.strictEqual(setQ.ok, true);
+  assert.strictEqual(setQ.mode, "setvalue");
+  assert.strictEqual(setQ.controlType, "Edit");
+  assert.strictEqual(setQ.value, "hello'world");
+  const missingVal = resolveWindowsUiaQuery({ action: "setValueAx", role: "textfield", title: "Name" });
+  assert.strictEqual(missingVal.ok, false);
+  assert.strictEqual(missingVal.code, "BAD_AX_VALUE");
+  const toggleQ = resolveWindowsUiaQuery({
+    action: "toggleAx",
+    role: "checkbox",
+    title: "Dark Mode",
+    checked: true
+  });
+  assert.strictEqual(toggleQ.ok, true);
+  assert.strictEqual(toggleQ.mode, "toggle");
+  assert.strictEqual(toggleQ.controlType, "CheckBox");
+  assert.strictEqual(toggleQ.toggleState, 1);
+  const selectQ = resolveWindowsUiaQuery({ action: "selectAx", role: "menuitem", title: "Copy" });
+  assert.strictEqual(selectQ.ok, true);
+  assert.strictEqual(selectQ.mode, "select");
+  assert.strictEqual(selectQ.controlType, "MenuItem");
+  const bad = resolveWindowsUiaQuery({});
+  assert.strictEqual(bad.ok, false);
+  assert.strictEqual(bad.code, "BAD_AX_QUERY");
+  const clickScript = buildWindowsUiaScript("click", q);
+  assert.match(clickScript, /UIAutomationClient/);
+  assert.match(clickScript, /Oracle-UiaEmit/);
+  assert.match(clickScript, /Oracle-UiaClick/);
+  assert.match(clickScript, /AX_CLICKED/);
+  assert.match(clickScript, /AX_HIT/);
+  assert.match(clickScript, /InvokePattern/);
+  assert.match(clickScript, /\$wantType='Button'/);
+  assert.match(clickScript, /ControlType\]::\$wantType/);
+  assert.match(clickScript, /notepad/);
+  const listScript = buildWindowsUiaScript("list", listQ);
+  assert.match(listScript, /\$action='list'/);
+  assert.match(listScript, /if\(\$action -eq 'list'\)\{Oracle-UiaEmit 'AX_DONE'/);
+  const focusScript = buildWindowsUiaScript("focus", focusQ);
+  assert.match(focusScript, /SetFocus/);
+  assert.match(focusScript, /AX_FOCUSED/);
+  const setScript = buildWindowsUiaScript("setvalue", setQ);
+  assert.match(setScript, /ValuePattern/);
+  assert.match(setScript, /AX_SET_VALUE/);
+  assert.match(setScript, /\$setValue='hello''world'/);
+  assert.match(setScript, /\$desiredToggle=-1/);
+  const toggleScript = buildWindowsUiaScript("toggle", toggleQ);
+  assert.match(toggleScript, /TogglePattern/);
+  assert.match(toggleScript, /AX_TOGGLED/);
+  assert.match(toggleScript, /\$desiredToggle=1/);
+  const selectScript = buildWindowsUiaScript("select", selectQ);
+  assert.match(selectScript, /SelectionItemPattern/);
+  assert.match(selectScript, /AX_SELECTED/);
+  const menuScript = buildWindowsUiaScript("menu", menuQ);
+  assert.match(menuScript, /ExpandCollapsePattern/);
+  assert.match(menuScript, /Oracle-UiaExpandMenu/);
+  assert.match(menuScript, /Oracle-UiaFindMenuNamed/);
+  assert.match(menuScript, /ControlType\]::MenuBar/);
+  assert.match(menuScript, /AX_MENU/);
+  assert.match(menuScript, /\$pathSegs=@\('File','Export','PDF'\)/);
+  assert.match(menuScript, /notepad/);
+  assert.match(menuScript, /Oracle-UiaMenuLabel/);
+  const menuClassic = buildWindowsUiaScript("menu", {
+    menu: "File",
+    item: "Save",
+    submenu: "Export"
+  });
+  assert.match(menuClassic, /\$pathSegs=@\('File','Export','Save'\)/);
+  const cmd = buildWindowsUiaPowerShellCommand(clickScript);
+  assert.match(cmd, /^powershell -NoProfile -ExecutionPolicy Bypass -Command /);
+  assert.ok(cmd.includes("UIAutomationClient"));
+  const ok = summarizeWindowsUiaResult(
+    {
+      code: 0,
+      stdout: "AX_HIT\t0\tButton\tSave\t\nAX_CLICKED\t0\tButton\tSave\nAX_DONE\t1\n",
+      stderr: ""
+    },
+    { type: "clickAx", controlType: "Button", title: "Save" }
+  );
+  assert.strictEqual(ok.ok, true);
+  assert.strictEqual(ok.engine, "uia");
+  assert.strictEqual(ok.clicked.role, "Button");
+  assert.strictEqual(ok.clicked.name, "Save");
+  const focused = summarizeWindowsUiaResult(
+    {
+      code: 0,
+      stdout: "AX_HIT\t0\tEdit\tName\t\nAX_FOCUSED\t0\tEdit\tName\nAX_DONE\t1\n",
+      stderr: ""
+    },
+    { type: "focusAx", controlType: "Edit", title: "Name" }
+  );
+  assert.strictEqual(focused.ok, true);
+  assert.strictEqual(focused.focused.name, "Name");
+  assert.strictEqual(focused.engine, "uia");
+  const setOk = summarizeWindowsUiaResult(
+    {
+      code: 0,
+      stdout: "AX_HIT\t0\tEdit\tName\t\nAX_SET_VALUE\t0\tEdit\tName\thello\nAX_DONE\t1\n",
+      stderr: ""
+    },
+    { type: "setValueAx", controlType: "Edit", title: "Name" }
+  );
+  assert.strictEqual(setOk.ok, true);
+  assert.strictEqual(setOk.engine, "uia");
+  assert.strictEqual(setOk.setValue.value, "hello");
+  assert.strictEqual(setOk.chars, 5);
+  const toggleOk = summarizeWindowsUiaResult(
+    {
+      code: 0,
+      stdout: "AX_HIT\t0\tCheckBox\tDark Mode\t\nAX_TOGGLED\t0\tCheckBox\tDark Mode\t1\nAX_DONE\t1\n",
+      stderr: ""
+    },
+    { type: "toggleAx", controlType: "CheckBox", title: "Dark Mode" }
+  );
+  assert.strictEqual(toggleOk.ok, true);
+  assert.strictEqual(toggleOk.engine, "uia");
+  assert.strictEqual(toggleOk.toggled.state, 1);
+  assert.strictEqual(toggleOk.checked, true);
+  const selectOk = summarizeWindowsUiaResult(
+    {
+      code: 0,
+      stdout: "AX_HIT\t0\tMenuItem\tCopy\t\nAX_SELECTED\t0\tMenuItem\tCopy\nAX_DONE\t1\n",
+      stderr: ""
+    },
+    { type: "selectAx", controlType: "MenuItem", title: "Copy" }
+  );
+  assert.strictEqual(selectOk.ok, true);
+  assert.strictEqual(selectOk.engine, "uia");
+  assert.strictEqual(selectOk.selected.name, "Copy");
+  const menuOk = summarizeWindowsUiaResult(
+    {
+      code: 0,
+      stdout: "AX_MENU\tFile\tExport\tPDF\nAX_DONE\t1\n",
+      stderr: ""
+    },
+    {
+      type: "menuAx",
+      menu: "File",
+      item: "PDF",
+      path: ["File", "Export", "PDF"],
+      pathLabel: "File → Export → PDF"
+    }
+  );
+  assert.strictEqual(menuOk.ok, true);
+  assert.strictEqual(menuOk.engine, "uia");
+  assert.strictEqual(menuOk.item, "PDF");
+  assert.deepStrictEqual(menuOk.path, ["File", "Export", "PDF"]);
+  assert.match(menuOk.pathLabel, /File.*Export.*PDF/);
+  const menuFail = summarizeWindowsUiaResult(
+    { code: 1, stdout: "AX_ERROR\tAX_MENU_NOT_FOUND\n", stderr: "" },
+    { type: "menuAx" }
+  );
+  assert.strictEqual(menuFail.ok, false);
+  assert.strictEqual(menuFail.code, "AX_MENU_NOT_FOUND");
+  const setFail = summarizeWindowsUiaResult(
+    { code: 1, stdout: "AX_ERROR\tAX_SET_VALUE_FAILED\n", stderr: "" },
+    { type: "setValueAx" }
+  );
+  assert.strictEqual(setFail.ok, false);
+  assert.strictEqual(setFail.code, "AX_SET_VALUE_FAILED");
+  const listed = summarizeWindowsUiaResult(
+    {
+      code: 0,
+      stdout: "AX_HIT\t0\tButton\tOK\t\nAX_HIT\t1\tButton\tCancel\t\nAX_DONE\t2\n",
+      stderr: ""
+    },
+    { type: "listAx" }
+  );
+  assert.strictEqual(listed.ok, true);
+  assert.strictEqual(listed.total, 2);
+  assert.strictEqual(listed.hits.length, 2);
+  const missing = summarizeWindowsUiaResult(
+    { code: 1, stdout: "AX_ERROR\tAX_NOT_FOUND\n", stderr: "" },
+    { type: "clickAx" }
+  );
+  assert.strictEqual(missing.ok, false);
+  assert.strictEqual(missing.code, "AX_NOT_FOUND");
+  const canceled = summarizeWindowsUiaResult({ canceled: true, code: 130 }, { type: "listAx" });
+  assert.strictEqual(canceled.code, "CANCELED");
+  assert.match(canceled.error, /Windows UIA/);
+  const timed = summarizeWindowsUiaResult({ timedOut: true, code: 124 }, { type: "focusAx" });
+  assert.strictEqual(timed.code, "TIMEOUT");
+});
+
+check("buildMacosMouseJxaScript flips Y and can click", () => {
+  const move = buildMacosMouseJxaScript("moveMouse", 100, 200);
+  assert.match(move, /CGEventCreateMouseEvent/);
+  assert.match(move, /displayH - y/);
+  assert.match(move, /var x = 100/);
+  assert.match(move, /var y = 200/);
+  assert.doesNotMatch(move, /LeftMouseDown/);
+  const click = buildMacosMouseJxaScript("click", 10, 20);
+  assert.match(click, /LeftMouseDown/);
+  assert.match(click, /LeftMouseUp/);
+  const cmd = buildMacosOsascriptCommand(click, "JavaScript");
+  assert.match(cmd, /^osascript -l JavaScript -e /);
+  assert.ok(cmd.includes("CGEventPost"));
+});
+
+check("buildMacosTypeTextScript escapes and maps newlines", () => {
+  const script = buildMacosTypeTextScript('hi "there"\nnext');
+  assert.match(script, /System Events/);
+  assert.match(script, /keystroke "hi \\"there\\"/);
+  assert.match(script, /key code 36/);
+  assert.match(script, /keystroke "next"/);
+  assert.strictEqual(applescriptStringLiteral('a"b'), '"a\\"b"');
+});
+
+check("parseDesktopHotkeyKeys SendKeys + cmd+ style", () => {
+  const ctrlS = parseDesktopHotkeyKeys("^s");
+  assert.strictEqual(ctrlS.error, undefined);
+  assert.strictEqual(ctrlS.modifiers.control, true);
+  assert.strictEqual(ctrlS.key, "s");
+  const cmdShiftS = parseDesktopHotkeyKeys("cmd+shift+s");
+  assert.strictEqual(cmdShiftS.modifiers.command, true);
+  assert.strictEqual(cmdShiftS.modifiers.shift, true);
+  assert.strictEqual(cmdShiftS.key, "s");
+  const enter = parseDesktopHotkeyKeys("{ENTER}");
+  assert.strictEqual(enter.key, "ENTER");
+  assert.strictEqual(parseDesktopHotkeyKeys("").error, "NO_KEYS");
+  const built = buildMacosHotkeyScript("#s");
+  assert.ok(built.script);
+  assert.match(built.script, /keystroke "s"/);
+  assert.match(built.script, /command down/);
+  const f5 = buildMacosHotkeyScript("{F5}");
+  assert.match(f5.script, /key code 96/);
+});
+
+check("summarizeMacosDesktopUiResult cancel/timeout/accessibility/ok", () => {
+  const canceled = summarizeMacosDesktopUiResult({ canceled: true, code: 130 }, { type: "click" });
+  assert.strictEqual(canceled.ok, false);
+  assert.strictEqual(canceled.code, "CANCELED");
+  assert.strictEqual(canceled.type, "click");
+  const timed = summarizeMacosDesktopUiResult({ timedOut: true, code: 124 }, { type: "typeText" });
+  assert.strictEqual(timed.code, "TIMEOUT");
+  assert.ok(isMacosAccessibilityDeniedMessage("osascript is not allowed assistive access."));
+  const denied = summarizeMacosDesktopUiResult(
+    { code: 1, stderr: "System Events got an error: osascript is not allowed assistive access." },
+    { type: "typeText" }
+  );
+  assert.strictEqual(denied.code, "MACOS_ACCESSIBILITY_DENIED");
+  assert.strictEqual(denied.accessibilitySettingsUrl, MACOS_ACCESSIBILITY_SETTINGS_URL);
+  const ok = summarizeMacosDesktopUiResult({ code: 0, stdout: "", stderr: "" }, { type: "moveMouse", x: 1, y: 2 });
+  assert.strictEqual(ok.ok, true);
+  assert.strictEqual(ok.x, 1);
+  const stub = describeMacosAccessibilityDenied("nope");
+  assert.strictEqual(stub.code, "MACOS_ACCESSIBILITY_DENIED");
+  assert.match(stub.error, /detail: nope/);
+});
+
+check("describeScreenshotPermissionGuidance darwin opens Screen Recording", () => {
+  const g = describeScreenshotPermissionGuidance({}, "darwin");
+  assert.strictEqual(g.kind, "macos-screen-recording");
+  assert.strictEqual(g.canOpenSettings, true);
+  assert.strictEqual(g.settingsUrl, MACOS_SCREEN_RECORDING_SETTINGS_URL);
+  assert.match(g.hint, /Screen Recording/i);
+});
+
+check("describeScreenshotPermissionGuidance wayland portal guidance", () => {
+  const g = describeScreenshotPermissionGuidance(
+    { XDG_SESSION_TYPE: "wayland", WAYLAND_DISPLAY: "wayland-0" },
+    "linux"
+  );
+  assert.strictEqual(g.kind, "wayland-portal");
+  assert.strictEqual(g.canOpenSettings, false);
+  assert.strictEqual(g.settingsUrl, "");
+  assert.match(g.hint, /xdg-desktop-portal/i);
+  assert.strictEqual(g.waylandStack, null);
+});
+
+check("summarizeWaylandCaptureStack n/a off Wayland", () => {
+  const s = summarizeWaylandCaptureStack({ wayland: false, sessionType: "x11" });
+  assert.strictEqual(s.applicable, false);
+  assert.strictEqual(s.ready, "n/a");
+  assert.match(s.summary, /X11/i);
+  assert.strictEqual(formatWaylandCaptureStackNote(s), "");
+});
+
+check("summarizeWaylandCaptureStack ready when portal+backend+pipewire", () => {
+  const s = summarizeWaylandCaptureStack({
+    wayland: true,
+    sessionType: "wayland",
+    portal: true,
+    backends: { gnome: true },
+    pipewireSocket: true
+  });
+  assert.strictEqual(s.applicable, true);
+  assert.strictEqual(s.ready, "ok");
+  assert.deepStrictEqual(s.backendsFound, ["gnome"]);
+  assert.strictEqual(s.pipewireOk, true);
+  assert.strictEqual(s.missing.length, 0);
+  assert.match(s.summary, /ready/i);
+  assert.strictEqual(s.chips.length, 3);
+  assert.ok(s.chips.every((c) => c.ok));
+});
+
+check("summarizeWaylandCaptureStack partial missing PipeWire", () => {
+  const s = summarizeWaylandCaptureStack({
+    wayland: true,
+    portal: true,
+    backends: ["wlr", "gtk"],
+    pipewire: false,
+    pipewireSocket: false
+  });
+  assert.strictEqual(s.ready, "partial");
+  assert.deepStrictEqual(s.backendsFound, ["wlr", "gtk"]);
+  assert.deepStrictEqual(s.missing, ["pipewire"]);
+  assert.match(formatWaylandCaptureStackNote(s), /PipeWire/i);
+});
+
+check("summarizeWaylandCaptureStack missing everything", () => {
+  const s = summarizeWaylandCaptureStack({ wayland: true });
+  assert.strictEqual(s.ready, "missing");
+  assert.ok(s.missing.includes("xdg-desktop-portal"));
+  assert.ok(s.missing.includes("portal-backend"));
+  assert.ok(s.missing.includes("pipewire"));
+});
+
+check("describeScreenshotPermissionGuidance includes probed stack note", () => {
+  const stack = summarizeWaylandCaptureStack({
+    wayland: true,
+    portal: true,
+    backends: { kde: true },
+    pipewireCli: true
+  });
+  const g = describeScreenshotPermissionGuidance(
+    { XDG_SESSION_TYPE: "wayland", WAYLAND_DISPLAY: "wayland-0" },
+    "linux",
+    { waylandStack: stack }
+  );
+  assert.strictEqual(g.waylandStack.ready, "ok");
+  assert.match(g.hint, /Stack:/);
+  assert.match(g.hint, /KDE/i);
+});
+
+check("listWaylandPortalBackendIds covers known backends", () => {
+  const ids = listWaylandPortalBackendIds();
+  assert.ok(ids.includes("gnome"));
+  assert.ok(ids.includes("kde"));
+  assert.ok(ids.includes("wlr"));
+  assert.ok(ids.includes("hyprland"));
+  assert.ok(ids.includes("gtk"));
+  assert.strictEqual(WAYLAND_PORTAL_BACKENDS.length, ids.length);
+});
+
+check("enrichScreenshotError appends stack note when provided", () => {
+  const stack = summarizeWaylandCaptureStack({
+    wayland: true,
+    portal: false,
+    backends: {},
+    pipewireSocket: true
+  });
+  const err = enrichScreenshotError(
+    "BLANK_SCREEN",
+    "denied",
+    { XDG_SESSION_TYPE: "wayland", WAYLAND_DISPLAY: "wayland-0" },
+    "linux",
+    { waylandStack: stack }
+  );
+  assert.match(err.message, /WAYLAND_SCREEN_CAPTURE/);
+  assert.match(err.message, /Stack:/);
+  assert.match(err.message, /xdg-desktop-portal/);
+  assert.strictEqual(err.waylandStack.ready, "partial");
+});
+
+check("extractScreenshotErrorCore strips enrichment suffixes", () => {
+  const core = extractScreenshotErrorCore(
+    "BLANK_SCREEN | denied | session=wayland | WAYLAND_SCREEN_CAPTURE: long hint Stack: missing portal"
+  );
+  assert.strictEqual(core, "BLANK_SCREEN | denied | session=wayland");
+  assert.strictEqual(extractScreenshotErrorCore("plain failure"), "plain failure");
+});
+
+check("extractEmbeddedWaylandStackNote reads Stack segment", () => {
+  const note = extractEmbeddedWaylandStackNote(
+    "BLANK_SCREEN | session=wayland | WAYLAND_SCREEN_CAPTURE: grant portal. Stack: Wayland capture incomplete — missing xdg-desktop-portal"
+  );
+  assert.match(note, /missing xdg-desktop-portal/);
+  assert.strictEqual(extractEmbeddedWaylandStackNote("no stack here"), "");
+});
+
+check("resolveScreenshotWaylandStackNote prefers embedded then live stack", () => {
+  const embedded = resolveScreenshotWaylandStackNote(
+    "ERR | WAYLAND_SCREEN_CAPTURE: hint Stack: from-error",
+    { waylandStack: summarizeWaylandCaptureStack({ wayland: true, portal: true, backends: ["gnome"], pipewireSocket: true }) }
+  );
+  assert.strictEqual(embedded, "from-error");
+
+  const live = resolveScreenshotWaylandStackNote("BLANK_SCREEN | DENIED", {
+    waylandStack: summarizeWaylandCaptureStack({
+      wayland: true,
+      portal: true,
+      backends: {},
+      pipewireSocket: false
+    })
+  });
+  assert.match(live, /missing/);
+  assert.match(live, /portal-backend|pipewire/i);
+
+  const summaryOnly = resolveScreenshotWaylandStackNote("BLANK_SCREEN", {
+    waylandCaptureSummary: "summary-from-env"
+  });
+  assert.strictEqual(summaryOnly, "summary-from-env");
+});
+
+check("describeScreenshotFailureToast surfaces stack in wayland toast", () => {
+  const stack = summarizeWaylandCaptureStack({
+    wayland: true,
+    portal: false,
+    backends: {},
+    pipewireSocket: false
+  });
+  const toast = describeScreenshotFailureToast(
+    "BLANK_SCREEN | session=wayland | WAYLAND_SCREEN_CAPTURE: allow share",
+    { waylandHint: "HINT", waylandStack: stack }
+  );
+  assert.strictEqual(toast.kind, "wayland");
+  assert.match(toast.toast, /^BLANK_SCREEN \| session=wayland — HINT · Stack:/);
+  assert.match(toast.stackNote, /missing/);
+  assert.match(toast.toast, /Stack:/);
+  assert.strictEqual(toast.offerRecheck, true);
+
+  const mac = describeScreenshotFailureToast("MACOS_CLI_FAILED | MACOS_SCREEN_CAPTURE: grant", {
+    macosHint: "MAC_HINT"
+  });
+  assert.strictEqual(mac.kind, "macos");
+  assert.match(mac.toast, /MAC_HINT/);
+  assert.strictEqual(mac.stackNote, "");
+  assert.strictEqual(mac.offerRecheck, false);
+});
+
+check("summarizeScreenshotFailure returns IPC-shaped payload with stack", () => {
+  const stack = summarizeWaylandCaptureStack({
+    wayland: true,
+    portal: true,
+    backends: ["wlr"],
+    pipewireSocket: true
+  });
+  const err = enrichScreenshotError(
+    "NO_SCREEN_SOURCE",
+    "none",
+    { XDG_SESSION_TYPE: "wayland", WAYLAND_DISPLAY: "wayland-0" },
+    "linux",
+    { waylandStack: stack }
+  );
+  const payload = summarizeScreenshotFailure(err);
+  assert.strictEqual(payload.ok, false);
+  assert.strictEqual(payload.code, "NO_SCREEN_SOURCE");
+  assert.ok(payload.error);
+  assert.strictEqual(payload.kind, "wayland");
+  assert.strictEqual(payload.offerRecheck, true);
+  assert.ok(payload.waylandStack);
+  assert.strictEqual(payload.waylandStack.ready, "ok");
+  assert.match(payload.stackNote, /ready/i);
+});
+
+check("shouldOfferWaylandPortalRecheck / nextShotFailOffer gate workspace actions", () => {
+  assert.strictEqual(shouldOfferWaylandPortalRecheck(null), false);
+  assert.strictEqual(shouldOfferWaylandPortalRecheck("macos"), false);
+  assert.strictEqual(shouldOfferWaylandPortalRecheck("wayland"), true);
+  assert.strictEqual(shouldOfferWaylandPortalRecheck({ kind: "other" }), false);
+  assert.strictEqual(shouldOfferWaylandPortalRecheck({ kind: "wayland" }), true);
+  assert.strictEqual(shouldOfferWaylandPortalRecheck({ offerRecheck: true }), true);
+
+  assert.strictEqual(nextShotFailOffer({ kind: "macos" }), null);
+  const offer = nextShotFailOffer({ kind: "wayland", stackNote: "missing portal", offerRecheck: true });
+  assert.deepStrictEqual(offer, {
+    kind: "wayland",
+    stackNote: "missing portal",
+    offerRecheck: true
+  });
+
+  const actions = describeWorkspaceShotFailActions(offer, {
+    recheckLabel: "RECHECK",
+    retryLabel: "RETRY"
+  });
+  assert.strictEqual(actions.show, true);
+  assert.strictEqual(actions.kind, "wayland");
+  assert.strictEqual(actions.recheckLabel, "RECHECK");
+  assert.strictEqual(actions.retryLabel, "RETRY");
+  assert.strictEqual(actions.stackNote, "missing portal");
+
+  assert.strictEqual(describeWorkspaceShotFailActions(null).show, false);
+});
+
+check("refreshShotFailOfferFromEnv updates sticky stackNote from envInfo", () => {
+  const before = nextShotFailOffer({ kind: "wayland", stackNote: "old", offerRecheck: true });
+  const stack = summarizeWaylandCaptureStack({
+    wayland: true,
+    portal: true,
+    backends: ["gnome"],
+    pipewireSocket: true
+  });
+  const refreshed = refreshShotFailOfferFromEnv(before, {
+    waylandCapture: stack,
+    waylandCaptureSummary: stack.summary
+  });
+  assert.ok(refreshed);
+  assert.strictEqual(refreshed.kind, "wayland");
+  assert.strictEqual(refreshed.offerRecheck, true);
+  assert.match(refreshed.stackNote, /ready/i);
+  assert.strictEqual(refreshShotFailOfferFromEnv(null, { waylandCapture: stack }), null);
+});
+
+check("resolveWorkspaceStatusUpdate clears sticky offer on unrelated status", () => {
+  const offer = nextShotFailOffer({ kind: "wayland", stackNote: "missing portal", offerRecheck: true });
+  const cleared = resolveWorkspaceStatusUpdate(offer, "Archivo abierto");
+  assert.strictEqual(cleared.status, "Archivo abierto");
+  assert.strictEqual(cleared.shotFailOffer, null);
+  assert.strictEqual(nextWorkspaceShotFailOffer(offer, {}), null);
+  assert.strictEqual(nextWorkspaceShotFailOffer(offer, { clearShotFailOffer: true }), null);
+
+  const kept = resolveWorkspaceStatusUpdate(offer, "Recheck…", { keepShotFailOffer: true });
+  assert.strictEqual(kept.status, "Recheck…");
+  assert.deepStrictEqual(kept.shotFailOffer, offer);
+
+  const setOffer = resolveWorkspaceStatusUpdate(null, "WAYLAND fail toast", {
+    shotFailOffer: { kind: "wayland", stackNote: "partial", offerRecheck: true }
+  });
+  assert.strictEqual(setOffer.status, "WAYLAND fail toast");
+  assert.deepStrictEqual(setOffer.shotFailOffer, {
+    kind: "wayland",
+    stackNote: "partial",
+    offerRecheck: true
+  });
+
+  const explicitNull = resolveWorkspaceStatusUpdate(offer, "Captura lista", { shotFailOffer: null });
+  assert.strictEqual(explicitNull.shotFailOffer, null);
+  assert.strictEqual(resolveWorkspaceStatusUpdate(offer, null).status, "");
+});
+
+if (failed) {
+  console.error("desktop helpers check FAILED (" + failed + ")");
+  process.exit(1);
+}
+console.log("desktop helpers OK");
