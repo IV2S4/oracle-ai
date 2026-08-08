@@ -64,6 +64,8 @@ const {
   YDOTOOL_SOCKET_WAIT_MAX_MS,
   YDOTOOL_SOCKET_WAIT_MIN_MS,
   YDOTOOL_SOCKET_WAIT_INTERVAL_DEFAULT_MS,
+  YDOTOOL_SOCKET_WAIT_INTERVAL_MIN_MS,
+  YDOTOOL_SOCKET_WAIT_INTERVAL_MAX_MS,
   YDOTOOL_SOCKET_WAIT_MAX_ATTEMPTS,
   listYdotoolSocketCandidates,
   parseSystemctlShowOutput,
@@ -76,6 +78,9 @@ const {
   normalizeYdotoolSocketWaitBudgetMs,
   formatYdotoolSocketWaitBudgetLabel,
   pickYdotoolSocketWaitTimeoutMs,
+  normalizeYdotoolSocketWaitIntervalMs,
+  formatYdotoolSocketWaitIntervalLabel,
+  pickYdotoolSocketWaitIntervalMs,
   resolveYdotoolSocketWaitOptsFromBudget,
   resolveYdotoolSocketWaitOptions,
   summarizeYdotoolSocketWait,
@@ -1329,12 +1334,55 @@ check("ydotool socket wait budget normalize + pick + fromBudget", () => {
   assert.strictEqual(fromCustom.wait, true);
   assert.strictEqual(fromCustom.timeoutMs, 7500);
   assert.strictEqual(fromCustom.intervalMs, 500);
+
+  const fromAlias = resolveYdotoolSocketWaitOptsFromBudget(4000, {
+    pollIntervalMs: 1000
+  });
+  assert.strictEqual(fromAlias.intervalMs, 1000);
+});
+
+check("ydotool socket wait interval normalize + pick + label", () => {
+  assert.strictEqual(
+    normalizeYdotoolSocketWaitIntervalMs(undefined),
+    YDOTOOL_SOCKET_WAIT_INTERVAL_DEFAULT_MS
+  );
+  assert.strictEqual(
+    normalizeYdotoolSocketWaitIntervalMs("bogus"),
+    YDOTOOL_SOCKET_WAIT_INTERVAL_DEFAULT_MS
+  );
+  assert.strictEqual(
+    normalizeYdotoolSocketWaitIntervalMs(1),
+    YDOTOOL_SOCKET_WAIT_INTERVAL_MIN_MS
+  );
+  assert.strictEqual(
+    normalizeYdotoolSocketWaitIntervalMs(999999),
+    YDOTOOL_SOCKET_WAIT_INTERVAL_MAX_MS
+  );
+  assert.strictEqual(normalizeYdotoolSocketWaitIntervalMs(500), 500);
+  assert.strictEqual(formatYdotoolSocketWaitIntervalLabel(250), "250ms");
+  assert.strictEqual(formatYdotoolSocketWaitIntervalLabel(1000), "1s");
+  assert.strictEqual(formatYdotoolSocketWaitIntervalLabel(1500), "1.5s");
+
+  assert.strictEqual(pickYdotoolSocketWaitIntervalMs({}), undefined);
+  assert.strictEqual(pickYdotoolSocketWaitIntervalMs({ intervalMs: 400 }), 400);
+  assert.strictEqual(pickYdotoolSocketWaitIntervalMs({ pollIntervalMs: 800 }), 800);
+  assert.strictEqual(pickYdotoolSocketWaitIntervalMs({ socketWaitIntervalMs: 1200 }), 1200);
+  assert.strictEqual(
+    pickYdotoolSocketWaitIntervalMs({ ydotoolSocketWaitIntervalMs: 1800 }),
+    1800
+  );
+  assert.strictEqual(
+    pickYdotoolSocketWaitIntervalMs({ intervalMs: 1 }),
+    YDOTOOL_SOCKET_WAIT_INTERVAL_MIN_MS
+  );
 });
 
 check("ydotool socket wait options + summarize", () => {
   assert.ok(YDOTOOL_SOCKET_WAIT_DEFAULT_MS >= 1000);
   assert.ok(YDOTOOL_SOCKET_WAIT_MAX_MS >= YDOTOOL_SOCKET_WAIT_DEFAULT_MS);
   assert.ok(YDOTOOL_SOCKET_WAIT_INTERVAL_DEFAULT_MS >= 50);
+  assert.ok(YDOTOOL_SOCKET_WAIT_INTERVAL_MIN_MS >= 50);
+  assert.ok(YDOTOOL_SOCKET_WAIT_INTERVAL_MAX_MS >= YDOTOOL_SOCKET_WAIT_INTERVAL_DEFAULT_MS);
   assert.ok(YDOTOOL_SOCKET_WAIT_MAX_ATTEMPTS >= 4);
 
   const defaults = resolveYdotoolSocketWaitOptions();

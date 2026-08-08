@@ -76,8 +76,13 @@ const {
   waitForYdotoolSocketReady,
   YDOTOOL_SOCKET_WAIT_DEFAULT_MS,
   YDOTOOL_SOCKET_WAIT_MAX_MS,
+  YDOTOOL_SOCKET_WAIT_INTERVAL_DEFAULT_MS,
+  YDOTOOL_SOCKET_WAIT_INTERVAL_MIN_MS,
+  YDOTOOL_SOCKET_WAIT_INTERVAL_MAX_MS,
   normalizeYdotoolSocketWaitBudgetMs,
   pickYdotoolSocketWaitTimeoutMs,
+  normalizeYdotoolSocketWaitIntervalMs,
+  pickYdotoolSocketWaitIntervalMs,
   resolveYdotoolSocketWaitOptsFromBudget,
   canRestartYdotooldSystemdUnit,
   canEnableNowYdotooldSystemdUnit,
@@ -309,15 +314,20 @@ function cancelAllTrackedExecs() {
  * After systemctl restart/enable --now, poll ydotoolStack until the ydotoold
  * socket appears (or the wait budget expires). Stop/cancelExec aborts the wait.
  * Accepts Settings/agent budget via timeoutMs / socketWaitMs / waitMs /
- * ydotoolSocketWaitMs (0 = skip wait / probe once).
+ * ydotoolSocketWaitMs (0 = skip wait / probe once) and poll interval via
+ * intervalMs / pollIntervalMs / socketWaitIntervalMs / ydotoolSocketWaitIntervalMs.
  */
 async function probeYdotoolStackAfterDaemonChange(opts = {}) {
   ydotoolSocketWaitCanceled = false;
   const picked = pickYdotoolSocketWaitTimeoutMs(opts);
+  const pickedInterval = pickYdotoolSocketWaitIntervalMs(opts);
   const budgetOpts = resolveYdotoolSocketWaitOptsFromBudget(
     picked != null ? picked : YDOTOOL_SOCKET_WAIT_DEFAULT_MS,
     {
-      intervalMs: opts.intervalMs,
+      intervalMs: pickedInterval != null ? pickedInterval : opts.intervalMs,
+      pollIntervalMs: opts.pollIntervalMs,
+      socketWaitIntervalMs: opts.socketWaitIntervalMs,
+      ydotoolSocketWaitIntervalMs: opts.ydotoolSocketWaitIntervalMs,
       maxAttempts: opts.maxAttempts,
       wait: opts.wait
     }
@@ -3241,7 +3251,7 @@ const ORACLE_BUILTIN_MCP_TOOLS = [
   { name: "git_commit", description: "Commit git (Full Access; stagedOnly omite add -A; amend=true → --amend; noEdit con amend; AMEND_PUBLISHED si HEAD ya esta en upstream (usa forceAmend solo con OK del usuario); errores tipados NO_STAGED/AMEND_NOOP/AMEND_PUBLISHED/NOTHING_TO_COMMIT; sin push)", server: "oracle-builtin" },
   { name: "git_stash", description: "git stash list/show/push/pop/apply/drop/branch/rename (mutaciones: Full Access; apply/pop restoreIndex=--index; branch=stash branch; rename=store+drop; sin push remoto)", server: "oracle-builtin" },
   { name: "cancel_exec", description: "Cancelar comandos locales en curso", server: "oracle-builtin" },
-  { name: "desktop_action", description: "Control de escritorio (Full Access; openPath/openUrl/wait + restartYdotoold(confirm:true, optional timeoutMs/socketWaitMs 0-15000) + enableYdotoold(confirm:true, inactive/not-enabled, optional timeoutMs/socketWaitMs) Linux systemd --user + moveMouse/click/typeText/hotkey en Windows/macOS/Linux(xdotool X11/XWayland; wtype/ydotool en Wayland; ydotool también moveMouse/click); clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx Windows UIA + macOS AX; menuAx nested path via ExpandCollapse/AX; macOS requiere Accessibility; Linux mouse: xdotool+DISPLAY o ydotool+ydotoold; teclado Wayland: wtype/ydotool)", server: "oracle-builtin" },
+  { name: "desktop_action", description: "Control de escritorio (Full Access; openPath/openUrl/wait + restartYdotoold(confirm:true, optional timeoutMs/socketWaitMs 0-15000 + intervalMs/pollIntervalMs 50-2000) + enableYdotoold(confirm:true, inactive/not-enabled, optional timeoutMs/socketWaitMs + intervalMs) Linux systemd --user + moveMouse/click/typeText/hotkey en Windows/macOS/Linux(xdotool X11/XWayland; wtype/ydotool en Wayland; ydotool también moveMouse/click); clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx Windows UIA + macOS AX; menuAx nested path via ExpandCollapse/AX; macOS requiere Accessibility; Linux mouse: xdotool+DISPLAY o ydotool+ydotoold; teclado Wayland: wtype/ydotool)", server: "oracle-builtin" },
   { name: "open_preview", description: "Servir carpeta estatica y abrir navegador", server: "oracle-builtin" },
   { name: "http_request", description: "HTTP GET/POST generico con timeout + cancel (Stop)", server: "oracle-builtin" },
   { name: "download_file", description: "Descargar URL al workspace (Full Access)", server: "oracle-builtin" },
@@ -3302,7 +3312,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.76",
+          version: "2.9.77",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -3664,7 +3674,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.76",
+      version: "2.9.77",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,
@@ -4115,7 +4125,13 @@ ipcMain.handle("system:envInfo", async () => {
       : "",
     ydotoolSocketWaitDefaultMs: YDOTOOL_SOCKET_WAIT_DEFAULT_MS,
     ydotoolSocketWaitMaxMs: YDOTOOL_SOCKET_WAIT_MAX_MS,
-    ydotoolSocketWaitMs: normalizeYdotoolSocketWaitBudgetMs(YDOTOOL_SOCKET_WAIT_DEFAULT_MS)
+    ydotoolSocketWaitMs: normalizeYdotoolSocketWaitBudgetMs(YDOTOOL_SOCKET_WAIT_DEFAULT_MS),
+    ydotoolSocketWaitIntervalDefaultMs: YDOTOOL_SOCKET_WAIT_INTERVAL_DEFAULT_MS,
+    ydotoolSocketWaitIntervalMinMs: YDOTOOL_SOCKET_WAIT_INTERVAL_MIN_MS,
+    ydotoolSocketWaitIntervalMaxMs: YDOTOOL_SOCKET_WAIT_INTERVAL_MAX_MS,
+    ydotoolSocketWaitIntervalMs: normalizeYdotoolSocketWaitIntervalMs(
+      YDOTOOL_SOCKET_WAIT_INTERVAL_DEFAULT_MS
+    )
   };
 });
 
