@@ -68,9 +68,12 @@ const {
   summarizeYdotoolStack,
   formatYdotoolStackNote,
   canRestartYdotooldSystemdUnit,
+  canEnableNowYdotooldSystemdUnit,
   resolveYdotooldSystemdRestartUnit,
   buildYdotooldSystemdRestartCommand,
   summarizeYdotooldSystemdRestartResult,
+  buildYdotooldSystemdEnableNowCommand,
+  summarizeYdotooldSystemdEnableNowResult,
   linuxDesktopUiHint,
   isLinuxDesktopKeyboardAction,
   isLinuxDesktopMouseAction,
@@ -1056,6 +1059,140 @@ check("ydotoold systemd restart helpers (unit resolve + confirm + summarize)", (
   assert.match(failedRestart.hint, /journalctl --user -u ydotoold/);
 
   const canceled = summarizeYdotooldSystemdRestartResult({ canceled: true, code: 130 }, {
+    linux: true,
+    confirm: true,
+    systemctl: true,
+    unit: "ydotool.service"
+  });
+  assert.strictEqual(canceled.error, "CANCELED");
+  assert.strictEqual(canceled.unit, "ydotool.service");
+});
+
+check("ydotoold systemd enable --now helpers", () => {
+  const enableBuilt = buildYdotooldSystemdEnableNowCommand("ydotoold");
+  assert.strictEqual(enableBuilt.ok, true);
+  assert.deepStrictEqual(enableBuilt.args, ["--user", "enable", "--now", "ydotoold.service"]);
+  assert.match(enableBuilt.command, /systemctl --user enable --now ydotoold\.service/);
+  const badEnable = buildYdotooldSystemdEnableNowCommand("not-a-unit.service");
+  assert.strictEqual(badEnable.ok, false);
+  assert.strictEqual(badEnable.error, "YDOTOOLD_UNIT_UNKNOWN");
+
+  const activeEnabled = summarizeYdotooldSystemdUnit({
+    systemctl: true,
+    busOk: true,
+    unit: "ydotoold.service",
+    loadState: "loaded",
+    activeState: "active",
+    subState: "running",
+    unitFileState: "enabled"
+  });
+  assert.strictEqual(canEnableNowYdotooldSystemdUnit(activeEnabled), false);
+  assert.strictEqual(canRestartYdotooldSystemdUnit(activeEnabled), true);
+
+  const inactiveDisabled = summarizeYdotooldSystemdUnit({
+    systemctl: true,
+    busOk: true,
+    unit: "ydotoold.service",
+    loadState: "loaded",
+    activeState: "inactive",
+    subState: "dead",
+    unitFileState: "disabled"
+  });
+  assert.strictEqual(canEnableNowYdotooldSystemdUnit(inactiveDisabled), true);
+  assert.strictEqual(canRestartYdotooldSystemdUnit(inactiveDisabled), true);
+  assert.match(inactiveDisabled.hint, /systemctl --user enable --now ydotoold/);
+
+  const activeDisabled = summarizeYdotooldSystemdUnit({
+    systemctl: true,
+    busOk: true,
+    unit: "ydotoold.service",
+    loadState: "loaded",
+    activeState: "active",
+    subState: "running",
+    unitFileState: "disabled"
+  });
+  assert.strictEqual(canEnableNowYdotooldSystemdUnit(activeDisabled), true);
+
+  const inactiveEnabled = summarizeYdotooldSystemdUnit({
+    systemctl: true,
+    busOk: true,
+    unit: "ydotool.service",
+    loadState: "loaded",
+    activeState: "inactive",
+    subState: "dead",
+    unitFileState: "enabled"
+  });
+  assert.strictEqual(canEnableNowYdotooldSystemdUnit(inactiveEnabled), true);
+
+  assert.strictEqual(canEnableNowYdotooldSystemdUnit({ systemctl: false }), false);
+  assert.strictEqual(canEnableNowYdotooldSystemdUnit({
+    systemctl: true,
+    busOk: true,
+    notFound: true,
+    unit: "ydotoold.service"
+  }), false);
+
+  const needConfirm = summarizeYdotooldSystemdEnableNowResult({ code: 0 }, {
+    linux: true,
+    confirm: false,
+    unit: "ydotoold.service"
+  });
+  assert.strictEqual(needConfirm.ok, false);
+  assert.strictEqual(needConfirm.error, "CONFIRM_REQUIRED");
+
+  const unsupported = summarizeYdotooldSystemdEnableNowResult({ code: 0 }, {
+    platform: "darwin",
+    confirm: true,
+    unit: "ydotoold.service"
+  });
+  assert.strictEqual(unsupported.ok, false);
+  assert.strictEqual(unsupported.error, "YDOTOOLD_ENABLE_UNSUPPORTED");
+
+  const noCtl = summarizeYdotooldSystemdEnableNowResult({}, {
+    linux: true,
+    confirm: true,
+    systemctl: false,
+    unit: "ydotoold.service"
+  });
+  assert.strictEqual(noCtl.error, "SYSTEMCTL_MISSING");
+
+  const ok = summarizeYdotooldSystemdEnableNowResult({ code: 0, stdout: "Created symlink" }, {
+    linux: true,
+    confirm: true,
+    systemctl: true,
+    unit: "ydotoold.service",
+    ydotoolStack: summarizeYdotoolStack({
+      linux: true,
+      ydotool: true,
+      ydotoold: true,
+      socket: true,
+      socketPath: "/tmp/.ydotool_socket",
+      uinputDevice: true,
+      uinputAccessible: true,
+      inInputGroup: true,
+      systemd: activeEnabled
+    })
+  });
+  assert.strictEqual(ok.ok, true);
+  assert.strictEqual(ok.action, "enableYdotoold");
+  assert.strictEqual(ok.unit, "ydotoold.service");
+  assert.match(ok.hint, /Enabled and started systemd --user ydotoold\.service/i);
+  assert.match(ok.hint, /Stack:/i);
+
+  const failedEnable = summarizeYdotooldSystemdEnableNowResult({
+    code: 1,
+    stderr: "Failed to enable unit: Access denied"
+  }, {
+    linux: true,
+    confirm: true,
+    systemctl: true,
+    unit: "ydotoold.service"
+  });
+  assert.strictEqual(failedEnable.ok, false);
+  assert.match(failedEnable.error, /ENABLE_FAILED|Access denied/i);
+  assert.match(failedEnable.hint, /journalctl --user -u ydotoold/);
+
+  const canceled = summarizeYdotooldSystemdEnableNowResult({ canceled: true, code: 130 }, {
     linux: true,
     confirm: true,
     systemctl: true,
