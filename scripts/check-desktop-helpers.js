@@ -124,6 +124,13 @@ const {
   desktopMouseDisplayTargetPreferenceMatches,
   applyDesktopMouseDisplayTargetDefault,
   summarizeDesktopMouseDisplayTargetPreference,
+  DESKTOP_MOUSE_BUTTON_DEFAULT,
+  hasExplicitDesktopMouseButton,
+  desktopMouseActionImpliesButton,
+  normalizeDesktopMouseButtonPreference,
+  formatDesktopMouseButtonLabel,
+  applyDesktopMouseButtonDefault,
+  summarizeDesktopMouseButtonPreference,
   summarizeDesktopRectUnion,
   pickDesktopMouseClampBounds,
   normalizeDesktopMouseButton,
@@ -1404,6 +1411,91 @@ check("Settings display target preference / apply default", () => {
   assert.strictEqual(resolved.ok, true);
   assert.strictEqual(resolved.targeted, true);
   assert.strictEqual(resolved.display && resolved.display.primary, true);
+});
+
+check("persisted Settings mouse button default helpers", () => {
+  assert.strictEqual(DESKTOP_MOUSE_BUTTON_DEFAULT, "left");
+  assert.strictEqual(normalizeDesktopMouseButtonPreference(undefined), "left");
+  assert.strictEqual(normalizeDesktopMouseButtonPreference(""), "left");
+  assert.strictEqual(normalizeDesktopMouseButtonPreference("right"), "right");
+  assert.strictEqual(normalizeDesktopMouseButtonPreference("rmb"), "right");
+  assert.strictEqual(normalizeDesktopMouseButtonPreference("middle"), "middle");
+  assert.strictEqual(normalizeDesktopMouseButtonPreference("x1"), "back");
+  assert.strictEqual(normalizeDesktopMouseButtonPreference("x2"), "forward");
+  assert.strictEqual(normalizeDesktopMouseButtonPreference("banana"), "left");
+  assert.strictEqual(formatDesktopMouseButtonLabel("left"), "left (primary)");
+  assert.strictEqual(formatDesktopMouseButtonLabel("right"), "right (secondary)");
+  assert.strictEqual(formatDesktopMouseButtonLabel("middle"), "middle (wheel)");
+  assert.strictEqual(formatDesktopMouseButtonLabel("back"), "back (X1)");
+  assert.strictEqual(formatDesktopMouseButtonLabel("forward"), "forward (X2)");
+  assert.strictEqual(hasExplicitDesktopMouseButton({}), false);
+  assert.strictEqual(hasExplicitDesktopMouseButton({ button: "right" }), true);
+  assert.strictEqual(hasExplicitDesktopMouseButton({ mouseButton: "left" }), true);
+  assert.strictEqual(hasExplicitDesktopMouseButton({ btn: "" }), false);
+  assert.strictEqual(desktopMouseActionImpliesButton("rightClick"), true);
+  assert.strictEqual(desktopMouseActionImpliesButton("middleClick"), true);
+  assert.strictEqual(desktopMouseActionImpliesButton("backClick"), true);
+  assert.strictEqual(desktopMouseActionImpliesButton("forwardClick"), true);
+  assert.strictEqual(desktopMouseActionImpliesButton("touchClick"), true);
+  assert.strictEqual(desktopMouseActionImpliesButton("penClick"), true);
+  assert.strictEqual(desktopMouseActionImpliesButton("click"), false);
+  assert.strictEqual(desktopMouseActionImpliesButton("doubleClick"), false);
+  assert.strictEqual(desktopMouseActionImpliesButton("drag"), false);
+  const appliedRight = applyDesktopMouseButtonDefault({ action: "click", x: 1, y: 2 }, "right");
+  assert.strictEqual(appliedRight.button, "right");
+  const appliedKeep = applyDesktopMouseButtonDefault(
+    { action: "click", button: "middle", x: 1, y: 2 },
+    "right"
+  );
+  assert.strictEqual(appliedKeep.button, "middle");
+  const appliedAlias = applyDesktopMouseButtonDefault({ action: "rightClick", x: 1, y: 2 }, "back");
+  assert.strictEqual(appliedAlias.button, undefined);
+  const appliedDrag = applyDesktopMouseButtonDefault({ action: "drag", x: 1, y: 2, toX: 3, toY: 4 }, "forward");
+  assert.strictEqual(appliedDrag.button, "forward");
+  const appliedType = applyDesktopMouseButtonDefault({ x: 1, y: 2 }, "right", "click");
+  assert.strictEqual(appliedType.button, "right");
+  const appliedTypeAlias = applyDesktopMouseButtonDefault({ x: 1, y: 2 }, "right", "middleClick");
+  assert.strictEqual(appliedTypeAlias.button, undefined);
+  const sumRight = summarizeDesktopMouseButtonPreference("rmb");
+  assert.strictEqual(sumRight.ok, true);
+  assert.strictEqual(sumRight.desktopMouseButton, "right");
+  assert.strictEqual(sumRight.desktopMouseButtonDefault, "left");
+  assert.strictEqual(sumRight.label, "right (secondary)");
+  const sumBad = summarizeDesktopMouseButtonPreference("nope");
+  assert.strictEqual(sumBad.desktopMouseButton, "left");
+  // MCP/main apply path: preference fills omitted button
+  const mcpApplied = applyDesktopMouseButtonDefault(
+    { action: "click", x: 10, y: 20 },
+    sumRight.desktopMouseButton
+  );
+  assert.strictEqual(mcpApplied.button, "right");
+  // Explicit MCP opt still wins
+  const mcpExplicit = applyDesktopMouseButtonDefault(
+    { action: "click", button: "left" },
+    sumRight.desktopMouseButton
+  );
+  assert.strictEqual(mcpExplicit.button, "left");
+  // Combined with other preference applies
+  let combo = applyDesktopMouseClampRegionDefault({ action: "click", x: 5, y: 6 }, "workArea");
+  combo = applyDesktopMouseScreenClampDefault(combo, "reject");
+  combo = applyDesktopMouseDisplayTargetDefault(combo, "primary");
+  combo = applyDesktopMouseButtonDefault(combo, "middle");
+  assert.strictEqual(combo.clampRegion, "workArea");
+  assert.strictEqual(combo.screenClamp, "reject");
+  assert.strictEqual(combo.display, "primary");
+  assert.strictEqual(combo.button, "middle");
+  // resolveDesktopMouseClickOptions respects applied preference
+  const resolved = resolveDesktopMouseClickOptions("click", mcpApplied);
+  assert.strictEqual(resolved.ok, true);
+  assert.strictEqual(resolved.button, "right");
+  assert.strictEqual(resolved.buttonExplicit, true);
+  // rightClick still wins over Settings preference when applied via type arg
+  const rightResolved = resolveDesktopMouseClickOptions(
+    "rightClick",
+    applyDesktopMouseButtonDefault({ x: 1, y: 2 }, "middle", "rightClick")
+  );
+  assert.strictEqual(rightResolved.ok, true);
+  assert.strictEqual(rightResolved.button, "right");
 });
 
 check("workArea clamp region / usable bounds targeting", () => {
