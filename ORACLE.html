@@ -866,7 +866,7 @@ body{
 
   function detectLang() { try { var n = (navigator.language || "es").slice(0, 2).toLowerCase(); for (var i = 0; i < LANGS.length; i++) if (LANGS[i].code === n) return n; return "es"; } catch (e) { return "es"; } }
 
-  var ORACLE_FALLBACK_VERSION = "2.9.60";
+  var ORACLE_FALLBACK_VERSION = "2.9.66";
   var activeProviderAbort = null;
   var LOCAL_PROBE_DEBOUNCE_MS = 450;
   var LOCAL_PROBE_AGE_TICK_MS = 1000;
@@ -4013,9 +4013,7 @@ body{
               lines.push("desktopAction error: " + daErr);
             } else {
               var daOk = "desktopAction OK: " + (a.action || "");
-              if (da.path) daOk += " " + da.path;
-              else if (da.url) daOk += " " + da.url;
-              else if (da.menu || a.action === "menuAx") {
+              if (da.menu || a.action === "menuAx") {
                 var menuMeta = da.menu && typeof da.menu === "object" ? da.menu : null;
                 var menuPath = (menuMeta && menuMeta.path) || da.path || null;
                 var menuLabel = (menuMeta && menuMeta.pathLabel) || da.pathLabel || "";
@@ -4035,7 +4033,9 @@ body{
                   menuLabel = bits.join(" → ");
                 }
                 daOk += " menu " + (menuLabel ? menuLabel.split(" → ").map(function (s) { return "\"" + s + "\""; }).join(" → ") : "(path)");
-              } else if (da.clicked || da.focused || da.setValue || da.toggled || da.selected || (da.hits && da.hits.length) || da.total != null && (a.action === "clickAx" || a.action === "listAx" || a.action === "focusAx" || a.action === "setValueAx" || a.action === "toggleAx" || a.action === "selectAx")) {
+              } else if (typeof da.path === "string" && da.path) daOk += " " + da.path;
+              else if (da.url) daOk += " " + da.url;
+              else if (da.clicked || da.focused || da.setValue || da.toggled || da.selected || (da.hits && da.hits.length) || da.total != null && (a.action === "clickAx" || a.action === "listAx" || a.action === "focusAx" || a.action === "setValueAx" || a.action === "toggleAx" || a.action === "selectAx")) {
                 var axMeta = da.clicked || da.focused || da.setValue || da.toggled || da.selected || null;
                 if (axMeta) {
                   daOk += (da.engine === "uia" ? " UIA @" : " AX @") + (axMeta.index != null ? axMeta.index : da.index) + " " + (axMeta.role || da.role || "") + " \"" + (axMeta.name || da.name || "") + "\"";

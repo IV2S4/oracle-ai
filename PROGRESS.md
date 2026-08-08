@@ -50,18 +50,17 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Screenshot failure toast | Workspace status + agent lines include **portal/PipeWire stack note** (embedded Stack: / live `waylandCapture` / summary) |
 | Workspace Wayland fail actions | After Wayland screenshot failure, status line offers **Recheck portal / PipeWire** + **Capture screen** retry; **cleared when unrelated workspace status overwrites** via `setWorkspaceStatus` |
 | Desktop mouse/keyboard | **Windows + macOS** (macOS via osascript JXA CGEvent + System Events; Accessibility TCC; `MACOS_ACCESSIBILITY_DENIED`; Linux still `DESKTOP_UI_UNSUPPORTED`) |
-| Desktop AX / UIA targeting | **macOS AX:** `clickAx` / `listAx` / `focusAx` / `setValueAx` / `toggleAx` / `selectAx` / `menuAx` (nested path). **Windows UIA:** `clickAx` / `listAx` / `focusAx` / `setValueAx` / `toggleAx` / `selectAx` (Value/Toggle/SelectionItem; role+title; optional process/index/match). `menuAx` still macOS-only (`AX_UNSUPPORTED` on Windows). |
+| Desktop AX / UIA targeting | **macOS AX + Windows UIA:** `clickAx` / `listAx` / `focusAx` / `setValueAx` / `toggleAx` / `selectAx` / `menuAx` (nested MenuBar path; Windows ExpandCollapse + macOS System Events). Role+title targeting; optional process/index/match. |
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
-| Smoke tests | `npm run check` (HTML JS + preload API + git incl. **stash branch/rename agent dry-run** + desktop incl. **unzip cancel/timeout** + **macOS mouse/keyboard + AX + Windows UIA clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx helpers** + local-model + provider-helpers + web-helpers + **mcp-helpers** callTool + **listTools** + **connect-inside-callTool race** + **stdio force-close** + **process-group kill** + **Windows taskkill /T tree-kill**) |
+| Smoke tests | `npm run check` (HTML JS + preload API + git incl. **stash branch/rename agent dry-run** + desktop incl. **unzip cancel/timeout** + **macOS mouse/keyboard + AX + Windows UIA clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx helpers** + local-model + provider-helpers + web-helpers + **mcp-helpers** callTool + **listTools** + **connect-inside-callTool race** + **stdio force-close** + **process-group kill** + **Windows taskkill /T tree-kill**) |
 
-## Done this run (v2.9.65)
-- Windows UIA parity for **`setValueAx` / `toggleAx` / `selectAx`** via ValuePattern / TogglePattern / SelectionItemPattern (+ clickable-point fallbacks).
-- Extended `WINDOWS_UIA_MODES` + `buildWindowsUiaScript` with `$setValue` / `$desiredToggle` and shared `Oracle-UiaClick`; emits `AX_SET_VALUE` / `AX_TOGGLED` / `AX_SELECTED`.
-- `menuAx` remains macOS-only on Windows (`AX_UNSUPPORTED` with clear hint).
-- Agent prompt + MCP `desktop_action` + Accessibility guidance copy updated; terminal OK lines already show `UIA @` when `engine=uia`.
-- `check:desktop` + preload asserts; version → 2.9.65.
+## Done this run (v2.9.66)
+- Windows UIA parity for **`menuAx`** nested MenuBar paths via ExpandCollapsePattern + MenuItem walk (shared `path` / `menuPath` / `menu+item+submenu` shaping with macOS).
+- Added `buildWindowsUiaMenuScript` + `"menu"` to `WINDOWS_UIA_MODES`; emits shared `AX_MENU` / `AX_DONE` / `AX_MENU_NOT_FOUND`.
+- Agent prompt + MCP `desktop_action` + Accessibility guidance now treat menuAx as Windows UIA + macOS AX; terminal OK lines prefer menu path formatting over raw `da.path` arrays.
+- `check:desktop` + preload asserts; version → 2.9.66.
 
 ## Next priorities
-1. Optional: Windows UIA `menuAx` menu-bar path helpers (ExpandCollapse / menu item walk).
-2. Keep stash/git dry-run helpers in sync if new stash actions are added.
-3. Surface `setWorkspaceStatus` for any remaining agent-driven workspace status toasts if added later.
+1. Keep stash/git dry-run helpers in sync if new stash actions are added.
+2. Surface `setWorkspaceStatus` for any remaining agent-driven workspace status toasts if added later.
+3. Optional: Linux desktop UI automation research (or keep `DESKTOP_UI_UNSUPPORTED`).

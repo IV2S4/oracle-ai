@@ -94,8 +94,8 @@ if (!/function\s+resolveMacosAxQuery\s*\(/.test(desktopHelpers) || !/function\s+
   console.error("MISSING macOS AX clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx helpers in lib/desktop-helpers.js");
   failed += 1;
 }
-if (!/function\s+resolveWindowsUiaQuery\s*\(/.test(desktopHelpers) || !/function\s+buildWindowsUiaScript\s*\(/.test(desktopHelpers) || !/function\s+summarizeWindowsUiaResult\s*\(/.test(desktopHelpers) || !/function\s+buildWindowsUiaPowerShellCommand\s*\(/.test(desktopHelpers) || !/function\s+resolveWindowsUiaControlType\s*\(/.test(desktopHelpers) || !/WINDOWS_UIA_FROM_AX_ROLE/.test(desktopHelpers) || !/WINDOWS_UIA_MODES/.test(desktopHelpers) || !/UIAutomationClient/.test(desktopHelpers) || !/Oracle-UiaEmit/.test(desktopHelpers)) {
-  console.error("MISSING Windows UIA clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx helpers in lib/desktop-helpers.js");
+if (!/function\s+resolveWindowsUiaQuery\s*\(/.test(desktopHelpers) || !/function\s+buildWindowsUiaScript\s*\(/.test(desktopHelpers) || !/function\s+buildWindowsUiaMenuScript\s*\(/.test(desktopHelpers) || !/function\s+summarizeWindowsUiaResult\s*\(/.test(desktopHelpers) || !/function\s+buildWindowsUiaPowerShellCommand\s*\(/.test(desktopHelpers) || !/function\s+resolveWindowsUiaControlType\s*\(/.test(desktopHelpers) || !/WINDOWS_UIA_FROM_AX_ROLE/.test(desktopHelpers) || !/WINDOWS_UIA_MODES/.test(desktopHelpers) || !/UIAutomationClient/.test(desktopHelpers) || !/Oracle-UiaEmit/.test(desktopHelpers) || !/ExpandCollapsePattern/.test(desktopHelpers) || !/Oracle-UiaExpandMenu/.test(desktopHelpers)) {
+  console.error("MISSING Windows UIA clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx helpers in lib/desktop-helpers.js");
   failed += 1;
 }
 if (!/function\s+summarizeWaylandCaptureStack\s*\(/.test(desktopHelpers) || !/WAYLAND_PORTAL_BACKENDS/.test(desktopHelpers) || !/function\s+formatWaylandCaptureStackNote\s*\(/.test(desktopHelpers)) {
@@ -145,15 +145,15 @@ if (!/clickAx/.test(main) || !/listAx/.test(main) || !/focusAx/.test(main) || !/
   console.error("MISSING clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx / AX_UNSUPPORTED wiring in main.js");
   failed += 1;
 }
-if (!/buildWindowsUiaScript/.test(main) || !/summarizeWindowsUiaResult/.test(main) || !/resolveWindowsUiaQuery/.test(main) || !/buildWindowsUiaPowerShellCommand/.test(main) || !/function\s+runWindowsDesktopUiAction\s*\(/.test(main) || !/Windows UIA/.test(main)) {
-  console.error("MISSING Windows UIA clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx wiring in main.js");
+if (!/buildWindowsUiaScript/.test(main) || !/summarizeWindowsUiaResult/.test(main) || !/resolveWindowsUiaQuery/.test(main) || !/buildWindowsUiaPowerShellCommand/.test(main) || !/function\s+runWindowsDesktopUiAction\s*\(/.test(main) || !/Windows UIA/.test(main) || !/meta\.pathLabel/.test(main)) {
+  console.error("MISSING Windows UIA clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx wiring in main.js");
   failed += 1;
 }
-if (!/ValuePattern/.test(desktopHelpers) || !/TogglePattern/.test(desktopHelpers) || !/SelectionItemPattern/.test(desktopHelpers) || !/Oracle-UiaClick/.test(desktopHelpers) || !/\$setValue=/.test(desktopHelpers) || !/\$desiredToggle=/.test(desktopHelpers) || !/menuAx \(menu bar path\) remains macOS-only/.test(desktopHelpers)) {
-  console.error("MISSING Windows UIA ValuePattern/TogglePattern/SelectionItemPattern setValue/toggle/select protocol in lib/desktop-helpers.js");
+if (!/ValuePattern/.test(desktopHelpers) || !/TogglePattern/.test(desktopHelpers) || !/SelectionItemPattern/.test(desktopHelpers) || !/ExpandCollapsePattern/.test(desktopHelpers) || !/Oracle-UiaClick/.test(desktopHelpers) || !/\$setValue=/.test(desktopHelpers) || !/\$desiredToggle=/.test(desktopHelpers) || !/\$pathSegs=@/.test(desktopHelpers) || !/MenuBar/.test(desktopHelpers)) {
+  console.error("MISSING Windows UIA ValuePattern/TogglePattern/SelectionItemPattern/ExpandCollapsePattern setValue/toggle/select/menu protocol in lib/desktop-helpers.js");
   failed += 1;
 }
-if (!/macOS requiere Accessibility/.test(main) || !/runDesktopMouseKeyboardAction/.test(main) || !/clickAx\/listAx\/focusAx\/setValueAx\/toggleAx\/selectAx\/menuAx/.test(main) || !/Windows UIA \+ macOS AX/.test(main) || !/menuAx macOS AX nested path/.test(main)) {
+if (!/macOS requiere Accessibility/.test(main) || !/runDesktopMouseKeyboardAction/.test(main) || !/clickAx\/listAx\/focusAx\/setValueAx\/toggleAx\/selectAx\/menuAx/.test(main) || !/Windows UIA \+ macOS AX/.test(main) || !/menuAx nested path via ExpandCollapse/.test(main)) {
   console.error("MISSING macOS Accessibility desktop_action MCP description / shared UI runner in main.js");
   failed += 1;
 }
@@ -187,7 +187,7 @@ if (!/MACOS_ACCESSIBILITY_DENIED/.test(html) || !/cmd\+s/.test(html) || /mouse\/
   console.error("MISSING updated macOS mouse/keyboard agent/UI copy in ORACLE.html");
   failed += 1;
 }
-if (!/clickAx/.test(html) || !/listAx/.test(html) || !/focusAx/.test(html) || !/setValueAx/.test(html) || !/toggleAx/.test(html) || !/selectAx/.test(html) || !/menuAx/.test(html) || !/AX_NOT_FOUND/.test(html) || !/AX_SET_VALUE_FAILED/.test(html) || !/AX_TOGGLE_FAILED/.test(html) || !/AX_MENU_NOT_FOUND/.test(html) || !/BAD_AX_VALUE/.test(html) || !/role\+title/.test(html) || !/nested menu path/.test(html) || !/menuPath|submenus/.test(html) || !/pathLabel/.test(html) || !/Windows UIA \+ macOS AX/.test(html) || !/clickAx\/listAx\/focusAx\/setValueAx\/toggleAx\/selectAx on Windows \(UIA\)/.test(html) || !/Windows UIA ValuePattern/.test(html) || !/Windows UIA TogglePattern/.test(html) || !/Windows UIA SelectionItem/.test(html) || !/menuAx macOS-only/.test(html)) {
+if (!/clickAx/.test(html) || !/listAx/.test(html) || !/focusAx/.test(html) || !/setValueAx/.test(html) || !/toggleAx/.test(html) || !/selectAx/.test(html) || !/menuAx/.test(html) || !/AX_NOT_FOUND/.test(html) || !/AX_SET_VALUE_FAILED/.test(html) || !/AX_TOGGLE_FAILED/.test(html) || !/AX_MENU_NOT_FOUND/.test(html) || !/BAD_AX_VALUE/.test(html) || !/role\+title/.test(html) || !/nested menu path/.test(html) || !/menuPath|submenus/.test(html) || !/pathLabel/.test(html) || !/Windows UIA \+ macOS AX/.test(html) || !/clickAx\/listAx\/focusAx\/setValueAx\/toggleAx\/selectAx\/menuAx on Windows \(UIA\)/.test(html) || !/Windows UIA ValuePattern/.test(html) || !/Windows UIA TogglePattern/.test(html) || !/Windows UIA SelectionItem/.test(html) || !/Windows UIA ExpandCollapse/.test(html) || !/a\.action === "menuAx"/.test(html) || !/typeof da\.path === "string"/.test(html)) {
   console.error("MISSING clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx agent prompt / AX failure copy in ORACLE.html");
   failed += 1;
 }

@@ -522,7 +522,7 @@ check("describeAccessibilityPermissionGuidance win32 has no deep-link", () => {
   assert.strictEqual(g.canOpenSettings, false);
   assert.strictEqual(g.settingsUrl, "");
   assert.match(g.hint, /clickAx\/listAx\/focusAx\/setValueAx\/toggleAx\/selectAx|UI Automation/i);
-  assert.match(g.hint, /menuAx remains macOS-only/i);
+  assert.match(g.hint, /menuAx|ExpandCollapse/i);
 });
 
 check("describeDesktopUiUnsupported darwin keeps Accessibility URL; linux is Windows/macOS-only", () => {
@@ -537,7 +537,7 @@ check("describeDesktopUiUnsupported darwin keeps Accessibility URL; linux is Win
   assert.strictEqual(linux.ok, false);
   assert.strictEqual(linux.code, "DESKTOP_UI_UNSUPPORTED");
   assert.match(linux.error, /Windows\/macOS/i);
-  assert.match(linux.error, /Windows UIA|clickAx\/listAx\/focusAx\/setValueAx\/toggleAx\/selectAx/i);
+  assert.match(linux.error, /Windows UIA \+ macOS AX|clickAx\/listAx\/focusAx\/setValueAx\/toggleAx\/selectAx\/menuAx/i);
   assert.strictEqual(linux.accessibilitySettingsUrl, undefined);
 });
 
@@ -856,7 +856,7 @@ check("parseMacosAxScriptOutput + summarizeMacosAxResult", () => {
   assert.strictEqual(canceled.code, "CANCELED");
 });
 
-check("Windows UIA role map + query + script protocol for click/list/focus/setValue/toggle/select", () => {
+check("Windows UIA role map + query + script protocol for click/list/focus/setValue/toggle/select/menu", () => {
   assert.strictEqual(WINDOWS_UIA_FROM_AX_ROLE.AXButton, "Button");
   assert.strictEqual(WINDOWS_UIA_FROM_AX_ROLE.AXTextField, "Edit");
   assert.strictEqual(WINDOWS_UIA_FROM_AX_ROLE.AXCheckBox, "CheckBox");
@@ -866,6 +866,7 @@ check("Windows UIA role map + query + script protocol for click/list/focus/setVa
   assert.ok(WINDOWS_UIA_MODES.includes("setvalue"));
   assert.ok(WINDOWS_UIA_MODES.includes("toggle"));
   assert.ok(WINDOWS_UIA_MODES.includes("select"));
+  assert.ok(WINDOWS_UIA_MODES.includes("menu"));
   assert.strictEqual(powershellStringLiteral("a'b"), "'a''b'");
   assert.strictEqual(resolveWindowsUiaControlType("button").controlType, "Button");
   assert.strictEqual(resolveWindowsUiaControlType("AXTextField").controlType, "Edit");
@@ -878,14 +879,21 @@ check("Windows UIA role map + query + script protocol for click/list/focus/setVa
   assert.strictEqual(isWindowsUiaModeSupported("setValueAx"), true);
   assert.strictEqual(isWindowsUiaModeSupported("toggleAx"), true);
   assert.strictEqual(isWindowsUiaModeSupported("selectAx"), true);
-  assert.strictEqual(isWindowsUiaModeSupported("menuAx"), false);
-  const unsupported = resolveWindowsUiaQuery({
+  assert.strictEqual(isWindowsUiaModeSupported("menuAx"), true);
+  const menuQ = resolveWindowsUiaQuery({
     action: "menuAx",
-    path: ["File", "Save"]
+    path: ["File", "Export", "PDF"],
+    process: "notepad"
   });
-  assert.strictEqual(unsupported.ok, false);
-  assert.strictEqual(unsupported.code, "AX_UNSUPPORTED");
-  assert.match(unsupported.error, /menuAx/);
+  assert.strictEqual(menuQ.ok, true);
+  assert.strictEqual(menuQ.mode, "menu");
+  assert.deepStrictEqual(menuQ.path, ["File", "Export", "PDF"]);
+  assert.strictEqual(menuQ.menu, "File");
+  assert.strictEqual(menuQ.item, "PDF");
+  assert.strictEqual(menuQ.process, "notepad");
+  const menuBad = resolveWindowsUiaQuery({ action: "menuAx", menu: "File" });
+  assert.strictEqual(menuBad.ok, false);
+  assert.strictEqual(menuBad.code, "BAD_AX_QUERY");
   const q = resolveWindowsUiaQuery({
     action: "clickAx",
     role: "button",
@@ -966,6 +974,21 @@ check("Windows UIA role map + query + script protocol for click/list/focus/setVa
   const selectScript = buildWindowsUiaScript("select", selectQ);
   assert.match(selectScript, /SelectionItemPattern/);
   assert.match(selectScript, /AX_SELECTED/);
+  const menuScript = buildWindowsUiaScript("menu", menuQ);
+  assert.match(menuScript, /ExpandCollapsePattern/);
+  assert.match(menuScript, /Oracle-UiaExpandMenu/);
+  assert.match(menuScript, /Oracle-UiaFindMenuNamed/);
+  assert.match(menuScript, /ControlType\]::MenuBar/);
+  assert.match(menuScript, /AX_MENU/);
+  assert.match(menuScript, /\$pathSegs=@\('File','Export','PDF'\)/);
+  assert.match(menuScript, /notepad/);
+  assert.match(menuScript, /Oracle-UiaMenuLabel/);
+  const menuClassic = buildWindowsUiaScript("menu", {
+    menu: "File",
+    item: "Save",
+    submenu: "Export"
+  });
+  assert.match(menuClassic, /\$pathSegs=@\('File','Export','Save'\)/);
   const cmd = buildWindowsUiaPowerShellCommand(clickScript);
   assert.match(cmd, /^powershell -NoProfile -ExecutionPolicy Bypass -Command /);
   assert.ok(cmd.includes("UIAutomationClient"));
@@ -1027,6 +1050,31 @@ check("Windows UIA role map + query + script protocol for click/list/focus/setVa
   assert.strictEqual(selectOk.ok, true);
   assert.strictEqual(selectOk.engine, "uia");
   assert.strictEqual(selectOk.selected.name, "Copy");
+  const menuOk = summarizeWindowsUiaResult(
+    {
+      code: 0,
+      stdout: "AX_MENU\tFile\tExport\tPDF\nAX_DONE\t1\n",
+      stderr: ""
+    },
+    {
+      type: "menuAx",
+      menu: "File",
+      item: "PDF",
+      path: ["File", "Export", "PDF"],
+      pathLabel: "File → Export → PDF"
+    }
+  );
+  assert.strictEqual(menuOk.ok, true);
+  assert.strictEqual(menuOk.engine, "uia");
+  assert.strictEqual(menuOk.item, "PDF");
+  assert.deepStrictEqual(menuOk.path, ["File", "Export", "PDF"]);
+  assert.match(menuOk.pathLabel, /File.*Export.*PDF/);
+  const menuFail = summarizeWindowsUiaResult(
+    { code: 1, stdout: "AX_ERROR\tAX_MENU_NOT_FOUND\n", stderr: "" },
+    { type: "menuAx" }
+  );
+  assert.strictEqual(menuFail.ok, false);
+  assert.strictEqual(menuFail.code, "AX_MENU_NOT_FOUND");
   const setFail = summarizeWindowsUiaResult(
     { code: 1, stdout: "AX_ERROR\tAX_SET_VALUE_FAILED\n", stderr: "" },
     { type: "setValueAx" }
