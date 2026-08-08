@@ -143,6 +143,11 @@ const {
   formatDesktopMouseScrollAmountLabel,
   applyDesktopMouseScrollAmountDefault,
   summarizeDesktopMouseScrollAmountPreference,
+  hasExplicitDesktopMouseDragSteps,
+  normalizeDesktopMouseDragStepsPreference,
+  formatDesktopMouseDragStepsLabel,
+  applyDesktopMouseDragStepsDefault,
+  summarizeDesktopMouseDragStepsPreference,
   summarizeDesktopRectUnion,
   pickDesktopMouseClampBounds,
   normalizeDesktopMouseButton,
@@ -1655,6 +1660,86 @@ check("persisted Settings mouse scroll-amount default helpers", () => {
   const explicitResolved = resolveDesktopMouseScrollOptions("scroll", mcpExplicit);
   assert.strictEqual(explicitResolved.ok, true);
   assert.strictEqual(explicitResolved.dy, 2);
+});
+
+check("persisted Settings mouse drag-steps default helpers", () => {
+  assert.strictEqual(DESKTOP_MOUSE_DRAG_STEPS_DEFAULT, 10);
+  assert.strictEqual(DESKTOP_MOUSE_DRAG_STEPS_MAX, 40);
+  assert.strictEqual(normalizeDesktopMouseDragStepsPreference(undefined), 10);
+  assert.strictEqual(normalizeDesktopMouseDragStepsPreference(""), 10);
+  assert.strictEqual(normalizeDesktopMouseDragStepsPreference(5), 5);
+  assert.strictEqual(normalizeDesktopMouseDragStepsPreference("20"), 20);
+  assert.strictEqual(normalizeDesktopMouseDragStepsPreference(40), 40);
+  assert.strictEqual(normalizeDesktopMouseDragStepsPreference(99), DESKTOP_MOUSE_DRAG_STEPS_MAX);
+  assert.strictEqual(normalizeDesktopMouseDragStepsPreference(0), 10);
+  assert.strictEqual(normalizeDesktopMouseDragStepsPreference("banana"), 10);
+  assert.strictEqual(formatDesktopMouseDragStepsLabel(1), "1 step");
+  assert.strictEqual(formatDesktopMouseDragStepsLabel(10), "10 steps");
+  assert.strictEqual(formatDesktopMouseDragStepsLabel(20), "20 steps");
+  assert.strictEqual(hasExplicitDesktopMouseDragSteps({}), false);
+  assert.strictEqual(hasExplicitDesktopMouseDragSteps({ steps: 5 }), true);
+  assert.strictEqual(hasExplicitDesktopMouseDragSteps({ stepCount: 8 }), true);
+  assert.strictEqual(hasExplicitDesktopMouseDragSteps({ segments: 12 }), true);
+  assert.strictEqual(hasExplicitDesktopMouseDragSteps({ steps: "" }), false);
+  assert.strictEqual(hasExplicitDesktopMouseDragSteps({ x: 1, y: 2, toX: 3, toY: 4 }), false);
+  const appliedSteps = applyDesktopMouseDragStepsDefault(
+    { action: "drag", x: 1, y: 2, toX: 3, toY: 4 },
+    20
+  );
+  assert.strictEqual(appliedSteps.steps, 20);
+  const appliedKeep = applyDesktopMouseDragStepsDefault(
+    { action: "drag", x: 1, y: 2, toX: 3, toY: 4, steps: 7 },
+    20
+  );
+  assert.strictEqual(appliedKeep.steps, 7);
+  const appliedSeg = applyDesktopMouseDragStepsDefault(
+    { action: "dragTo", x: 1, y: 2, toX: 3, toY: 4, segments: 15 },
+    20
+  );
+  assert.strictEqual(appliedSeg.steps, undefined);
+  assert.strictEqual(appliedSeg.segments, 15);
+  const appliedClick = applyDesktopMouseDragStepsDefault({ action: "click", x: 1, y: 2 }, 20);
+  assert.strictEqual(appliedClick.steps, undefined);
+  const appliedType = applyDesktopMouseDragStepsDefault(
+    { x: 1, y: 2, toX: 3, toY: 4 },
+    5,
+    "drag"
+  );
+  assert.strictEqual(appliedType.steps, 5);
+  const appliedTypeNon = applyDesktopMouseDragStepsDefault({ x: 1, y: 2 }, 5, "click");
+  assert.strictEqual(appliedTypeNon.steps, undefined);
+  const sum20 = summarizeDesktopMouseDragStepsPreference("20");
+  assert.strictEqual(sum20.ok, true);
+  assert.strictEqual(sum20.desktopMouseDragSteps, 20);
+  assert.strictEqual(sum20.desktopMouseDragStepsDefault, 10);
+  assert.strictEqual(sum20.label, "20 steps");
+  const sumBad = summarizeDesktopMouseDragStepsPreference("nope");
+  assert.strictEqual(sumBad.desktopMouseDragSteps, 10);
+  // MCP/main apply path: preference fills omitted steps on drag
+  const mcpApplied = applyDesktopMouseDragStepsDefault(
+    { action: "drag", x: 10, y: 20, toX: 40, toY: 50 },
+    sum20.desktopMouseDragSteps
+  );
+  assert.strictEqual(mcpApplied.steps, 20);
+  const resolved = resolveDesktopMouseDragOptions("drag", mcpApplied);
+  assert.strictEqual(resolved.ok, true);
+  assert.strictEqual(resolved.steps, 20);
+  // Bare drag uses Settings steps
+  const bare = resolveDesktopMouseDragOptions(
+    "drag",
+    applyDesktopMouseDragStepsDefault({ action: "drag", x: 1, y: 2, dx: 10, dy: 0 }, 5)
+  );
+  assert.strictEqual(bare.ok, true);
+  assert.strictEqual(bare.steps, 5);
+  // Explicit steps still win
+  const mcpExplicit = applyDesktopMouseDragStepsDefault(
+    { action: "drag", x: 1, y: 2, toX: 3, toY: 4, steps: 8 },
+    sum20.desktopMouseDragSteps
+  );
+  assert.strictEqual(mcpExplicit.steps, 8);
+  const explicitResolved = resolveDesktopMouseDragOptions("drag", mcpExplicit);
+  assert.strictEqual(explicitResolved.ok, true);
+  assert.strictEqual(explicitResolved.steps, 8);
 });
 
 check("workArea clamp region / usable bounds targeting", () => {
