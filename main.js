@@ -111,6 +111,10 @@ const {
   pickYdotoolSocketWaitIntervalMs,
   normalizeYdotoolSocketWaitMaxAttempts,
   pickYdotoolSocketWaitMaxAttempts,
+  normalizeYdotoolSocketWaitPreference,
+  formatYdotoolSocketWaitPreferenceLabel,
+  applyYdotoolSocketWaitDefaults,
+  summarizeYdotoolSocketWaitPreference,
   resolveYdotoolSocketWaitOptsFromBudget,
   canRestartYdotooldSystemdUnit,
   canEnableNowYdotooldSystemdUnit,
@@ -211,6 +215,16 @@ let desktopMouseClampRegionPreference = DESKTOP_MOUSE_CLAMP_REGION_DEFAULT;
  * Synced from the renderer so MCP desktop_action / IPC desktop:action share the agent default.
  */
 let desktopMouseScreenClampPreference = DESKTOP_MOUSE_SCREEN_CLAMP_DEFAULT;
+/**
+ * Live Settings → Accessibility ydotool socket-wait prefs (budget / interval / maxAttempts).
+ * Synced from the renderer so MCP desktop_action restartYdotoold / enableYdotoold share
+ * the same defaults when timeoutMs / intervalMs / maxAttempts aliases are omitted.
+ */
+let ydotoolSocketWaitPreference = normalizeYdotoolSocketWaitPreference({
+  ydotoolSocketWaitMs: YDOTOOL_SOCKET_WAIT_DEFAULT_MS,
+  ydotoolSocketWaitIntervalMs: YDOTOOL_SOCKET_WAIT_INTERVAL_DEFAULT_MS,
+  ydotoolSocketWaitMaxAttempts: YDOTOOL_SOCKET_WAIT_ATTEMPTS_DEFAULT
+});
 const chatAbortRegistry = createChatAbortRegistry();
 const webAbortRegistry = createChatAbortRegistry();
 const mcpAbortRegistry = createChatAbortRegistry();
@@ -359,6 +373,7 @@ function cancelAllTrackedExecs() {
  */
 async function probeYdotoolStackAfterDaemonChange(opts = {}) {
   ydotoolSocketWaitCanceled = false;
+  opts = applyYdotoolSocketWaitDefaults(opts, ydotoolSocketWaitPreference);
   const picked = pickYdotoolSocketWaitTimeoutMs(opts);
   const pickedInterval = pickYdotoolSocketWaitIntervalMs(opts);
   const pickedAttempts = pickYdotoolSocketWaitMaxAttempts(opts);
@@ -1779,6 +1794,7 @@ async function probeYdotoolStack(force = false) {
  * waits/retries briefly for the ydotoold socket before returning ydotoolStack.
  */
 async function restartYdotooldSystemdUnit(opts = {}) {
+  opts = applyYdotoolSocketWaitDefaults(opts, ydotoolSocketWaitPreference);
   const display = detectDisplayServer();
   const linux = display.platform === "linux" || display.platform === "android";
   const confirmed = opts.confirm === true || opts.confirmed === true || opts.ok === true;
@@ -1901,6 +1917,7 @@ async function restartYdotooldSystemdUnit(opts = {}) {
  * Offered when the unit is inactive and/or not enabled for login.
  */
 async function enableYdotooldSystemdUnit(opts = {}) {
+  opts = applyYdotoolSocketWaitDefaults(opts, ydotoolSocketWaitPreference);
   const display = detectDisplayServer();
   const linux = display.platform === "linux" || display.platform === "android";
   const confirmed = opts.confirm === true || opts.confirmed === true || opts.ok === true;
@@ -2246,6 +2263,16 @@ ipcMain.handle("desktop:setMouseScreenClamp", async (_evt, mode) => {
 
 ipcMain.handle("desktop:getMouseScreenClamp", async () =>
   summarizeDesktopMouseScreenClampPreference(desktopMouseScreenClampPreference)
+);
+
+ipcMain.handle("desktop:setYdotoolSocketWait", async (_evt, prefs) => {
+  const summary = summarizeYdotoolSocketWaitPreference(prefs);
+  ydotoolSocketWaitPreference = normalizeYdotoolSocketWaitPreference(summary);
+  return summary;
+});
+
+ipcMain.handle("desktop:getYdotoolSocketWait", async () =>
+  summarizeYdotoolSocketWaitPreference(ydotoolSocketWaitPreference)
 );
 
 ipcMain.handle("desktop:action", async (_evt, opts = {}) => {
@@ -3688,7 +3715,7 @@ const ORACLE_BUILTIN_MCP_TOOLS = [
   { name: "git_commit", description: "Commit git (Full Access; stagedOnly omite add -A; amend=true → --amend; noEdit con amend; AMEND_PUBLISHED si HEAD ya esta en upstream (usa forceAmend solo con OK del usuario); errores tipados NO_STAGED/AMEND_NOOP/AMEND_PUBLISHED/NOTHING_TO_COMMIT; sin push)", server: "oracle-builtin" },
   { name: "git_stash", description: "git stash list/show/push/pop/apply/drop/branch/rename (mutaciones: Full Access; apply/pop restoreIndex=--index; branch=stash branch; rename=store+drop; sin push remoto)", server: "oracle-builtin" },
   { name: "cancel_exec", description: "Cancelar comandos locales en curso", server: "oracle-builtin" },
-  { name: "desktop_action", description: "Control de escritorio (Full Access; openPath/openUrl/wait + restartYdotoold(confirm:true, optional timeoutMs/socketWaitMs 0-15000 + intervalMs/pollIntervalMs 50-2000 + maxAttempts/socketWaitMaxAttempts 0-40 (0=auto)) + enableYdotoold(confirm:true, inactive/not-enabled, optional timeoutMs/socketWaitMs + intervalMs + maxAttempts) Linux systemd --user + moveMouse/click/doubleClick/rightClick/middleClick (button left|right|middle + clicks 1-3) /scroll (dy/dx or direction up|down|left|right + amount; optional x,y) /drag|dragTo (from x,y + toX,toY or dx,dy; button; optional steps 1-40) /typeText/hotkey en Windows/macOS/Linux(xdotool X11/XWayland; wtype/ydotool en Wayland; ydotool también moveMouse/click/scroll/drag); coords usan escritorio virtual multi-monitor (pueden ser negativas; clamp a envInfo.screenBounds o workArea (clampRegion:\"workArea\" / useWorkArea:true excluye taskbar/dock; Settings Active displays live default = envInfo.desktopMouseClampRegion (factory envInfo.desktopMouseClampRegionDefault; MCP+IPC sync via desktop:setMouseClampRegion; omit → preferencia; explícito gana); envInfo.screenWorkArea); screenClamp reject|off (Settings Active displays live default = envInfo.desktopMouseScreenClamp (factory envInfo.desktopMouseScreenClampDefault; MCP+IPC sync via desktop:setMouseScreenClamp; omit → preferencia; explícito gana); screenClamp:\"reject\" → OUT_OF_SCREEN; screenClamp:false/off disables); opcional displayId|displayIndex|display:\"primary\"|displayName → coords relativas al monitor + offset de origen (nombre case-insensitive; con workArea el origen es workArea; envInfo.screenBounds.displays incluye label/scaleFactor/workArea; chips en Settings); coordSpace:absolute para no offset); clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx Windows UIA + macOS AX; menuAx nested path via ExpandCollapse/AX; macOS requiere Accessibility; Linux mouse: xdotool+DISPLAY o ydotool+ydotoold; teclado Wayland: wtype/ydotool)", server: "oracle-builtin" },
+  { name: "desktop_action", description: "Control de escritorio (Full Access; openPath/openUrl/wait + restartYdotoold(confirm:true, optional timeoutMs/socketWaitMs 0-15000 + intervalMs/pollIntervalMs 50-2000 + maxAttempts/socketWaitMaxAttempts 0-40 (0=auto); omit → Settings live defaults envInfo.ydotoolSocketWaitMs/IntervalMs/MaxAttempts synced via desktop:setYdotoolSocketWait; explícito gana) + enableYdotoold(confirm:true, inactive/not-enabled, optional timeoutMs/socketWaitMs + intervalMs + maxAttempts; same Settings defaults) Linux systemd --user + moveMouse/click/doubleClick/rightClick/middleClick (button left|right|middle + clicks 1-3) /scroll (dy/dx or direction up|down|left|right + amount; optional x,y) /drag|dragTo (from x,y + toX,toY or dx,dy; button; optional steps 1-40) /typeText/hotkey en Windows/macOS/Linux(xdotool X11/XWayland; wtype/ydotool en Wayland; ydotool también moveMouse/click/scroll/drag); coords usan escritorio virtual multi-monitor (pueden ser negativas; clamp a envInfo.screenBounds o workArea (clampRegion:\"workArea\" / useWorkArea:true excluye taskbar/dock; Settings Active displays live default = envInfo.desktopMouseClampRegion (factory envInfo.desktopMouseClampRegionDefault; MCP+IPC sync via desktop:setMouseClampRegion; omit → preferencia; explícito gana); envInfo.screenWorkArea); screenClamp reject|off (Settings Active displays live default = envInfo.desktopMouseScreenClamp (factory envInfo.desktopMouseScreenClampDefault; MCP+IPC sync via desktop:setMouseScreenClamp; omit → preferencia; explícito gana); screenClamp:\"reject\" → OUT_OF_SCREEN; screenClamp:false/off disables); opcional displayId|displayIndex|display:\"primary\"|displayName → coords relativas al monitor + offset de origen (nombre case-insensitive; con workArea el origen es workArea; envInfo.screenBounds.displays incluye label/scaleFactor/workArea; chips en Settings); coordSpace:absolute para no offset); clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx Windows UIA + macOS AX; menuAx nested path via ExpandCollapse/AX; macOS requiere Accessibility; Linux mouse: xdotool+DISPLAY o ydotool+ydotoold; teclado Wayland: wtype/ydotool)", server: "oracle-builtin" },
   { name: "open_preview", description: "Servir carpeta estatica y abrir navegador", server: "oracle-builtin" },
   { name: "http_request", description: "HTTP GET/POST generico con timeout + cancel (Stop)", server: "oracle-builtin" },
   { name: "download_file", description: "Descargar URL al workspace (Full Access)", server: "oracle-builtin" },
@@ -3749,7 +3776,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.91",
+          version: "2.9.92",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -4118,7 +4145,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.91",
+      version: "2.9.92",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,
@@ -4600,18 +4627,24 @@ ipcMain.handle("system:envInfo", async () => {
       : "",
     ydotoolSocketWaitDefaultMs: YDOTOOL_SOCKET_WAIT_DEFAULT_MS,
     ydotoolSocketWaitMaxMs: YDOTOOL_SOCKET_WAIT_MAX_MS,
-    ydotoolSocketWaitMs: normalizeYdotoolSocketWaitBudgetMs(YDOTOOL_SOCKET_WAIT_DEFAULT_MS),
+    /** Live Settings preference synced via desktop:setYdotoolSocketWait (MCP + IPC share this). */
+    ydotoolSocketWaitMs: normalizeYdotoolSocketWaitBudgetMs(
+      ydotoolSocketWaitPreference.ydotoolSocketWaitMs
+    ),
     ydotoolSocketWaitIntervalDefaultMs: YDOTOOL_SOCKET_WAIT_INTERVAL_DEFAULT_MS,
     ydotoolSocketWaitIntervalMinMs: YDOTOOL_SOCKET_WAIT_INTERVAL_MIN_MS,
     ydotoolSocketWaitIntervalMaxMs: YDOTOOL_SOCKET_WAIT_INTERVAL_MAX_MS,
     ydotoolSocketWaitIntervalMs: normalizeYdotoolSocketWaitIntervalMs(
-      YDOTOOL_SOCKET_WAIT_INTERVAL_DEFAULT_MS
+      ydotoolSocketWaitPreference.ydotoolSocketWaitIntervalMs
     ),
     ydotoolSocketWaitAttemptsDefault: YDOTOOL_SOCKET_WAIT_ATTEMPTS_DEFAULT,
     ydotoolSocketWaitAttemptsMin: YDOTOOL_SOCKET_WAIT_ATTEMPTS_MIN,
     ydotoolSocketWaitAttemptsMax: YDOTOOL_SOCKET_WAIT_MAX_ATTEMPTS,
     ydotoolSocketWaitMaxAttempts: normalizeYdotoolSocketWaitMaxAttempts(
-      YDOTOOL_SOCKET_WAIT_ATTEMPTS_DEFAULT
+      ydotoolSocketWaitPreference.ydotoolSocketWaitMaxAttempts
+    ),
+    ydotoolSocketWaitSummary: formatYdotoolSocketWaitPreferenceLabel(
+      ydotoolSocketWaitPreference
     )
   };
 });

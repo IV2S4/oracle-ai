@@ -161,6 +161,13 @@ const {
   normalizeYdotoolSocketWaitMaxAttempts,
   formatYdotoolSocketWaitMaxAttemptsLabel,
   pickYdotoolSocketWaitMaxAttempts,
+  hasExplicitYdotoolSocketWaitBudget,
+  hasExplicitYdotoolSocketWaitInterval,
+  hasExplicitYdotoolSocketWaitMaxAttempts,
+  normalizeYdotoolSocketWaitPreference,
+  formatYdotoolSocketWaitPreferenceLabel,
+  applyYdotoolSocketWaitDefaults,
+  summarizeYdotoolSocketWaitPreference,
   resolveYdotoolSocketWaitOptsFromBudget,
   resolveYdotoolSocketWaitOptions,
   appendYdotoolSocketWaitBudgetNote,
@@ -2212,6 +2219,82 @@ check("ydotool socket wait maxAttempts normalize + pick + label", () => {
   );
   assert.ok(YDOTOOL_SOCKET_WAIT_ATTEMPTS_MIN === 0);
   assert.ok(YDOTOOL_SOCKET_WAIT_ATTEMPTS_DEFAULT === 0);
+});
+
+check("Settings ydotool socket-wait preference / apply defaults", () => {
+  const factory = normalizeYdotoolSocketWaitPreference(undefined);
+  assert.strictEqual(factory.ydotoolSocketWaitMs, YDOTOOL_SOCKET_WAIT_DEFAULT_MS);
+  assert.strictEqual(factory.ydotoolSocketWaitIntervalMs, YDOTOOL_SOCKET_WAIT_INTERVAL_DEFAULT_MS);
+  assert.strictEqual(factory.ydotoolSocketWaitMaxAttempts, YDOTOOL_SOCKET_WAIT_ATTEMPTS_DEFAULT);
+
+  const fromNumber = normalizeYdotoolSocketWaitPreference(8000);
+  assert.strictEqual(fromNumber.ydotoolSocketWaitMs, 8000);
+  assert.strictEqual(fromNumber.ydotoolSocketWaitIntervalMs, YDOTOOL_SOCKET_WAIT_INTERVAL_DEFAULT_MS);
+
+  const custom = normalizeYdotoolSocketWaitPreference({
+    ydotoolSocketWaitMs: 8000,
+    ydotoolSocketWaitIntervalMs: 500,
+    ydotoolSocketWaitMaxAttempts: 12
+  });
+  assert.strictEqual(custom.ydotoolSocketWaitMs, 8000);
+  assert.strictEqual(custom.ydotoolSocketWaitIntervalMs, 500);
+  assert.strictEqual(custom.ydotoolSocketWaitMaxAttempts, 12);
+  assert.strictEqual(
+    formatYdotoolSocketWaitPreferenceLabel(custom),
+    "8s / 500ms / 12 attempts"
+  );
+
+  assert.strictEqual(hasExplicitYdotoolSocketWaitBudget({}), false);
+  assert.strictEqual(hasExplicitYdotoolSocketWaitBudget({ timeoutMs: 1000 }), true);
+  assert.strictEqual(hasExplicitYdotoolSocketWaitInterval({}), false);
+  assert.strictEqual(hasExplicitYdotoolSocketWaitInterval({ pollIntervalMs: 100 }), true);
+  assert.strictEqual(hasExplicitYdotoolSocketWaitMaxAttempts({}), false);
+  assert.strictEqual(hasExplicitYdotoolSocketWaitMaxAttempts({ maxAttempts: 0 }), true);
+
+  const applied = applyYdotoolSocketWaitDefaults(
+    { action: "restartYdotoold", confirm: true },
+    custom
+  );
+  assert.strictEqual(applied.socketWaitMs, 8000);
+  assert.strictEqual(applied.intervalMs, 500);
+  assert.strictEqual(applied.maxAttempts, 12);
+  assert.strictEqual(applied.confirm, true);
+
+  const keepExplicit = applyYdotoolSocketWaitDefaults(
+    { action: "enableYdotoold", confirm: true, timeoutMs: 2000, intervalMs: 100, maxAttempts: 5 },
+    custom
+  );
+  assert.strictEqual(keepExplicit.timeoutMs, 2000);
+  assert.strictEqual(keepExplicit.socketWaitMs, undefined);
+  assert.strictEqual(keepExplicit.intervalMs, 100);
+  assert.strictEqual(keepExplicit.maxAttempts, 5);
+
+  const sum = summarizeYdotoolSocketWaitPreference({
+    socketWaitMs: 6000,
+    pollIntervalMs: 750,
+    socketWaitMaxAttempts: 8
+  });
+  assert.strictEqual(sum.ok, true);
+  assert.strictEqual(sum.ydotoolSocketWaitMs, 6000);
+  assert.strictEqual(sum.ydotoolSocketWaitIntervalMs, 750);
+  assert.strictEqual(sum.ydotoolSocketWaitMaxAttempts, 8);
+  assert.strictEqual(sum.ydotoolSocketWaitDefaultMs, YDOTOOL_SOCKET_WAIT_DEFAULT_MS);
+  assert.strictEqual(sum.budgetLabel, "6s");
+  assert.strictEqual(sum.intervalLabel, "750ms");
+  assert.strictEqual(sum.maxAttemptsLabel, "8 attempts");
+  assert.strictEqual(sum.label, "6s / 750ms / 8 attempts");
+
+  // MCP/main apply path: preference fills omitted socket-wait opts
+  const mcpApplied = applyYdotoolSocketWaitDefaults(
+    { action: "restartYdotoold", confirm: true },
+    sum
+  );
+  assert.strictEqual(mcpApplied.socketWaitMs, 6000);
+  assert.strictEqual(mcpApplied.intervalMs, 750);
+  assert.strictEqual(mcpApplied.maxAttempts, 8);
+  assert.strictEqual(pickYdotoolSocketWaitTimeoutMs(mcpApplied), 6000);
+  assert.strictEqual(pickYdotoolSocketWaitIntervalMs(mcpApplied), 750);
+  assert.strictEqual(pickYdotoolSocketWaitMaxAttempts(mcpApplied), 8);
 });
 
 check("ydotool socket wait options + summarize", () => {
