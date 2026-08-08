@@ -59,6 +59,16 @@ const {
   LINUX_WTYPE_KEY_NAMES,
   LINUX_YDOTOOL_KEY_CODES,
   LINUX_YDOTOOL_BTN_LEFT_CLICK,
+  LINUX_YDOTOOL_BTN_RIGHT_CLICK,
+  LINUX_YDOTOOL_BTN_MIDDLE_CLICK,
+  DESKTOP_MOUSE_CLICK_COUNT_MAX,
+  normalizeDesktopMouseButton,
+  normalizeDesktopMouseClickCount,
+  resolveDesktopMouseClickOptions,
+  linuxXdotoolBtnNumber,
+  linuxYdotoolBtnCode,
+  windowsMouseButtonFlags,
+  buildWindowsMousePowerShell,
   YDOTOOLD_SYSTEMD_UNIT_CANDIDATES,
   YDOTOOL_SOCKET_WAIT_DEFAULT_MS,
   YDOTOOL_SOCKET_WAIT_MAX_MS,
@@ -700,9 +710,61 @@ check("resolveLinuxDesktopUiSupport prefers xdotool; Wayland keyboard/mouse via 
   assert.strictEqual(linuxDesktopUiHasWayland({ waylandDisplay: "wayland-1" }), true);
 });
 
+check("resolveDesktopMouseClickOptions button/clicks/aliases", () => {
+  assert.strictEqual(normalizeDesktopMouseButton("rmb"), "right");
+  assert.strictEqual(normalizeDesktopMouseButton(2), "middle");
+  assert.strictEqual(normalizeDesktopMouseButton("nope"), null);
+  assert.strictEqual(normalizeDesktopMouseClickCount(9), DESKTOP_MOUSE_CLICK_COUNT_MAX);
+  assert.strictEqual(normalizeDesktopMouseClickCount(0), 1);
+  const dbl = resolveDesktopMouseClickOptions("doubleClick", { x: 1, y: 2 });
+  assert.strictEqual(dbl.ok, true);
+  assert.strictEqual(dbl.type, "click");
+  assert.strictEqual(dbl.button, "left");
+  assert.strictEqual(dbl.clicks, 2);
+  assert.strictEqual(dbl.clicksExplicit, true);
+  const right = resolveDesktopMouseClickOptions("rightClick", {});
+  assert.strictEqual(right.button, "right");
+  assert.strictEqual(right.clicks, 1);
+  const mid = resolveDesktopMouseClickOptions("click", { button: "middle", clicks: 2 });
+  assert.strictEqual(mid.button, "middle");
+  assert.strictEqual(mid.clicks, 2);
+  const bad = resolveDesktopMouseClickOptions("click", { button: "side" });
+  assert.strictEqual(bad.ok, false);
+  assert.strictEqual(bad.code, "BAD_MOUSE_BUTTON");
+  const move = resolveDesktopMouseClickOptions("moveMouse", { button: "right", clicks: 2 });
+  assert.strictEqual(move.type, "moveMouse");
+  assert.strictEqual(move.clicks, 0);
+  assert.strictEqual(linuxXdotoolBtnNumber("right"), 3);
+  assert.strictEqual(linuxYdotoolBtnCode("right"), LINUX_YDOTOOL_BTN_RIGHT_CLICK);
+  assert.strictEqual(linuxYdotoolBtnCode("middle"), LINUX_YDOTOOL_BTN_MIDDLE_CLICK);
+  assert.deepStrictEqual(windowsMouseButtonFlags("right"), { down: 0x0008, up: 0x0010 });
+  assert.deepStrictEqual(windowsMouseButtonFlags("middle"), { down: 0x0020, up: 0x0040 });
+  const psRight = buildWindowsMousePowerShell("click", 5, 6, { button: "right" });
+  assert.match(psRight, /SetCursorPos\(5,6\)/);
+  assert.match(psRight, /mouse_event\(8,/);
+  assert.match(psRight, /mouse_event\(16,/);
+  const psDbl = buildWindowsMousePowerShell("doubleClick", 1, 2, {});
+  assert.strictEqual((psDbl.match(/mouse_event\(2,/g) || []).length, 2);
+  assert.strictEqual(isLinuxDesktopMouseAction("doubleClick"), true);
+  assert.strictEqual(isLinuxDesktopMouseAction("rightClick"), true);
+  assert.strictEqual(isLinuxDesktopMouseAction("middleClick"), true);
+});
+
 check("buildLinuxXdotool mouse/type/hotkey commands", () => {
   assert.strictEqual(buildLinuxXdotoolMouseCommand("moveMouse", 10, 20), "xdotool mousemove --sync 10 20");
   assert.strictEqual(buildLinuxXdotoolMouseCommand("click", 10, 20), "xdotool mousemove --sync 10 20 click 1");
+  assert.strictEqual(
+    buildLinuxXdotoolMouseCommand("click", 10, 20, "xdotool", { button: "right" }),
+    "xdotool mousemove --sync 10 20 click 3"
+  );
+  assert.strictEqual(
+    buildLinuxXdotoolMouseCommand("doubleClick", 10, 20),
+    "xdotool mousemove --sync 10 20 click --repeat 2 --delay 80 1"
+  );
+  assert.strictEqual(
+    buildLinuxXdotoolMouseCommand("click", 10, 20, "xdotool", { button: "middle", clicks: 2 }),
+    "xdotool mousemove --sync 10 20 click --repeat 2 --delay 80 2"
+  );
   const typed = buildLinuxXdotoolTypeCommand("hi\nthere");
   assert.match(typed, /xdotool type --clearmodifiers --delay 12 -- "hi"/);
   assert.match(typed, /xdotool key --clearmodifiers Return/);
@@ -739,6 +801,8 @@ check("buildLinuxWtype/Ydotool type/hotkey/mouse commands", () => {
   assert.strictEqual(mapLinuxYdotoolKeyCode("ENTER"), 28);
   assert.strictEqual(LINUX_YDOTOOL_KEY_CODES.TAB, 15);
   assert.strictEqual(LINUX_YDOTOOL_BTN_LEFT_CLICK, "0xC0");
+  assert.strictEqual(LINUX_YDOTOOL_BTN_RIGHT_CLICK, "0xC1");
+  assert.strictEqual(LINUX_YDOTOOL_BTN_MIDDLE_CLICK, "0xC2");
   assert.strictEqual(
     buildLinuxYdotoolMouseCommand("moveMouse", 100, 200),
     "ydotool mousemove --absolute -x 100 -y 200"
@@ -747,9 +811,23 @@ check("buildLinuxWtype/Ydotool type/hotkey/mouse commands", () => {
     buildLinuxYdotoolMouseCommand("click", 100, 200),
     "ydotool mousemove --absolute -x 100 -y 200 && ydotool click 0xC0"
   );
+  assert.strictEqual(
+    buildLinuxYdotoolMouseCommand("rightClick", 100, 200),
+    "ydotool mousemove --absolute -x 100 -y 200 && ydotool click 0xC1"
+  );
+  assert.strictEqual(
+    buildLinuxYdotoolMouseCommand("doubleClick", 100, 200),
+    "ydotool mousemove --absolute -x 100 -y 200 && ydotool click --next-delay 80 0xC0 0xC0"
+  );
+  assert.strictEqual(
+    buildLinuxYdotoolMouseCommand("click", 100, 200, "ydotool", { button: "middle", clicks: 2 }),
+    "ydotool mousemove --absolute -x 100 -y 200 && ydotool click --next-delay 80 0xC2 0xC2"
+  );
   const routedMouse = buildLinuxDesktopMouseCommand("click", 5, 6, "ydotool");
   assert.match(routedMouse.command, /ydotool mousemove --absolute -x 5 -y 6 && ydotool click 0xC0/);
   assert.strictEqual(routedMouse.engine, "ydotool");
+  const routedRight = buildLinuxDesktopMouseCommand("rightClick", 5, 6, "ydotool");
+  assert.match(routedRight.command, /ydotool click 0xC1/);
   const routedXd = buildLinuxDesktopMouseCommand("moveMouse", 1, 2, "xdotool");
   assert.strictEqual(routedXd.command, "xdotool mousemove --sync 1 2");
   const routed = buildLinuxDesktopKeyboardCommand("typeText", { text: "z" }, "wtype");
@@ -2373,6 +2451,19 @@ check("buildMacosMouseJxaScript flips Y and can click", () => {
   const click = buildMacosMouseJxaScript("click", 10, 20);
   assert.match(click, /LeftMouseDown/);
   assert.match(click, /LeftMouseUp/);
+  assert.match(click, /kCGMouseEventClickState, 1/);
+  const right = buildMacosMouseJxaScript("rightClick", 10, 20);
+  assert.match(right, /RightMouseDown/);
+  assert.match(right, /RightMouseUp/);
+  assert.match(right, /kCGMouseButtonRight/);
+  const dbl = buildMacosMouseJxaScript("doubleClick", 10, 20);
+  assert.match(dbl, /kCGMouseEventClickState, 1/);
+  assert.match(dbl, /kCGMouseEventClickState, 2/);
+  assert.match(dbl, /down1/);
+  assert.match(dbl, /down2/);
+  const mid = buildMacosMouseJxaScript("click", 1, 2, { button: "middle", clicks: 2 });
+  assert.match(mid, /OtherMouseDown/);
+  assert.match(mid, /kCGMouseButtonCenter/);
   const cmd = buildMacosOsascriptCommand(click, "JavaScript");
   assert.match(cmd, /^osascript -l JavaScript -e /);
   assert.ok(cmd.includes("CGEventPost"));

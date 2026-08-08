@@ -56,18 +56,19 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Wayland capture stack probe | Detects `xdg-desktop-portal` + backends (gnome/kde/wlr/hyprland/gtk) + PipeWire socket/CLI; exposed via `envInfo.waylandCapture` |
 | Screenshot failure toast | Workspace status + agent lines include **portal/PipeWire stack note** (embedded Stack: / live `waylandCapture` / summary) |
 | Workspace Wayland fail actions | After Wayland screenshot failure, status line offers **Recheck portal / PipeWire** + **Capture screen** retry; **cleared when unrelated workspace status overwrites** via `setWorkspaceStatus` |
-| Desktop mouse/keyboard | **Windows + macOS + Linux** (Linux: **xdotool** on X11/XWayland for mouse+keyboard; **wtype** then **ydotool** for `typeText`/`hotkey` on pure Wayland; **ydotool** absolute `mousemove` + `click 0xC0` for `moveMouse`/`click` when DISPLAY/xdotool absent; codes `XDOTOOL_MISSING` / `WTYPE_MISSING` / `YDOTOOL_MISSING` / `LINUX_KB_MISSING` / `LINUX_UI_NO_DISPLAY`; macOS Accessibility TCC; AX/UIA targeting still Windows+macOS only) |
+| Desktop mouse/keyboard | **Windows + macOS + Linux** (Linux: **xdotool** on X11/XWayland for mouse+keyboard; **wtype** then **ydotool** for `typeText`/`hotkey` on pure Wayland; **ydotool** absolute `mousemove` + click for `moveMouse`/`click` when DISPLAY/xdotool absent; **click button left\|right\|middle + clicks 1–3**; aliases `doubleClick` / `rightClick` / `middleClick`; codes `XDOTOOL_MISSING` / `WTYPE_MISSING` / `YDOTOOL_MISSING` / `LINUX_KB_MISSING` / `LINUX_UI_NO_DISPLAY` / `BAD_MOUSE_BUTTON`; macOS Accessibility TCC; AX/UIA targeting still Windows+macOS only) |
 | Desktop AX / UIA targeting | **macOS AX + Windows UIA:** `clickAx` / `listAx` / `focusAx` / `setValueAx` / `toggleAx` / `selectAx` / `menuAx` (nested MenuBar path; Windows ExpandCollapse + macOS System Events). Role+title targeting; optional process/index/match. |
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
-| Smoke tests | `npm run check` (HTML JS + preload API + git incl. **stash branch/rename agent dry-run** + desktop incl. **unzip cancel/timeout** + **macOS mouse/keyboard + AX + Windows UIA + Linux xdotool/wtype/ydotool mouse+keyboard helpers** + **ydotoolStack summarize/probe + systemd --user unit + last-exit/journal + restart + enable-now + socket wait/retry + configurable budget + poll-interval + max-attempts helpers** + **explicit budget + poll-interval + maxAttempts summary notes** + local-model + provider-helpers + web-helpers + **mcp-helpers** callTool + **listTools** + **connect-inside-callTool race** + **stdio force-close** + **process-group kill** + **Windows taskkill /T tree-kill**) |
+| Smoke tests | `npm run check` (HTML JS + preload API + git incl. **stash branch/rename agent dry-run** + desktop incl. **unzip cancel/timeout** + **macOS mouse/keyboard + AX + Windows UIA + Linux xdotool/wtype/ydotool mouse+keyboard helpers** + **mouse button/clicks + doubleClick/rightClick/middleClick** + **ydotoolStack summarize/probe + systemd --user unit + last-exit/journal + restart + enable-now + socket wait/retry + configurable budget + poll-interval + max-attempts helpers** + **explicit budget + poll-interval + maxAttempts summary notes** + local-model + provider-helpers + web-helpers + **mcp-helpers** callTool + **listTools** + **connect-inside-callTool race** + **stdio force-close** + **process-group kill** + **Windows taskkill /T tree-kill**) |
 
-## Done this run (v2.9.81)
-- **Surface explicit socket-wait budget overrides**: `resolveYdotoolSocketWaitOptions` tracks `timeoutExplicit`; `appendYdotoolSocketWaitBudgetNote` + `summarizeYdotoolSocketWait` append `; budget Ns` only for intentional non-default budgets (default 4000ms stays silent; skipped waits omit it).
-- `waitForYdotoolSocketReady` forwards `timeoutExplicit` into every socketWait summary alongside `intervalExplicit` + `maxAttemptsExplicit`.
-- Restart/enable Socket hints and agent OK lines that already append `socketWait.summary` now show budget overrides before poll + max-attempt notes (e.g. `…; budget 8s; poll 500ms; max 12 attempts`).
-- `check:desktop` covers budget note helpers, default-silent behavior, combined budget+poll+maxAttempts summaries, and wait-loop forwarding; version → 2.9.81.
+## Done this run (v2.9.82)
+- **Mouse button + multi-click for desktopAction**: `button` left|right|middle (aliases 1/2/3, lmb/rmb/mmb) and `clicks`/`count` 1–3 on Windows (mouse_event), macOS (CGEvent clickState), and Linux (xdotool / ydotool).
+- Action aliases: `doubleClick` / `dblClick`, `rightClick`, `middleClick` (plus `mousemove`); typed `BAD_MOUSE_BUTTON` on invalid button.
+- Pure helpers: `resolveDesktopMouseClickOptions`, `buildWindowsMousePowerShell`, `linuxXdotoolBtnNumber` / `linuxYdotoolBtnCode` (0xC0/0xC1/0xC2), extended macOS/Linux mouse builders.
+- Agent prompt + MCP `desktop_action` + OK lines surface non-default button/clicks (e.g. `@100,200 right` / `left×2`); version → 2.9.82.
 
 ## Next priorities
-1. Keep stash/git dry-run helpers in sync if new stash actions are added.
-2. Surface `setWorkspaceStatus` for any remaining agent-driven workspace status toasts if added later.
-3. Optional disable helper is out of scope unless a user explicitly asks.
+1. Optional `scroll` / drag mouse desktop actions.
+2. Keep stash/git dry-run helpers in sync if new stash actions are added.
+3. Surface `setWorkspaceStatus` for any remaining agent-driven workspace status toasts if added later.
+4. Optional ydotoold disable helper is out of scope unless a user explicitly asks.

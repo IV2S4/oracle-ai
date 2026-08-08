@@ -45,6 +45,8 @@ const {
   describeDesktopUiUnsupported,
   buildMacosOsascriptCommand,
   buildMacosMouseJxaScript,
+  buildWindowsMousePowerShell,
+  resolveDesktopMouseClickOptions,
   buildMacosTypeTextScript,
   buildMacosHotkeyScript,
   resolveMacosAxQuery,
@@ -56,6 +58,7 @@ const {
   summarizeWindowsUiaResult,
   summarizeMacosDesktopUiResult,
   resolveLinuxDesktopUiSupport,
+  isLinuxDesktopMouseAction,
   buildLinuxDesktopMouseCommand,
   buildLinuxDesktopKeyboardCommand,
   summarizeLinuxDesktopUiResult,
@@ -2259,7 +2262,12 @@ ipcMain.handle("desktop:action", async (_evt, opts = {}) => {
   }
   const uiActions =
     type === "moveMouse" ||
+    type === "mousemove" ||
     type === "click" ||
+    type === "doubleClick" ||
+    type === "dblClick" ||
+    type === "rightClick" ||
+    type === "middleClick" ||
     type === "typeText" ||
     type === "hotkey" ||
     type === "clickAx" ||
@@ -2352,7 +2360,7 @@ async function runLinuxDesktopUiAction(type, opts = {}) {
     keyboardOnly: !!support.keyboardOnly,
     ydotoolStack: engine === "ydotool" ? (ydotoolStack || null) : null
   };
-  if (type === "moveMouse" || type === "click") {
+  if (isLinuxDesktopMouseAction(type) || type === "moveMouse" || type === "click") {
     if (engine !== "xdotool" && engine !== "ydotool") {
       return Object.assign(
         {
@@ -2367,11 +2375,30 @@ async function runLinuxDesktopUiAction(type, opts = {}) {
         metaBase
       );
     }
+    const clickOpts = resolveDesktopMouseClickOptions(type, opts);
+    if (!clickOpts.ok) {
+      return Object.assign({ type, ok: false, code: clickOpts.code, error: clickOpts.error }, metaBase);
+    }
     const x = Math.max(0, Math.round(Number(opts.x) || 0));
     const y = Math.max(0, Math.round(Number(opts.y) || 0));
-    const built = buildLinuxDesktopMouseCommand(type, x, y, engine, bin);
+    const built = buildLinuxDesktopMouseCommand(clickOpts.type, x, y, engine, bin, {
+      button: clickOpts.button,
+      clicks: clickOpts.clicks
+    });
     const result = await trackedExec(built.command, { timeout, __stdoutLimit: 4000, __stderrLimit: 4000 });
-    return summarizeLinuxDesktopUiResult(result, Object.assign({ type, x, y }, metaBase));
+    return summarizeLinuxDesktopUiResult(
+      result,
+      Object.assign(
+        {
+          type: clickOpts.type === "moveMouse" ? "moveMouse" : type,
+          x,
+          y,
+          button: clickOpts.type === "click" ? clickOpts.button : undefined,
+          clicks: clickOpts.type === "click" ? clickOpts.clicks : undefined
+        },
+        metaBase
+      )
+    );
   }
   if (type === "typeText") {
     const text = String(opts.text || "").slice(0, 4000);
@@ -2473,12 +2500,36 @@ async function runWindowsDesktopUiAction(type, opts = {}) {
     }
     return summarizeWindowsUiaResult(result, meta);
   }
-  if (type === "moveMouse" || type === "click") {
+  if (
+    type === "moveMouse" ||
+    type === "mousemove" ||
+    type === "click" ||
+    type === "doubleClick" ||
+    type === "dblClick" ||
+    type === "rightClick" ||
+    type === "middleClick"
+  ) {
+    const clickOpts = resolveDesktopMouseClickOptions(type, opts);
+    if (!clickOpts.ok) {
+      return { ok: false, type, code: clickOpts.code, error: clickOpts.error };
+    }
     const x = Math.max(0, Math.round(Number(opts.x) || 0));
     const y = Math.max(0, Math.round(Number(opts.y) || 0));
-    let ps = "Add-Type -AssemblyName System.Windows.Forms;Add-Type -TypeDefinition \"using System; using System.Runtime.InteropServices; public class U { [DllImport(\\\"user32.dll\\\")] public static extern bool SetCursorPos(int X,int Y); [DllImport(\\\"user32.dll\\\")] public static extern void mouse_event(uint f,uint dx,uint dy,uint data,UIntPtr extra); }\";[U]::SetCursorPos(" + x + "," + y + ")|Out-Null;";
-    if (type === "click") ps += "Start-Sleep -Milliseconds 80;[U]::mouse_event(0x0002,0,0,0,[UIntPtr]::Zero);Start-Sleep -Milliseconds 60;[U]::mouse_event(0x0004,0,0,0,[UIntPtr]::Zero);";
-    return Object.assign({ ok: true, type, x, y }, await runPowerShell(ps));
+    const ps = buildWindowsMousePowerShell(clickOpts.type, x, y, {
+      button: clickOpts.button,
+      clicks: clickOpts.clicks
+    });
+    return Object.assign(
+      {
+        ok: true,
+        type: clickOpts.type === "moveMouse" ? "moveMouse" : type,
+        x,
+        y,
+        button: clickOpts.type === "click" ? clickOpts.button : undefined,
+        clicks: clickOpts.type === "click" ? clickOpts.clicks : undefined
+      },
+      await runPowerShell(ps)
+    );
   }
   if (type === "typeText") {
     const text = String(opts.text || "").slice(0, 4000);
@@ -2497,13 +2548,35 @@ async function runWindowsDesktopUiAction(type, opts = {}) {
 /** macOS mouse/keyboard via osascript (JXA CGEvent / System Events); Stop cancels via trackedExec. */
 async function runMacosDesktopUiAction(type, opts = {}) {
   const timeout = Math.min(Math.max(Number(opts.timeout) || 20000, 1000), 60000);
-  if (type === "moveMouse" || type === "click") {
+  if (
+    type === "moveMouse" ||
+    type === "mousemove" ||
+    type === "click" ||
+    type === "doubleClick" ||
+    type === "dblClick" ||
+    type === "rightClick" ||
+    type === "middleClick"
+  ) {
+    const clickOpts = resolveDesktopMouseClickOptions(type, opts);
+    if (!clickOpts.ok) {
+      return { ok: false, type, code: clickOpts.code, error: clickOpts.error };
+    }
     const x = Math.max(0, Math.round(Number(opts.x) || 0));
     const y = Math.max(0, Math.round(Number(opts.y) || 0));
-    const script = buildMacosMouseJxaScript(type, x, y);
+    const script = buildMacosMouseJxaScript(clickOpts.type, x, y, {
+      button: clickOpts.button,
+      clicks: clickOpts.clicks
+    });
     const cmd = buildMacosOsascriptCommand(script, "JavaScript");
     const result = await trackedExec(cmd, { timeout, __stdoutLimit: 4000, __stderrLimit: 4000 });
-    return summarizeMacosDesktopUiResult(result, { type, x, y, engine: "jxa-cgevent" });
+    return summarizeMacosDesktopUiResult(result, {
+      type: clickOpts.type === "moveMouse" ? "moveMouse" : type,
+      x,
+      y,
+      button: clickOpts.type === "click" ? clickOpts.button : undefined,
+      clicks: clickOpts.type === "click" ? clickOpts.clicks : undefined,
+      engine: "jxa-cgevent"
+    });
   }
   if (type === "typeText") {
     const text = String(opts.text || "").slice(0, 4000);
@@ -3261,7 +3334,7 @@ const ORACLE_BUILTIN_MCP_TOOLS = [
   { name: "git_commit", description: "Commit git (Full Access; stagedOnly omite add -A; amend=true → --amend; noEdit con amend; AMEND_PUBLISHED si HEAD ya esta en upstream (usa forceAmend solo con OK del usuario); errores tipados NO_STAGED/AMEND_NOOP/AMEND_PUBLISHED/NOTHING_TO_COMMIT; sin push)", server: "oracle-builtin" },
   { name: "git_stash", description: "git stash list/show/push/pop/apply/drop/branch/rename (mutaciones: Full Access; apply/pop restoreIndex=--index; branch=stash branch; rename=store+drop; sin push remoto)", server: "oracle-builtin" },
   { name: "cancel_exec", description: "Cancelar comandos locales en curso", server: "oracle-builtin" },
-  { name: "desktop_action", description: "Control de escritorio (Full Access; openPath/openUrl/wait + restartYdotoold(confirm:true, optional timeoutMs/socketWaitMs 0-15000 + intervalMs/pollIntervalMs 50-2000 + maxAttempts/socketWaitMaxAttempts 0-40 (0=auto)) + enableYdotoold(confirm:true, inactive/not-enabled, optional timeoutMs/socketWaitMs + intervalMs + maxAttempts) Linux systemd --user + moveMouse/click/typeText/hotkey en Windows/macOS/Linux(xdotool X11/XWayland; wtype/ydotool en Wayland; ydotool también moveMouse/click); clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx Windows UIA + macOS AX; menuAx nested path via ExpandCollapse/AX; macOS requiere Accessibility; Linux mouse: xdotool+DISPLAY o ydotool+ydotoold; teclado Wayland: wtype/ydotool)", server: "oracle-builtin" },
+  { name: "desktop_action", description: "Control de escritorio (Full Access; openPath/openUrl/wait + restartYdotoold(confirm:true, optional timeoutMs/socketWaitMs 0-15000 + intervalMs/pollIntervalMs 50-2000 + maxAttempts/socketWaitMaxAttempts 0-40 (0=auto)) + enableYdotoold(confirm:true, inactive/not-enabled, optional timeoutMs/socketWaitMs + intervalMs + maxAttempts) Linux systemd --user + moveMouse/click/doubleClick/rightClick/middleClick (button left|right|middle + clicks 1-3) /typeText/hotkey en Windows/macOS/Linux(xdotool X11/XWayland; wtype/ydotool en Wayland; ydotool también moveMouse/click); clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx Windows UIA + macOS AX; menuAx nested path via ExpandCollapse/AX; macOS requiere Accessibility; Linux mouse: xdotool+DISPLAY o ydotool+ydotoold; teclado Wayland: wtype/ydotool)", server: "oracle-builtin" },
   { name: "open_preview", description: "Servir carpeta estatica y abrir navegador", server: "oracle-builtin" },
   { name: "http_request", description: "HTTP GET/POST generico con timeout + cancel (Stop)", server: "oracle-builtin" },
   { name: "download_file", description: "Descargar URL al workspace (Full Access)", server: "oracle-builtin" },
@@ -3322,7 +3395,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.81",
+          version: "2.9.82",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -3623,7 +3696,12 @@ async function executeBuiltinMcpTool(tool, args) {
     }
     if (
       action === "moveMouse" ||
+      action === "mousemove" ||
       action === "click" ||
+      action === "doubleClick" ||
+      action === "dblClick" ||
+      action === "rightClick" ||
+      action === "middleClick" ||
       action === "typeText" ||
       action === "hotkey" ||
       action === "clickAx" ||
@@ -3639,7 +3717,7 @@ async function executeBuiltinMcpTool(tool, args) {
     return {
       ok: false,
       error:
-        "desktop_action unknown action: use openPath/openUrl/openScreenshotSettings/openAccessibilitySettings/wait/restartYdotoold/enableYdotoold/moveMouse/click/typeText/hotkey/clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx"
+        "desktop_action unknown action: use openPath/openUrl/openScreenshotSettings/openAccessibilitySettings/wait/restartYdotoold/enableYdotoold/moveMouse/click/doubleClick/rightClick/middleClick/typeText/hotkey/clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx"
     };
   }
   if (tool === "open_preview") {
@@ -3684,7 +3762,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.81",
+      version: "2.9.82",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,
