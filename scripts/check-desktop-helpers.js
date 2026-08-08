@@ -94,6 +94,11 @@ const {
   normalizeDesktopRect,
   normalizeDesktopDisplayWorkArea,
   resolveDesktopMouseClampRegion,
+  DESKTOP_MOUSE_CLAMP_REGION_DEFAULT,
+  hasExplicitDesktopMouseClampRegion,
+  normalizeDesktopMouseClampRegionPreference,
+  formatDesktopMouseClampRegionLabel,
+  applyDesktopMouseClampRegionDefault,
   summarizeDesktopRectUnion,
   pickDesktopMouseClampBounds,
   normalizeDesktopMouseButton,
@@ -1118,6 +1123,36 @@ check("per-display mouse targeting / origin offset", () => {
   assert.strictEqual(meta.offsetApplied, true);
   assert.strictEqual(meta.relativeX, 100);
   assert.ok(meta.displayOrigin && meta.displayOrigin.x === -1920);
+});
+
+check("Settings clampRegion preference / apply default", () => {
+  assert.strictEqual(DESKTOP_MOUSE_CLAMP_REGION_DEFAULT, "bounds");
+  assert.strictEqual(normalizeDesktopMouseClampRegionPreference(undefined), "bounds");
+  assert.strictEqual(normalizeDesktopMouseClampRegionPreference("workArea"), "workArea");
+  assert.strictEqual(normalizeDesktopMouseClampRegionPreference("usable"), "workArea");
+  assert.strictEqual(normalizeDesktopMouseClampRegionPreference("full"), "bounds");
+  assert.strictEqual(normalizeDesktopMouseClampRegionPreference(true), "workArea");
+  assert.strictEqual(formatDesktopMouseClampRegionLabel("workArea"), "workArea (usable)");
+  assert.strictEqual(formatDesktopMouseClampRegionLabel("bounds"), "full bounds");
+  assert.strictEqual(hasExplicitDesktopMouseClampRegion({}), false);
+  assert.strictEqual(hasExplicitDesktopMouseClampRegion({ clampRegion: "workArea" }), true);
+  assert.strictEqual(hasExplicitDesktopMouseClampRegion({ useWorkArea: false }), true);
+  assert.strictEqual(hasExplicitDesktopMouseClampRegion({ region: "" }), false);
+  const appliedWa = applyDesktopMouseClampRegionDefault({ action: "click", x: 1, y: 2 }, "workArea");
+  assert.strictEqual(appliedWa.clampRegion, "workArea");
+  assert.strictEqual(appliedWa.action, "click");
+  const appliedKeep = applyDesktopMouseClampRegionDefault(
+    { action: "click", clampRegion: "bounds" },
+    "workArea"
+  );
+  assert.strictEqual(appliedKeep.clampRegion, "bounds");
+  const appliedBool = applyDesktopMouseClampRegionDefault({ useWorkArea: true }, "bounds");
+  assert.strictEqual(appliedBool.useWorkArea, true);
+  assert.strictEqual(appliedBool.clampRegion, undefined);
+  const appliedDefault = applyDesktopMouseClampRegionDefault({}, "bounds");
+  assert.strictEqual(appliedDefault.clampRegion, "bounds");
+  assert.strictEqual(resolveDesktopMouseClampRegion(appliedWa), "workArea");
+  assert.strictEqual(resolveDesktopMouseClampRegion(appliedKeep), "bounds");
 });
 
 check("workArea clamp region / usable bounds targeting", () => {
