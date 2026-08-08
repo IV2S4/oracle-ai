@@ -53,6 +53,7 @@ const {
   isWindowsUiaModeSupported,
   resolveWindowsUiaQuery,
   buildWindowsUiaScript,
+  buildWindowsUiaMenuScript,
   buildWindowsUiaPowerShellCommand,
   summarizeWindowsUiaResult,
   isMacosAccessibilityDeniedMessage,
