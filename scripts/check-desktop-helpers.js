@@ -158,8 +158,22 @@ const {
   resolveDesktopTypeTextDelay,
   applyDesktopTypeTextDelayDefault,
   summarizeDesktopTypeTextDelayPreference,
+  DESKTOP_HOTKEY_HOLD_MS_MAX,
+  DESKTOP_HOTKEY_HOLD_MS_DEFAULT,
+  isDesktopHotkeyAction,
+  hasExplicitDesktopHotkeyHold,
+  normalizeDesktopHotkeyHoldMs,
+  normalizeDesktopHotkeyHoldPreference,
+  formatDesktopHotkeyHoldLabel,
+  resolveDesktopHotkeyHoldMs,
+  applyDesktopHotkeyHoldDefault,
+  summarizeDesktopHotkeyHoldPreference,
+  formatDesktopHotkeyHoldSleepSeconds,
+  resolveMacosHotkeyKeyCode,
+  mapWindowsVkCode,
   escapeWindowsSendKeysText,
   buildWindowsTypeTextPowerShell,
+  buildWindowsHotkeyPowerShell,
   summarizeDesktopRectUnion,
   pickDesktopMouseClampBounds,
   normalizeDesktopMouseButton,
@@ -1906,6 +1920,65 @@ check("persisted Settings typeText delay default helpers", () => {
   assert.strictEqual(escapeWindowsSendKeysText("a+b"), "a{+}b");
 });
 
+check("persisted Settings hotkey hold default helpers", () => {
+  assert.strictEqual(DESKTOP_HOTKEY_HOLD_MS_DEFAULT, 0);
+  assert.strictEqual(DESKTOP_HOTKEY_HOLD_MS_MAX, 5000);
+  assert.strictEqual(normalizeDesktopHotkeyHoldPreference(undefined), 0);
+  assert.strictEqual(normalizeDesktopHotkeyHoldPreference(""), 0);
+  assert.strictEqual(normalizeDesktopHotkeyHoldPreference(0), 0);
+  assert.strictEqual(normalizeDesktopHotkeyHoldPreference(250), 250);
+  assert.strictEqual(normalizeDesktopHotkeyHoldPreference("1000"), 1000);
+  assert.strictEqual(normalizeDesktopHotkeyHoldPreference(5000), 5000);
+  assert.strictEqual(normalizeDesktopHotkeyHoldPreference(99999), DESKTOP_HOTKEY_HOLD_MS_MAX);
+  assert.strictEqual(normalizeDesktopHotkeyHoldPreference(-1), 0);
+  assert.strictEqual(normalizeDesktopHotkeyHoldPreference("banana"), 0);
+  assert.strictEqual(formatDesktopHotkeyHoldLabel(0), "0ms (tap)");
+  assert.strictEqual(formatDesktopHotkeyHoldLabel(250), "250ms hold");
+  assert.strictEqual(formatDesktopHotkeyHoldSleepSeconds(500), "0.5");
+  assert.strictEqual(formatDesktopHotkeyHoldSleepSeconds(250), "0.25");
+  assert.strictEqual(hasExplicitDesktopHotkeyHold({}), false);
+  assert.strictEqual(hasExplicitDesktopHotkeyHold({ hold: 0 }), true);
+  assert.strictEqual(hasExplicitDesktopHotkeyHold({ holdMs: 50 }), true);
+  assert.strictEqual(hasExplicitDesktopHotkeyHold({ duration: 100 }), true);
+  assert.strictEqual(hasExplicitDesktopHotkeyHold({ hold: "" }), false);
+  assert.strictEqual(isDesktopHotkeyAction("hotkey"), true);
+  assert.strictEqual(isDesktopHotkeyAction("typeText"), false);
+  const applied = applyDesktopHotkeyHoldDefault({ action: "hotkey", keys: "^s" }, 250);
+  assert.strictEqual(applied.hold, 250);
+  const keep = applyDesktopHotkeyHoldDefault({ action: "hotkey", keys: "^s", hold: 0 }, 250);
+  assert.strictEqual(keep.hold, 0);
+  const clickLeft = applyDesktopHotkeyHoldDefault({ action: "click", x: 1, y: 2 }, 250);
+  assert.strictEqual(clickLeft.hold, undefined);
+  const viaArg = applyDesktopHotkeyHoldDefault({ keys: "^s" }, 100, "hotkey");
+  assert.strictEqual(viaArg.hold, 100);
+  const sum = summarizeDesktopHotkeyHoldPreference("500");
+  assert.strictEqual(sum.ok, true);
+  assert.strictEqual(sum.desktopHotkeyHoldMs, 500);
+  assert.strictEqual(sum.desktopHotkeyHoldMsDefault, 0);
+  assert.strictEqual(resolveDesktopHotkeyHoldMs({ hold: 400 }), 400);
+  assert.strictEqual(resolveDesktopHotkeyHoldMs({ holdMs: 600 }), 600);
+  assert.strictEqual(resolveDesktopHotkeyHoldMs({}), 0);
+  assert.strictEqual(resolveMacosHotkeyKeyCode("s"), 1);
+  assert.strictEqual(resolveMacosHotkeyKeyCode("ENTER"), 36);
+  assert.strictEqual(mapWindowsVkCode("s"), 0x53);
+  assert.strictEqual(mapWindowsVkCode("ENTER"), 0x0d);
+  const winTap = buildWindowsHotkeyPowerShell("^s", 0);
+  assert.match(winTap.command, /SendKeys\]::SendWait/);
+  assert.strictEqual(winTap.hold, 0);
+  const winHold = buildWindowsHotkeyPowerShell("ctrl+s", 300);
+  assert.match(winHold.command, /keybd_event/);
+  assert.match(winHold.command, /Start-Sleep -Milliseconds 300/);
+  assert.strictEqual(winHold.hold, 300);
+  const macHold = buildMacosHotkeyScript("ctrl+s", 200);
+  assert.strictEqual(macHold.language, "JavaScript");
+  assert.match(macHold.script, /CGEventCreateKeyboardEvent/);
+  assert.match(macHold.script, /delay\(0\.2\)/);
+  assert.strictEqual(macHold.hold, 200);
+  const macTap = buildMacosHotkeyScript("^s", 0);
+  assert.strictEqual(macTap.language, "AppleScript");
+  assert.match(macTap.script, /keystroke/);
+});
+
 check("workArea clamp region / usable bounds targeting", () => {
   assert.strictEqual(resolveDesktopMouseClampRegion({}), "bounds");
   assert.strictEqual(resolveDesktopMouseClampRegion({ clampRegion: "workArea" }), "workArea");
@@ -2215,6 +2288,10 @@ check("buildLinuxXdotool mouse/type/hotkey commands", () => {
   const hk = buildLinuxXdotoolHotkeyCommand("ctrl+s");
   assert.strictEqual(hk.error, undefined);
   assert.strictEqual(hk.command, "xdotool key --clearmodifiers ctrl+s");
+  assert.strictEqual(hk.hold, 0);
+  const hkHold = buildLinuxXdotoolHotkeyCommand("ctrl+s", "xdotool", 500);
+  assert.match(hkHold.command, /keydown --clearmodifiers ctrl\+s && sleep 0\.5 && xdotool keyup --clearmodifiers ctrl\+s/);
+  assert.strictEqual(hkHold.hold, 500);
   const cmdS = buildLinuxXdotoolHotkeyCommand("cmd+shift+s");
   assert.strictEqual(cmdS.command, "xdotool key --clearmodifiers shift+super+s");
   const enter = buildLinuxXdotoolHotkeyCommand("{ENTER}");
@@ -2236,6 +2313,9 @@ check("buildLinuxWtype/Ydotool type/hotkey/mouse commands", () => {
   const hk = buildLinuxWtypeHotkeyCommand("ctrl+s");
   assert.strictEqual(hk.error, undefined);
   assert.strictEqual(hk.command, "wtype -M ctrl -k s -m ctrl");
+  const hkHold = buildLinuxWtypeHotkeyCommand("ctrl+s", "wtype", 250);
+  assert.match(hkHold.command, /wtype -M ctrl -P s && sleep 0\.25 && wtype -p s -m ctrl/);
+  assert.strictEqual(hkHold.hold, 250);
   const cmdS = buildLinuxWtypeHotkeyCommand("cmd+shift+s");
   assert.strictEqual(cmdS.command, "wtype -M shift -M logo -k s -m logo -m shift");
   assert.strictEqual(mapLinuxWtypeKeyName("ESC"), "Escape");
@@ -2247,6 +2327,9 @@ check("buildLinuxWtype/Ydotool type/hotkey/mouse commands", () => {
   assert.match(ySlow, /--key-delay 80 -- "a"/);
   const yHk = buildLinuxYdotoolHotkeyCommand("ctrl+s");
   assert.strictEqual(yHk.command, "ydotool key 29:1 31:1 31:0 29:0");
+  const yHold = buildLinuxYdotoolHotkeyCommand("ctrl+s", "ydotool", 100);
+  assert.match(yHold.command, /ydotool key 29:1 31:1 && sleep 0\.1 && ydotool key 31:0 29:0/);
+  assert.strictEqual(yHold.hold, 100);
   assert.strictEqual(mapLinuxYdotoolKeyCode("ENTER"), 28);
   assert.strictEqual(LINUX_YDOTOOL_KEY_CODES.TAB, 15);
   assert.strictEqual(LINUX_YDOTOOL_BTN_LEFT_CLICK, "0xC0");
