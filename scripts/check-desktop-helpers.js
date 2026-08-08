@@ -58,6 +58,7 @@ const {
   LINUX_XDOTOOL_KEY_NAMES,
   LINUX_WTYPE_KEY_NAMES,
   LINUX_YDOTOOL_KEY_CODES,
+  LINUX_YDOTOOL_BTN_LEFT_CLICK,
   linuxDesktopUiHint,
   isLinuxDesktopKeyboardAction,
   isLinuxDesktopMouseAction,
@@ -68,6 +69,8 @@ const {
   linuxDesktopUiHasWayland,
   resolveLinuxDesktopUiSupport,
   buildLinuxXdotoolMouseCommand,
+  buildLinuxYdotoolMouseCommand,
+  buildLinuxDesktopMouseCommand,
   buildLinuxXdotoolTypeCommand,
   buildLinuxXdotoolHotkeyCommand,
   buildLinuxWtypeTypeCommand,
@@ -575,9 +578,11 @@ check("describeAccessibilityPermissionGuidance linux is desktop-ui", () => {
   assert.match(g.hint, /wtype|ydotool/i);
   assert.match(g.hint, /moveMouse|click|typeText|hotkey/i);
   assert.match(linuxDesktopUiHint(), /X11|XWayland/i);
+  assert.match(linuxDesktopUiHint(), /ydotool/i);
+  assert.match(linuxDesktopUiHint(), /moveMouse\/click/i);
 });
 
-check("resolveLinuxDesktopUiSupport prefers xdotool; Wayland keyboard via wtype/ydotool", () => {
+check("resolveLinuxDesktopUiSupport prefers xdotool; Wayland keyboard/mouse via wtype/ydotool", () => {
   const noDisp = resolveLinuxDesktopUiSupport({
     display: { platform: "linux", x11: false, wayland: true, display: "", waylandDisplay: "wayland-0" },
     hasXdotool: true
@@ -613,13 +618,39 @@ check("resolveLinuxDesktopUiSupport prefers xdotool; Wayland keyboard via wtype/
   });
   assert.strictEqual(ydoOk.ok, true);
   assert.strictEqual(ydoOk.engine, "ydotool");
-  const mouseWayland = resolveLinuxDesktopUiSupport({
+  assert.strictEqual(ydoOk.keyboardOnly, false);
+  const mouseWaylandNoTool = resolveLinuxDesktopUiSupport({
     display: { platform: "linux", x11: false, wayland: true, display: "", waylandDisplay: "wayland-0" },
     hasWtype: true,
     action: "moveMouse"
   });
-  assert.strictEqual(mouseWayland.ok, false);
-  assert.strictEqual(mouseWayland.code, "LINUX_UI_NO_DISPLAY");
+  assert.strictEqual(mouseWaylandNoTool.ok, false);
+  assert.strictEqual(mouseWaylandNoTool.code, "LINUX_UI_NO_DISPLAY");
+  const mouseWaylandYdo = resolveLinuxDesktopUiSupport({
+    display: { platform: "linux", x11: false, wayland: true, display: "", waylandDisplay: "wayland-0" },
+    hasWtype: true,
+    hasYdotool: true,
+    action: "moveMouse"
+  });
+  assert.strictEqual(mouseWaylandYdo.ok, true);
+  assert.strictEqual(mouseWaylandYdo.engine, "ydotool");
+  assert.strictEqual(mouseWaylandYdo.keyboardOnly, false);
+  const mouseNoDispYdo = resolveLinuxDesktopUiSupport({
+    display: { platform: "linux", x11: true, wayland: false, display: ":0" },
+    hasXdotool: false,
+    hasYdotool: true,
+    action: "click"
+  });
+  assert.strictEqual(mouseNoDispYdo.ok, true);
+  assert.strictEqual(mouseNoDispYdo.engine, "ydotool");
+  const probeYdo = resolveLinuxDesktopUiSupport({
+    display: { platform: "linux", x11: false, wayland: true, display: "", waylandDisplay: "wayland-0" },
+    hasWtype: true,
+    hasYdotool: true
+  });
+  assert.strictEqual(probeYdo.ok, true);
+  assert.strictEqual(probeYdo.engine, "ydotool");
+  assert.strictEqual(probeYdo.keyboardOnly, false);
   assert.strictEqual(isLinuxDesktopKeyboardAction("typeText"), true);
   assert.strictEqual(isLinuxDesktopMouseAction("click"), true);
   assert.strictEqual(linuxDesktopUiHasDisplay({ display: ":1" }), true);
@@ -646,7 +677,7 @@ check("buildLinuxXdotool mouse/type/hotkey commands", () => {
   assert.strictEqual(buildLinuxXdotoolHotkeyCommand("").error, "NO_KEYS");
 });
 
-check("buildLinuxWtype/Ydotool type/hotkey commands", () => {
+check("buildLinuxWtype/Ydotool type/hotkey/mouse commands", () => {
   const typed = buildLinuxWtypeTypeCommand("hi\nthere");
   assert.match(typed, /wtype -- "hi"/);
   assert.match(typed, /wtype -k Return/);
@@ -665,6 +696,20 @@ check("buildLinuxWtype/Ydotool type/hotkey commands", () => {
   assert.strictEqual(yHk.command, "ydotool key 29:1 31:1 31:0 29:0");
   assert.strictEqual(mapLinuxYdotoolKeyCode("ENTER"), 28);
   assert.strictEqual(LINUX_YDOTOOL_KEY_CODES.TAB, 15);
+  assert.strictEqual(LINUX_YDOTOOL_BTN_LEFT_CLICK, "0xC0");
+  assert.strictEqual(
+    buildLinuxYdotoolMouseCommand("moveMouse", 100, 200),
+    "ydotool mousemove --absolute -x 100 -y 200"
+  );
+  assert.strictEqual(
+    buildLinuxYdotoolMouseCommand("click", 100, 200),
+    "ydotool mousemove --absolute -x 100 -y 200 && ydotool click 0xC0"
+  );
+  const routedMouse = buildLinuxDesktopMouseCommand("click", 5, 6, "ydotool");
+  assert.match(routedMouse.command, /ydotool mousemove --absolute -x 5 -y 6 && ydotool click 0xC0/);
+  assert.strictEqual(routedMouse.engine, "ydotool");
+  const routedXd = buildLinuxDesktopMouseCommand("moveMouse", 1, 2, "xdotool");
+  assert.strictEqual(routedXd.command, "xdotool mousemove --sync 1 2");
   const routed = buildLinuxDesktopKeyboardCommand("typeText", { text: "z" }, "wtype");
   assert.match(routed.command, /wtype -- "z"/);
   assert.strictEqual(routed.engine, "wtype");

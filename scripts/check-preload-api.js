@@ -141,11 +141,11 @@ if (!/function\s+runMacosDesktopUiAction\s*\(/.test(main) || !/function\s+runDes
   console.error("MISSING runMacosDesktopUiAction / runDesktopMouseKeyboardAction wiring in main.js");
   failed += 1;
 }
-if (!/function\s+runLinuxDesktopUiAction\s*\(/.test(main) || !/buildLinuxXdotoolMouseCommand/.test(main) || !/buildLinuxDesktopKeyboardCommand/.test(main) || !/summarizeLinuxDesktopUiResult/.test(main) || !/resolveLinuxDesktopUiSupport/.test(main) || !/whichBinary\("wtype"\)/.test(main) || !/whichBinary\("ydotool"\)/.test(main)) {
+if (!/function\s+runLinuxDesktopUiAction\s*\(/.test(main) || !/buildLinuxDesktopMouseCommand/.test(main) || !/buildLinuxDesktopKeyboardCommand/.test(main) || !/summarizeLinuxDesktopUiResult/.test(main) || !/resolveLinuxDesktopUiSupport/.test(main) || !/whichBinary\("wtype"\)/.test(main) || !/whichBinary\("ydotool"\)/.test(main)) {
   console.error("MISSING runLinuxDesktopUiAction / xdotool|wtype|ydotool wiring in main.js");
   failed += 1;
 }
-if (!/function\s+buildLinuxXdotoolMouseCommand\s*\(/.test(desktopHelpers) || !/function\s+buildLinuxWtypeTypeCommand\s*\(/.test(desktopHelpers) || !/function\s+buildLinuxYdotoolHotkeyCommand\s*\(/.test(desktopHelpers) || !/function\s+buildLinuxDesktopKeyboardCommand\s*\(/.test(desktopHelpers) || !/function\s+resolveLinuxDesktopUiSupport\s*\(/.test(desktopHelpers) || !/LINUX_XDOTOOL_KEY_NAMES/.test(desktopHelpers) || !/LINUX_YDOTOOL_KEY_CODES/.test(desktopHelpers)) {
+if (!/function\s+buildLinuxXdotoolMouseCommand\s*\(/.test(desktopHelpers) || !/function\s+buildLinuxYdotoolMouseCommand\s*\(/.test(desktopHelpers) || !/function\s+buildLinuxDesktopMouseCommand\s*\(/.test(desktopHelpers) || !/function\s+buildLinuxWtypeTypeCommand\s*\(/.test(desktopHelpers) || !/function\s+buildLinuxYdotoolHotkeyCommand\s*\(/.test(desktopHelpers) || !/function\s+buildLinuxDesktopKeyboardCommand\s*\(/.test(desktopHelpers) || !/function\s+resolveLinuxDesktopUiSupport\s*\(/.test(desktopHelpers) || !/LINUX_XDOTOOL_KEY_NAMES/.test(desktopHelpers) || !/LINUX_YDOTOOL_KEY_CODES/.test(desktopHelpers) || !/LINUX_YDOTOOL_BTN_LEFT_CLICK/.test(desktopHelpers)) {
   console.error("MISSING Linux xdotool/wtype/ydotool helpers in lib/desktop-helpers.js");
   failed += 1;
 }
@@ -165,7 +165,7 @@ if (!/ValuePattern/.test(desktopHelpers) || !/TogglePattern/.test(desktopHelpers
   console.error("MISSING Windows UIA ValuePattern/TogglePattern/SelectionItemPattern/ExpandCollapsePattern setValue/toggle/select/menu protocol in lib/desktop-helpers.js");
   failed += 1;
 }
-if (!/macOS requiere Accessibility/.test(main) || !/runDesktopMouseKeyboardAction/.test(main) || !/clickAx\/listAx\/focusAx\/setValueAx\/toggleAx\/selectAx\/menuAx/.test(main) || !/Windows UIA \+ macOS AX/.test(main) || !/menuAx nested path via ExpandCollapse/.test(main) || !/Linux\(xdotool/.test(main) || !/wtype\/ydotool/.test(main) || !/Linux mouse necesita xdotool/.test(main)) {
+if (!/macOS requiere Accessibility/.test(main) || !/runDesktopMouseKeyboardAction/.test(main) || !/clickAx\/listAx\/focusAx\/setValueAx\/toggleAx\/selectAx\/menuAx/.test(main) || !/Windows UIA \+ macOS AX/.test(main) || !/menuAx nested path via ExpandCollapse/.test(main) || !/Linux\(xdotool/.test(main) || !/wtype\/ydotool/.test(main) || !/ydotool también moveMouse\/click|ydotool\+ydotoold/.test(main)) {
   console.error("MISSING macOS Accessibility / Linux xdotool|wtype|ydotool desktop_action MCP description / shared UI runner in main.js");
   failed += 1;
 }

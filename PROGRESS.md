@@ -39,8 +39,8 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Local models (Ollama, LM Studio, Groq, OpenRouter, Pollinations) | Working |
 | Settings Models tab: key badges + local provider readiness | Working (preferred-missing streak/expire + live relative last-check / last-error age + retry countdown + **soft health-chip refresh / 30s soft re-probe**) |
 | Settings General: screenshot permission guidance | Working (**macOS Screen Recording deep-link**; **Wayland portal/PipeWire stack chips + recheck**) |
-| Settings General: Accessibility / UI guidance | Working (**macOS Accessibility TCC deep-link**; **Linux desktop UI** via `linux-desktop-ui` — xdotool + **wtype/ydotool**) |
-| MCP client manager + bridge + install configs | Working (`oracle_git_commit` + `oracle_git_stash` branch/rename/restoreIndex; status shares IPC path; web_search/web_fetch use timed cascade; download_file + **http_request** + **unzip** share cancellable paths; **desktop_action** mouse/keyboard on Windows/macOS/**Linux xdotool + Wayland wtype/ydotool**; **external callTool + listTools timed/cancellable with connect inside race + aggressive stdio kill + Unix process-group + Windows taskkill /T tree-kill**) |
+| Settings General: Accessibility / UI guidance | Working (**macOS Accessibility TCC deep-link**; **Linux desktop UI** via `linux-desktop-ui` — xdotool + **wtype/ydotool** incl. **ydotool mouse**) |
+| MCP client manager + bridge + install configs | Working (`oracle_git_commit` + `oracle_git_stash` branch/rename/restoreIndex; status shares IPC path; web_search/web_fetch use timed cascade; download_file + **http_request** + **unzip** share cancellable paths; **desktop_action** mouse/keyboard on Windows/macOS/**Linux xdotool + Wayland wtype/ydotool (ydotool mouse)**; **external callTool + listTools timed/cancellable with connect inside race + aggressive stdio kill + Unix process-group + Windows taskkill /T tree-kill**) |
 | Automations tick + cloud sync (Supabase) | Working |
 | Desktop openPath / openUrl / wait | Cross-platform (`openUrl` allows http(s) + macOS Screen Recording **and Accessibility** privacy URLs only) |
 | Desktop openScreenshotSettings | macOS → System Settings Privacy → Screen Recording |
@@ -49,19 +49,18 @@ Source synced from the installed ORACLE app lineage (v2.9.x). Keep improving thi
 | Wayland capture stack probe | Detects `xdg-desktop-portal` + backends (gnome/kde/wlr/hyprland/gtk) + PipeWire socket/CLI; exposed via `envInfo.waylandCapture` |
 | Screenshot failure toast | Workspace status + agent lines include **portal/PipeWire stack note** (embedded Stack: / live `waylandCapture` / summary) |
 | Workspace Wayland fail actions | After Wayland screenshot failure, status line offers **Recheck portal / PipeWire** + **Capture screen** retry; **cleared when unrelated workspace status overwrites** via `setWorkspaceStatus` |
-| Desktop mouse/keyboard | **Windows + macOS + Linux** (Linux: **xdotool** on X11/XWayland for mouse+keyboard; **wtype** then **ydotool** for `typeText`/`hotkey` on pure Wayland; mouse still needs DISPLAY/xdotool; codes `XDOTOOL_MISSING` / `WTYPE_MISSING` / `YDOTOOL_MISSING` / `LINUX_KB_MISSING` / `LINUX_UI_NO_DISPLAY`; macOS Accessibility TCC; AX/UIA targeting still Windows+macOS only) |
+| Desktop mouse/keyboard | **Windows + macOS + Linux** (Linux: **xdotool** on X11/XWayland for mouse+keyboard; **wtype** then **ydotool** for `typeText`/`hotkey` on pure Wayland; **ydotool** absolute `mousemove` + `click 0xC0` for `moveMouse`/`click` when DISPLAY/xdotool absent; codes `XDOTOOL_MISSING` / `WTYPE_MISSING` / `YDOTOOL_MISSING` / `LINUX_KB_MISSING` / `LINUX_UI_NO_DISPLAY`; macOS Accessibility TCC; AX/UIA targeting still Windows+macOS only) |
 | Desktop AX / UIA targeting | **macOS AX + Windows UIA:** `clickAx` / `listAx` / `focusAx` / `setValueAx` / `toggleAx` / `selectAx` / `menuAx` (nested MenuBar path; Windows ExpandCollapse + macOS System Events). Role+title targeting; optional process/index/match. |
 | `runCode` python | Uses `python3` on Linux/macOS, `python` on Windows |
-| Smoke tests | `npm run check` (HTML JS + preload API + git incl. **stash branch/rename agent dry-run** + desktop incl. **unzip cancel/timeout** + **macOS mouse/keyboard + AX + Windows UIA + Linux xdotool/wtype/ydotool helpers** + local-model + provider-helpers + web-helpers + **mcp-helpers** callTool + **listTools** + **connect-inside-callTool race** + **stdio force-close** + **process-group kill** + **Windows taskkill /T tree-kill**) |
+| Smoke tests | `npm run check` (HTML JS + preload API + git incl. **stash branch/rename agent dry-run** + desktop incl. **unzip cancel/timeout** + **macOS mouse/keyboard + AX + Windows UIA + Linux xdotool/wtype/ydotool mouse+keyboard helpers** + local-model + provider-helpers + web-helpers + **mcp-helpers** callTool + **listTools** + **connect-inside-callTool race** + **stdio force-close** + **process-group kill** + **Windows taskkill /T tree-kill**) |
 
-## Done this run (v2.9.68)
-- Pure Wayland `typeText` / `hotkey` via **wtype** (preferred) then **ydotool** when `DISPLAY`/xdotool is unavailable.
-- Helpers: `buildLinuxWtype*`, `buildLinuxYdotool*`, `buildLinuxDesktopKeyboardCommand`; resolver prefers xdotool → wtype → ydotool; mouse still requires xdotool + DISPLAY.
-- Clear codes: `WTYPE_MISSING` / `YDOTOOL_MISSING` / `LINUX_KB_MISSING`; guidance kind `linux-desktop-ui`.
-- `envInfo` exposes `wtype` / `ydotool` paths + readiness; agent OK lines tag `[wtype]` / `[ydotool]`.
-- `check:desktop` + preload asserts; version → 2.9.68.
+## Done this run (v2.9.69)
+- Pure Wayland `moveMouse` / `click` via **ydotool** absolute mousemove + left click (`0xC0`) when `DISPLAY`/xdotool is unavailable.
+- Helpers: `buildLinuxYdotoolMouseCommand`, `buildLinuxDesktopMouseCommand`, `LINUX_YDOTOOL_BTN_LEFT_CLICK`; resolver prefers xdotool → ydotool (mouse) / wtype→ydotool (keyboard); envInfo probe prefers ydotool when present so readiness covers mouse+keyboard.
+- Clearer `LINUX_UI_NO_DISPLAY` / `XDOTOOL_MISSING` messages mention ydotool+ydotoold; Settings + agent + MCP copy updated.
+- `check:desktop` + preload asserts; version → 2.9.69.
 
 ## Next priorities
-1. Optional ydotool mouse move/click on pure Wayland (uinput; still compositor/permission hard).
+1. Optional ydotoold readiness probe / uinput permission guidance in Settings (socket / group membership).
 2. Keep stash/git dry-run helpers in sync if new stash actions are added.
 3. Surface `setWorkspaceStatus` for any remaining agent-driven workspace status toasts if added later.

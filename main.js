@@ -56,7 +56,7 @@ const {
   summarizeWindowsUiaResult,
   summarizeMacosDesktopUiResult,
   resolveLinuxDesktopUiSupport,
-  buildLinuxXdotoolMouseCommand,
+  buildLinuxDesktopMouseCommand,
   buildLinuxDesktopKeyboardCommand,
   summarizeLinuxDesktopUiResult,
   pickLinuxScreenshotCli,
@@ -1720,7 +1720,7 @@ async function runDesktopMouseKeyboardAction(type, opts = {}) {
       type,
       code: "AX_UNSUPPORTED",
       error:
-        "AX_UNSUPPORTED: clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx (Windows UIA + macOS AX) need Windows or macOS. On Linux use moveMouse/click via xdotool (X11/XWayland) or typeText/hotkey via xdotool/wtype/ydotool, or openPath/openUrl/wait/screenshot."
+        "AX_UNSUPPORTED: clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx (Windows UIA + macOS AX) need Windows or macOS. On Linux use moveMouse/click via xdotool (X11/XWayland) or ydotool (Wayland/uinput), or typeText/hotkey via xdotool/wtype/ydotool, or openPath/openUrl/wait/screenshot."
     };
   }
   if (process.platform === "darwin") return runMacosDesktopUiAction(type, opts);
@@ -1731,7 +1731,7 @@ async function runDesktopMouseKeyboardAction(type, opts = {}) {
   return Object.assign({ type }, describeDesktopUiUnsupported(process.platform));
 }
 
-/** Linux mouse/keyboard via xdotool (X11/XWayland) or wtype/ydotool (Wayland typing); Stop cancels via trackedExec. */
+/** Linux mouse/keyboard via xdotool (X11/XWayland) or wtype/ydotool (Wayland); Stop cancels via trackedExec. */
 async function runLinuxDesktopUiAction(type, opts = {}) {
   const display = detectDisplayServer();
   const [xdotoolPath, wtypePath, ydotoolPath] = await Promise.all([
@@ -1766,14 +1766,14 @@ async function runLinuxDesktopUiAction(type, opts = {}) {
     keyboardOnly: !!support.keyboardOnly
   };
   if (type === "moveMouse" || type === "click") {
-    if (engine !== "xdotool") {
+    if (engine !== "xdotool" && engine !== "ydotool") {
       return Object.assign(
         {
           type,
           ok: false,
           code: "LINUX_UI_NO_DISPLAY",
           error:
-            "LINUX_UI_NO_DISPLAY: moveMouse/click need xdotool + DISPLAY (X11/XWayland). typeText/hotkey can use " +
+            "LINUX_UI_NO_DISPLAY: moveMouse/click need xdotool + DISPLAY (X11/XWayland) or ydotool (+ ydotoold). typeText/hotkey can use " +
             engine +
             " on Wayland."
         },
@@ -1782,8 +1782,8 @@ async function runLinuxDesktopUiAction(type, opts = {}) {
     }
     const x = Math.max(0, Math.round(Number(opts.x) || 0));
     const y = Math.max(0, Math.round(Number(opts.y) || 0));
-    const cmd = buildLinuxXdotoolMouseCommand(type, x, y, bin);
-    const result = await trackedExec(cmd, { timeout, __stdoutLimit: 4000, __stderrLimit: 4000 });
+    const built = buildLinuxDesktopMouseCommand(type, x, y, engine, bin);
+    const result = await trackedExec(built.command, { timeout, __stdoutLimit: 4000, __stderrLimit: 4000 });
     return summarizeLinuxDesktopUiResult(result, Object.assign({ type, x, y }, metaBase));
   }
   if (type === "typeText") {
@@ -2674,7 +2674,7 @@ const ORACLE_BUILTIN_MCP_TOOLS = [
   { name: "git_commit", description: "Commit git (Full Access; stagedOnly omite add -A; amend=true → --amend; noEdit con amend; AMEND_PUBLISHED si HEAD ya esta en upstream (usa forceAmend solo con OK del usuario); errores tipados NO_STAGED/AMEND_NOOP/AMEND_PUBLISHED/NOTHING_TO_COMMIT; sin push)", server: "oracle-builtin" },
   { name: "git_stash", description: "git stash list/show/push/pop/apply/drop/branch/rename (mutaciones: Full Access; apply/pop restoreIndex=--index; branch=stash branch; rename=store+drop; sin push remoto)", server: "oracle-builtin" },
   { name: "cancel_exec", description: "Cancelar comandos locales en curso", server: "oracle-builtin" },
-  { name: "desktop_action", description: "Control de escritorio (Full Access; openPath/openUrl/wait + moveMouse/click/typeText/hotkey en Windows/macOS/Linux(xdotool X11/XWayland; wtype/ydotool typeText/hotkey en Wayland); clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx Windows UIA + macOS AX; menuAx nested path via ExpandCollapse/AX; macOS requiere Accessibility; Linux mouse necesita xdotool+DISPLAY; teclado Wayland puede usar wtype/ydotool)", server: "oracle-builtin" },
+  { name: "desktop_action", description: "Control de escritorio (Full Access; openPath/openUrl/wait + moveMouse/click/typeText/hotkey en Windows/macOS/Linux(xdotool X11/XWayland; wtype/ydotool en Wayland; ydotool también moveMouse/click); clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx Windows UIA + macOS AX; menuAx nested path via ExpandCollapse/AX; macOS requiere Accessibility; Linux mouse: xdotool+DISPLAY o ydotool+ydotoold; teclado Wayland: wtype/ydotool)", server: "oracle-builtin" },
   { name: "open_preview", description: "Servir carpeta estatica y abrir navegador", server: "oracle-builtin" },
   { name: "http_request", description: "HTTP GET/POST generico con timeout + cancel (Stop)", server: "oracle-builtin" },
   { name: "download_file", description: "Descargar URL al workspace (Full Access)", server: "oracle-builtin" },
@@ -2735,7 +2735,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.68",
+          version: "2.9.69",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -3085,7 +3085,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.68",
+      version: "2.9.69",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,
@@ -3483,9 +3483,13 @@ ipcMain.handle("system:envInfo", async () => {
           ? (linuxUi.engine === "xdotool"
               ? ("xdotool ready · DISPLAY=" + (linuxUi.display || display.display || "?"))
               : (linuxUi.engine +
-                  " ready · Wayland keyboard" +
+                  " ready · Wayland" +
                   (linuxUi.waylandDisplay ? (" · " + linuxUi.waylandDisplay) : "") +
-                  (linuxUi.keyboardOnly ? " (typeText/hotkey)" : "")))
+                  (linuxUi.keyboardOnly
+                    ? " (typeText/hotkey)"
+                    : linuxUi.engine === "ydotool"
+                      ? " (mouse+keyboard)"
+                      : "")))
           : String(linuxUi.error || linuxUi.code || "unavailable").slice(0, 240))
       : "",
     waylandCapture: display.wayland ? waylandStack : null,
