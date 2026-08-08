@@ -131,6 +131,13 @@ const {
   formatDesktopMouseButtonLabel,
   applyDesktopMouseButtonDefault,
   summarizeDesktopMouseButtonPreference,
+  DESKTOP_MOUSE_CLICK_COUNT_DEFAULT,
+  hasExplicitDesktopMouseClickCount,
+  desktopMouseActionImpliesClickCount,
+  normalizeDesktopMouseClickCountPreference,
+  formatDesktopMouseClickCountLabel,
+  applyDesktopMouseClickCountDefault,
+  summarizeDesktopMouseClickCountPreference,
   summarizeDesktopRectUnion,
   pickDesktopMouseClampBounds,
   normalizeDesktopMouseButton,
@@ -1496,6 +1503,81 @@ check("persisted Settings mouse button default helpers", () => {
   );
   assert.strictEqual(rightResolved.ok, true);
   assert.strictEqual(rightResolved.button, "right");
+});
+
+check("persisted Settings mouse click-count default helpers", () => {
+  assert.strictEqual(DESKTOP_MOUSE_CLICK_COUNT_DEFAULT, 1);
+  assert.strictEqual(normalizeDesktopMouseClickCountPreference(undefined), 1);
+  assert.strictEqual(normalizeDesktopMouseClickCountPreference(""), 1);
+  assert.strictEqual(normalizeDesktopMouseClickCountPreference(2), 2);
+  assert.strictEqual(normalizeDesktopMouseClickCountPreference("3"), 3);
+  assert.strictEqual(normalizeDesktopMouseClickCountPreference(9), 3);
+  assert.strictEqual(normalizeDesktopMouseClickCountPreference(0), 1);
+  assert.strictEqual(normalizeDesktopMouseClickCountPreference("banana"), 1);
+  assert.strictEqual(formatDesktopMouseClickCountLabel(1), "1 (single)");
+  assert.strictEqual(formatDesktopMouseClickCountLabel(2), "2 (double)");
+  assert.strictEqual(formatDesktopMouseClickCountLabel(3), "3 (triple)");
+  assert.strictEqual(hasExplicitDesktopMouseClickCount({}), false);
+  assert.strictEqual(hasExplicitDesktopMouseClickCount({ clicks: 2 }), true);
+  assert.strictEqual(hasExplicitDesktopMouseClickCount({ count: 1 }), true);
+  assert.strictEqual(hasExplicitDesktopMouseClickCount({ repeat: 3 }), true);
+  assert.strictEqual(hasExplicitDesktopMouseClickCount({ clickCount: 2 }), true);
+  assert.strictEqual(hasExplicitDesktopMouseClickCount({ clicks: "" }), false);
+  assert.strictEqual(desktopMouseActionImpliesClickCount("doubleClick"), true);
+  assert.strictEqual(desktopMouseActionImpliesClickCount("dblClick"), true);
+  assert.strictEqual(desktopMouseActionImpliesClickCount("double"), true);
+  assert.strictEqual(desktopMouseActionImpliesClickCount("click"), false);
+  assert.strictEqual(desktopMouseActionImpliesClickCount("rightClick"), false);
+  assert.strictEqual(desktopMouseActionImpliesClickCount("drag"), false);
+  const appliedDouble = applyDesktopMouseClickCountDefault({ action: "click", x: 1, y: 2 }, 2);
+  assert.strictEqual(appliedDouble.clicks, 2);
+  const appliedKeep = applyDesktopMouseClickCountDefault(
+    { action: "click", clicks: 1, x: 1, y: 2 },
+    3
+  );
+  assert.strictEqual(appliedKeep.clicks, 1);
+  const appliedAlias = applyDesktopMouseClickCountDefault({ action: "doubleClick", x: 1, y: 2 }, 3);
+  assert.strictEqual(appliedAlias.clicks, undefined);
+  const appliedType = applyDesktopMouseClickCountDefault({ x: 1, y: 2 }, 3, "click");
+  assert.strictEqual(appliedType.clicks, 3);
+  const appliedTypeAlias = applyDesktopMouseClickCountDefault({ x: 1, y: 2 }, 3, "doubleClick");
+  assert.strictEqual(appliedTypeAlias.clicks, undefined);
+  const sum2 = summarizeDesktopMouseClickCountPreference("2");
+  assert.strictEqual(sum2.ok, true);
+  assert.strictEqual(sum2.desktopMouseClickCount, 2);
+  assert.strictEqual(sum2.desktopMouseClickCountDefault, 1);
+  assert.strictEqual(sum2.label, "2 (double)");
+  const sumBad = summarizeDesktopMouseClickCountPreference("nope");
+  assert.strictEqual(sumBad.desktopMouseClickCount, 1);
+  // MCP/main apply path: preference fills omitted clicks
+  const mcpApplied = applyDesktopMouseClickCountDefault(
+    { action: "click", x: 10, y: 20 },
+    sum2.desktopMouseClickCount
+  );
+  assert.strictEqual(mcpApplied.clicks, 2);
+  // Explicit MCP opt still wins
+  const mcpExplicit = applyDesktopMouseClickCountDefault(
+    { action: "click", clicks: 1 },
+    sum2.desktopMouseClickCount
+  );
+  assert.strictEqual(mcpExplicit.clicks, 1);
+  // Combined with button preference apply
+  let combo = applyDesktopMouseButtonDefault({ action: "click", x: 5, y: 6 }, "right");
+  combo = applyDesktopMouseClickCountDefault(combo, 3);
+  assert.strictEqual(combo.button, "right");
+  assert.strictEqual(combo.clicks, 3);
+  // resolveDesktopMouseClickOptions respects applied preference
+  const resolved = resolveDesktopMouseClickOptions("click", mcpApplied);
+  assert.strictEqual(resolved.ok, true);
+  assert.strictEqual(resolved.clicks, 2);
+  assert.strictEqual(resolved.clicksExplicit, true);
+  // doubleClick still wins over Settings preference when applied via type arg
+  const dblResolved = resolveDesktopMouseClickOptions(
+    "doubleClick",
+    applyDesktopMouseClickCountDefault({ x: 1, y: 2 }, 3, "doubleClick")
+  );
+  assert.strictEqual(dblResolved.ok, true);
+  assert.strictEqual(dblResolved.clicks, 2);
 });
 
 check("workArea clamp region / usable bounds targeting", () => {

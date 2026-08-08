@@ -785,6 +785,11 @@ body{
       displaysMouseButtonMiddle:"Middle",
       displaysMouseButtonBack:"Back (X1)",
       displaysMouseButtonForward:"Forward (X2)",
+      displaysMouseClickCountTitle:"Mouse click count default",
+      displaysMouseClickCountD:"Default for agent + MCP desktop_action click when clicks / count / repeat / clickCount is omitted (synced to main process). Explicit click-count opts and doubleClick always win. Live value: envInfo.desktopMouseClickCount.",
+      displaysMouseClickCount1:"Single (1)",
+      displaysMouseClickCount2:"Double (2)",
+      displaysMouseClickCount3:"Triple (3)",
       keySet:"Set", keyEmpty:"Empty", keyFromFile:"From file",
       modelReady:"Ready", modelNeedsKey:"Needs key", modelNeedsLocal:"Start local server",
       voiceSec:"Language & voice", language:"Language", autoOpt:"Auto (PC language)", readVoice:"Reading voice", readReplies:"Read replies", readRepliesD:"The AI also answers out loud.",
@@ -909,6 +914,11 @@ body{
       displaysMouseButtonMiddle:"Central",
       displaysMouseButtonBack:"Atrás (X1)",
       displaysMouseButtonForward:"Adelante (X2)",
+      displaysMouseClickCountTitle:"Clicks predeterminados",
+      displaysMouseClickCountD:"Predeterminado para click en desktopAction del agente y MCP desktop_action cuando no se envía clicks / count / repeat / clickCount (sincronizado al proceso main). Lo explícito y doubleClick siempre ganan. Valor vivo: envInfo.desktopMouseClickCount.",
+      displaysMouseClickCount1:"Simple (1)",
+      displaysMouseClickCount2:"Doble (2)",
+      displaysMouseClickCount3:"Triple (3)",
       keySet:"OK", keyEmpty:"Vacía", keyFromFile:"Desde archivo",
       modelReady:"Listo", modelNeedsKey:"Falta clave", modelNeedsLocal:"Arranca el servidor local",
       voiceSec:"Idioma y voz", language:"Idioma", autoOpt:"Auto (idioma del PC)", readVoice:"Voz de lectura", readReplies:"Leer respuestas", readRepliesD:"La IA responde también en voz alta.",
@@ -1731,7 +1741,7 @@ body{
     convs: [{ id: 1, title: "", msgs: [], project: "General" }], activeId: 1, input: "", convSearch: "", projectFilter: "",
     busy: false, stopRequested: false, mode: "chat", agentEnabled: false, autoSkills: true, lastAutoSkills: [], imgStyle: "vector", videoStyle: "real", modelId: "auto", modelOpen: false, coreId: "general",
     sbOpen: false, panel: null, settingsTab: "general", preview: null, canvasOpen: false, lastBuildIndexPath: "", activeProjectDir: "", activeSiteTheme: null, streaming: true, agentStep: 0, agentTools: [], agentStatus: "", agentEditedFiles: [], agentDiffs: [], agentLastExit: 0, agentTerminal: "", agentAutoBuild: true, agentPlanMode: false, agentAbortSticky: false, gitStatus: null, gitBranches: null, gitStashes: null, gitStashPreview: null, gitStashPreviewRef: "", gitSync: null, lastProviderUsed: "", activeProvider: "", activeProviderTrying: false,
-    aiName: "ORACLE", memory: "", userRules: "", maxHistory: 40, temp: 0.7, ydotoolSocketWaitMs: 4000, ydotoolSocketWaitIntervalMs: 250, ydotoolSocketWaitMaxAttempts: 0, desktopMouseClampRegion: "bounds", desktopMouseScreenClamp: "clamp", desktopMouseDisplayTarget: "none", desktopMouseButton: "left", webSearch: true, persist: true, incognito: false,
+    aiName: "ORACLE", memory: "", userRules: "", maxHistory: 40, temp: 0.7, ydotoolSocketWaitMs: 4000, ydotoolSocketWaitIntervalMs: 250, ydotoolSocketWaitMaxAttempts: 0, desktopMouseClampRegion: "bounds", desktopMouseScreenClamp: "clamp", desktopMouseDisplayTarget: "none", desktopMouseButton: "left", desktopMouseClickCount: 1, webSearch: true, persist: true, incognito: false,
     focusMode: "balanced", personaId: "", thinkForced: false, citeForced: false, compareNext: false, atPickerOpen: false, atPickerIdx: 0, followUps: [],
     focusMenuOpen: false, toolsMenuOpen: false, pendingPlan: null, agentResume: null, expandedDiffs: {},
     terminalOpen: false, terminalExpanded: false, terminalInput: "", terminalHistory: [], agentProblems: [],
@@ -2963,11 +2973,15 @@ body{
       if (typeof d.desktopMouseButton === "string" || typeof d.desktopMouseButton === "number" || d.desktopMouseButton === true || d.desktopMouseButton === false) {
         S.desktopMouseButton = normalizeDesktopMouseButtonPreference(d.desktopMouseButton);
       }
+      if (typeof d.desktopMouseClickCount === "string" || typeof d.desktopMouseClickCount === "number" || d.desktopMouseClickCount === true || d.desktopMouseClickCount === false) {
+        S.desktopMouseClickCount = normalizeDesktopMouseClickCountPreference(d.desktopMouseClickCount);
+      }
       // Push persisted preference to main for MCP/IPC callers (best-effort; no await in load).
       try { syncDesktopMouseClampRegionToMain(); } catch (_syncClamp) {}
       try { syncDesktopMouseScreenClampToMain(); } catch (_syncScreenClamp) {}
       try { syncDesktopMouseDisplayTargetToMain(); } catch (_syncDisplayTarget) {}
       try { syncDesktopMouseButtonToMain(); } catch (_syncMouseButton) {}
+      try { syncDesktopMouseClickCountToMain(); } catch (_syncMouseClickCount) {}
       try { syncDesktopYdotoolSocketWaitToMain(); } catch (_syncYdotoolWait) {}
       if (typeof d.agentPlanMode === "boolean") S.agentPlanMode = d.agentPlanMode;
       if (typeof d.agentEnabled === "boolean") S.agentEnabled = d.agentEnabled;
@@ -2994,7 +3008,7 @@ body{
   }
   function saveState() {
     if (!S.persist || S.incognito || !S.authed) return;
-    store.set(stateKey(S.user), JSON.stringify({ convs: S.convs, activeId: S.activeId, aiName: S.aiName, memory: S.memory, userRules: S.userRules, maxHistory: S.maxHistory, ydotoolSocketWaitMs: S.ydotoolSocketWaitMs, ydotoolSocketWaitIntervalMs: S.ydotoolSocketWaitIntervalMs, ydotoolSocketWaitMaxAttempts: S.ydotoolSocketWaitMaxAttempts, desktopMouseClampRegion: normalizeDesktopMouseClampRegionPreference(S.desktopMouseClampRegion), desktopMouseScreenClamp: normalizeDesktopMouseScreenClampPreference(S.desktopMouseScreenClamp), desktopMouseDisplayTarget: normalizeDesktopMouseDisplayTargetPreference(S.desktopMouseDisplayTarget), desktopMouseButton: normalizeDesktopMouseButtonPreference(S.desktopMouseButton), agentPlanMode: S.agentPlanMode, agentEnabled: !!S.agentEnabled, autoSkills: S.autoSkills !== false, focusMode: S.focusMode, personaId: S.personaId || "", savedPrompts: S.savedPrompts, projects: S.projects, automations: S.automations, temp: S.temp, coreId: S.coreId, skills: S.skills, webSearch: S.webSearch, streaming: S.streaming, keys: S.keys, local: S.local, modelId: S.modelId, imgStyle: S.imgStyle, videoStyle: S.videoStyle, lang: S.lang, cloud: S.cloud }));
+    store.set(stateKey(S.user), JSON.stringify({ convs: S.convs, activeId: S.activeId, aiName: S.aiName, memory: S.memory, userRules: S.userRules, maxHistory: S.maxHistory, ydotoolSocketWaitMs: S.ydotoolSocketWaitMs, ydotoolSocketWaitIntervalMs: S.ydotoolSocketWaitIntervalMs, ydotoolSocketWaitMaxAttempts: S.ydotoolSocketWaitMaxAttempts, desktopMouseClampRegion: normalizeDesktopMouseClampRegionPreference(S.desktopMouseClampRegion), desktopMouseScreenClamp: normalizeDesktopMouseScreenClampPreference(S.desktopMouseScreenClamp), desktopMouseDisplayTarget: normalizeDesktopMouseDisplayTargetPreference(S.desktopMouseDisplayTarget), desktopMouseButton: normalizeDesktopMouseButtonPreference(S.desktopMouseButton), desktopMouseClickCount: normalizeDesktopMouseClickCountPreference(S.desktopMouseClickCount), agentPlanMode: S.agentPlanMode, agentEnabled: !!S.agentEnabled, autoSkills: S.autoSkills !== false, focusMode: S.focusMode, personaId: S.personaId || "", savedPrompts: S.savedPrompts, projects: S.projects, automations: S.automations, temp: S.temp, coreId: S.coreId, skills: S.skills, webSearch: S.webSearch, streaming: S.streaming, keys: S.keys, local: S.local, modelId: S.modelId, imgStyle: S.imgStyle, videoStyle: S.videoStyle, lang: S.lang, cloud: S.cloud }));
     if (!skipCloudSync && S.cloud.auto && S.cloud.url && S.cloud.key) cloudSyncPush();
   }
   function loadAccounts() { var r = store.get("oracle:accounts"); if (r) { try { return JSON.parse(r.value); } catch (e) {} } return {}; }
@@ -4125,6 +4139,7 @@ body{
             daOpts = applyDesktopMouseScreenClampDefault(daOpts, currentDesktopMouseScreenClamp());
             daOpts = applyDesktopMouseDisplayTargetDefault(daOpts, currentDesktopMouseDisplayTarget());
             daOpts = applyDesktopMouseButtonDefault(daOpts, currentDesktopMouseButton());
+            daOpts = applyDesktopMouseClickCountDefault(daOpts, currentDesktopMouseClickCount());
             var da = await api.desktopAction(daOpts).catch(function (e) { return { ok: false, error: String(e.message || e) }; });
             if (da && (da.canceled || da.code === "CANCELED")) {
               lines.push("desktopAction CANCELED: " + (a.action || ""));
@@ -5934,6 +5949,61 @@ body{
       return r || { ok: true, desktopMouseButton: button };
     }).catch(function (e) {
       return { ok: false, error: String(e && e.message ? e.message : e), desktopMouseButton: button };
+    });
+  }
+  function hasExplicitDesktopMouseClickCount(opts) {
+    var o = opts || {};
+    var keys = ["clicks", "count", "repeat", "clickCount"];
+    for (var i = 0; i < keys.length; i++) {
+      var v = o[keys[i]];
+      if (v === true || v === false || v === 0 || v === 1) return true;
+      if (v != null && String(v).trim() !== "") return true;
+    }
+    return false;
+  }
+  function desktopMouseActionImpliesClickCount(action) {
+    var low = String(action || "").trim().toLowerCase();
+    if (!low) return false;
+    return low === "doubleclick" || low === "dblclick" || low === "double";
+  }
+  function normalizeDesktopMouseClickCountPreference(raw) {
+    if (raw == null || raw === "") return 1;
+    var n = Math.round(Number(raw));
+    if (!isFinite(n) || n < 1) return 1;
+    return Math.min(3, n);
+  }
+  function formatDesktopMouseClickCountLabel(clicks) {
+    var n = normalizeDesktopMouseClickCountPreference(clicks);
+    if (n === 2) return "2 (double)";
+    if (n === 3) return "3 (triple)";
+    return "1 (single)";
+  }
+  function applyDesktopMouseClickCountDefault(opts, preference) {
+    var o = Object.assign({}, opts || {});
+    if (hasExplicitDesktopMouseClickCount(o)) return o;
+    var act = o.action != null ? o.action : (o.desktopAction != null ? o.desktopAction : o.type);
+    if (desktopMouseActionImpliesClickCount(act)) return o;
+    o.clicks = normalizeDesktopMouseClickCountPreference(preference);
+    return o;
+  }
+  function currentDesktopMouseClickCount() {
+    return normalizeDesktopMouseClickCountPreference(S.desktopMouseClickCount);
+  }
+  /** Sync Settings mouse click count to main so MCP desktop_action / IPC share the agent default. */
+  function syncDesktopMouseClickCountToMain() {
+    var api = localApi();
+    var clicks = currentDesktopMouseClickCount();
+    if (!api || typeof api.setDesktopMouseClickCount !== "function") return Promise.resolve({ ok: false, skipped: true, desktopMouseClickCount: clicks });
+    return api.setDesktopMouseClickCount(clicks).then(function (r) {
+      if (r && r.desktopMouseClickCount != null) {
+        S.desktopMouseClickCount = normalizeDesktopMouseClickCountPreference(r.desktopMouseClickCount);
+      }
+      if (S.envInfo) {
+        S.envInfo.desktopMouseClickCount = currentDesktopMouseClickCount();
+      }
+      return r || { ok: true, desktopMouseClickCount: clicks };
+    }).catch(function (e) {
+      return { ok: false, error: String(e && e.message ? e.message : e), desktopMouseClickCount: clicks };
     });
   }
   async function openScreenshotSettingsPane() {
@@ -7971,6 +8041,15 @@ body{
         h += '<div class="health' + (mouseButtonPref === "back" ? " ok" : "") + '" data-act="set-mouse-button" data-id="back" data-mouse-button="back" style="cursor:pointer" title="' + esc(t("displaysMouseButtonBack")) + '">' + icon(mouseButtonPref === "back" ? "check" : "x", 12) + ' ' + esc(t("displaysMouseButtonBack")) + '</div>';
         h += '<div class="health' + (mouseButtonPref === "forward" ? " ok" : "") + '" data-act="set-mouse-button" data-id="forward" data-mouse-button="forward" style="cursor:pointer" title="' + esc(t("displaysMouseButtonForward")) + '">' + icon(mouseButtonPref === "forward" ? "check" : "sparkles", 12) + ' ' + esc(t("displaysMouseButtonForward")) + '</div>';
         h += '</div></div>';
+        var mouseClickCountPref = currentDesktopMouseClickCount();
+        h += '<div class="note" style="margin:10px 0 6px;border:1px solid rgba(63,230,255,.18);padding:10px;border-radius:10px;background:rgba(63,230,255,.04)" data-displays-mouse-click-count="1">';
+        h += '<div style="margin-bottom:6px"><b>' + esc(t("displaysMouseClickCountTitle")) + '</b> · ' + esc(formatDesktopMouseClickCountLabel(mouseClickCountPref)) + '</div>';
+        h += '<div class="note" style="margin-bottom:8px">' + esc(t("displaysMouseClickCountD")) + '</div>';
+        h += '<div class="model-health" style="margin-bottom:0;grid-template-columns:1fr 1fr 1fr" data-mouse-click-count-chips="1">';
+        h += '<div class="health' + (mouseClickCountPref === 1 ? " ok" : "") + '" data-act="set-mouse-click-count" data-id="1" data-mouse-click-count="1" style="cursor:pointer" title="' + esc(t("displaysMouseClickCount1")) + '">' + icon(mouseClickCountPref === 1 ? "check" : "cpu", 12) + ' ' + esc(t("displaysMouseClickCount1")) + '</div>';
+        h += '<div class="health' + (mouseClickCountPref === 2 ? " ok" : "") + '" data-act="set-mouse-click-count" data-id="2" data-mouse-click-count="2" style="cursor:pointer" title="' + esc(t("displaysMouseClickCount2")) + '">' + icon(mouseClickCountPref === 2 ? "check" : "sparkles", 12) + ' ' + esc(t("displaysMouseClickCount2")) + '</div>';
+        h += '<div class="health' + (mouseClickCountPref === 3 ? " ok" : "") + '" data-act="set-mouse-click-count" data-id="3" data-mouse-click-count="3" style="cursor:pointer" title="' + esc(t("displaysMouseClickCount3")) + '">' + icon(mouseClickCountPref === 3 ? "check" : "cpu", 12) + ' ' + esc(t("displaysMouseClickCount3")) + '</div>';
+        h += '</div></div>';
         var clampPref = currentDesktopMouseClampRegion();
         h += '<div class="note" style="margin:10px 0 6px;border:1px solid rgba(63,230,255,.18);padding:10px;border-radius:10px;background:rgba(63,230,255,.04)" data-displays-clamp-region="1">';
         h += '<div style="margin-bottom:6px"><b>' + esc(t("displaysClampRegionTitle")) + '</b> · ' + esc(formatDesktopMouseClampRegionLabel(clampPref)) + '</div>';
@@ -8471,6 +8550,12 @@ body{
       S.desktopMouseButton = normalizeDesktopMouseButtonPreference(id || el.getAttribute("data-mouse-button") || "left");
       saveState();
       syncDesktopMouseButtonToMain().then(function () { render(); }).catch(function () { render(); });
+      render();
+    }
+    else if (act === "set-mouse-click-count") {
+      S.desktopMouseClickCount = normalizeDesktopMouseClickCountPreference(id || el.getAttribute("data-mouse-click-count") || "1");
+      saveState();
+      syncDesktopMouseClickCountToMain().then(function () { render(); }).catch(function () { render(); });
       render();
     }
     else if (act === "enable-ydotoold") { enableYdotooldDaemon(); }

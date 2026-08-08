@@ -50,6 +50,8 @@ contextBridge.exposeInMainWorld("oracleLocal", {
   getDesktopMouseDisplayTarget: () => ipcRenderer.invoke("desktop:getMouseDisplayTarget"),
   setDesktopMouseButton: (button) => ipcRenderer.invoke("desktop:setMouseButton", button),
   getDesktopMouseButton: () => ipcRenderer.invoke("desktop:getMouseButton"),
+  setDesktopMouseClickCount: (clicks) => ipcRenderer.invoke("desktop:setMouseClickCount", clicks),
+  getDesktopMouseClickCount: () => ipcRenderer.invoke("desktop:getMouseClickCount"),
   setDesktopYdotoolSocketWait: (prefs) => ipcRenderer.invoke("desktop:setYdotoolSocketWait", prefs || {}),
   getDesktopYdotoolSocketWait: () => ipcRenderer.invoke("desktop:getYdotoolSocketWait"),
   captureScreenshot: () => ipcRenderer.invoke("desktop:screenshot"),
