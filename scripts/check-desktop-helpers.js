@@ -56,14 +56,28 @@ const {
   describeMacosAccessibilityDenied,
   summarizeMacosDesktopUiResult,
   LINUX_XDOTOOL_KEY_NAMES,
+  LINUX_WTYPE_KEY_NAMES,
+  LINUX_YDOTOOL_KEY_CODES,
   linuxDesktopUiHint,
+  isLinuxDesktopKeyboardAction,
+  isLinuxDesktopMouseAction,
   mapLinuxXdotoolKeyName,
+  mapLinuxWtypeKeyName,
+  mapLinuxYdotoolKeyCode,
   linuxDesktopUiHasDisplay,
+  linuxDesktopUiHasWayland,
   resolveLinuxDesktopUiSupport,
   buildLinuxXdotoolMouseCommand,
   buildLinuxXdotoolTypeCommand,
   buildLinuxXdotoolHotkeyCommand,
+  buildLinuxWtypeTypeCommand,
+  buildLinuxWtypeHotkeyCommand,
+  buildLinuxYdotoolTypeCommand,
+  buildLinuxYdotoolHotkeyCommand,
+  buildLinuxDesktopKeyboardCommand,
   isLinuxXdotoolMissingMessage,
+  isLinuxWtypeMissingMessage,
+  isLinuxYdotoolMissingMessage,
   summarizeLinuxDesktopUiResult,
   isSafeDesktopExternalUrl,
   describeScreenshotPermissionGuidance,
@@ -535,7 +549,7 @@ check("describeAccessibilityPermissionGuidance win32 has no deep-link", () => {
   assert.match(g.hint, /menuAx|ExpandCollapse/i);
 });
 
-check("describeDesktopUiUnsupported darwin keeps Accessibility URL; linux mentions xdotool", () => {
+check("describeDesktopUiUnsupported darwin keeps Accessibility URL; linux mentions xdotool/wtype", () => {
   const d = describeDesktopUiUnsupported("darwin");
   assert.strictEqual(d.ok, false);
   assert.strictEqual(d.code, "DESKTOP_UI_UNSUPPORTED");
@@ -547,30 +561,33 @@ check("describeDesktopUiUnsupported darwin keeps Accessibility URL; linux mentio
   assert.strictEqual(linux.ok, false);
   assert.strictEqual(linux.code, "DESKTOP_UI_UNSUPPORTED");
   assert.match(linux.error, /xdotool/i);
+  assert.match(linux.error, /wtype|ydotool/i);
   assert.match(linux.error, /DISPLAY|X11|XWayland/i);
-  assert.match(linux.hint, /xdotool/i);
+  assert.match(linux.hint, /wtype|ydotool/i);
   assert.strictEqual(linux.accessibilitySettingsUrl, undefined);
 });
 
-check("describeAccessibilityPermissionGuidance linux is xdotool", () => {
+check("describeAccessibilityPermissionGuidance linux is desktop-ui", () => {
   const g = describeAccessibilityPermissionGuidance({ DISPLAY: ":0" }, "linux");
-  assert.strictEqual(g.kind, "linux-xdotool");
+  assert.strictEqual(g.kind, "linux-desktop-ui");
   assert.strictEqual(g.canOpenSettings, false);
   assert.match(g.hint, /xdotool/i);
+  assert.match(g.hint, /wtype|ydotool/i);
   assert.match(g.hint, /moveMouse|click|typeText|hotkey/i);
   assert.match(linuxDesktopUiHint(), /X11|XWayland/i);
 });
 
-check("resolveLinuxDesktopUiSupport requires DISPLAY and xdotool", () => {
+check("resolveLinuxDesktopUiSupport prefers xdotool; Wayland keyboard via wtype/ydotool", () => {
   const noDisp = resolveLinuxDesktopUiSupport({
-    display: { platform: "linux", x11: false, wayland: true, display: "" },
+    display: { platform: "linux", x11: false, wayland: true, display: "", waylandDisplay: "wayland-0" },
     hasXdotool: true
   });
   assert.strictEqual(noDisp.ok, false);
   assert.strictEqual(noDisp.code, "LINUX_UI_NO_DISPLAY");
   const missing = resolveLinuxDesktopUiSupport({
     display: { platform: "linux", x11: true, wayland: false, display: ":0" },
-    hasXdotool: false
+    hasXdotool: false,
+    action: "click"
   });
   assert.strictEqual(missing.ok, false);
   assert.strictEqual(missing.code, "XDOTOOL_MISSING");
@@ -580,8 +597,34 @@ check("resolveLinuxDesktopUiSupport requires DISPLAY and xdotool", () => {
   });
   assert.strictEqual(ok.ok, true);
   assert.strictEqual(ok.engine, "xdotool");
+  const wtypeOk = resolveLinuxDesktopUiSupport({
+    display: { platform: "linux", x11: false, wayland: true, display: "", waylandDisplay: "wayland-0" },
+    hasXdotool: false,
+    hasWtype: true,
+    action: "typeText"
+  });
+  assert.strictEqual(wtypeOk.ok, true);
+  assert.strictEqual(wtypeOk.engine, "wtype");
+  assert.strictEqual(wtypeOk.keyboardOnly, true);
+  const ydoOk = resolveLinuxDesktopUiSupport({
+    display: { platform: "linux", x11: false, wayland: true, display: "", waylandDisplay: "wayland-0" },
+    hasYdotool: true,
+    action: "hotkey"
+  });
+  assert.strictEqual(ydoOk.ok, true);
+  assert.strictEqual(ydoOk.engine, "ydotool");
+  const mouseWayland = resolveLinuxDesktopUiSupport({
+    display: { platform: "linux", x11: false, wayland: true, display: "", waylandDisplay: "wayland-0" },
+    hasWtype: true,
+    action: "moveMouse"
+  });
+  assert.strictEqual(mouseWayland.ok, false);
+  assert.strictEqual(mouseWayland.code, "LINUX_UI_NO_DISPLAY");
+  assert.strictEqual(isLinuxDesktopKeyboardAction("typeText"), true);
+  assert.strictEqual(isLinuxDesktopMouseAction("click"), true);
   assert.strictEqual(linuxDesktopUiHasDisplay({ display: ":1" }), true);
   assert.strictEqual(linuxDesktopUiHasDisplay({ x11: false, display: "" }), false);
+  assert.strictEqual(linuxDesktopUiHasWayland({ waylandDisplay: "wayland-1" }), true);
 });
 
 check("buildLinuxXdotool mouse/type/hotkey commands", () => {
@@ -603,6 +646,30 @@ check("buildLinuxXdotool mouse/type/hotkey commands", () => {
   assert.strictEqual(buildLinuxXdotoolHotkeyCommand("").error, "NO_KEYS");
 });
 
+check("buildLinuxWtype/Ydotool type/hotkey commands", () => {
+  const typed = buildLinuxWtypeTypeCommand("hi\nthere");
+  assert.match(typed, /wtype -- "hi"/);
+  assert.match(typed, /wtype -k Return/);
+  assert.match(typed, /"there"/);
+  const hk = buildLinuxWtypeHotkeyCommand("ctrl+s");
+  assert.strictEqual(hk.error, undefined);
+  assert.strictEqual(hk.command, "wtype -M ctrl -k s -m ctrl");
+  const cmdS = buildLinuxWtypeHotkeyCommand("cmd+shift+s");
+  assert.strictEqual(cmdS.command, "wtype -M shift -M logo -k s -m logo -m shift");
+  assert.strictEqual(mapLinuxWtypeKeyName("ESC"), "Escape");
+  assert.strictEqual(LINUX_WTYPE_KEY_NAMES.TAB, "Tab");
+  const yTyped = buildLinuxYdotoolTypeCommand("a\nb");
+  assert.match(yTyped, /ydotool type -- "a"/);
+  assert.match(yTyped, /ydotool key 28:1 28:0/);
+  const yHk = buildLinuxYdotoolHotkeyCommand("ctrl+s");
+  assert.strictEqual(yHk.command, "ydotool key 29:1 31:1 31:0 29:0");
+  assert.strictEqual(mapLinuxYdotoolKeyCode("ENTER"), 28);
+  assert.strictEqual(LINUX_YDOTOOL_KEY_CODES.TAB, 15);
+  const routed = buildLinuxDesktopKeyboardCommand("typeText", { text: "z" }, "wtype");
+  assert.match(routed.command, /wtype -- "z"/);
+  assert.strictEqual(routed.engine, "wtype");
+});
+
 check("summarizeLinuxDesktopUiResult cancel/timeout/missing/ok", () => {
   const canceled = summarizeLinuxDesktopUiResult({ canceled: true }, { type: "click" });
   assert.strictEqual(canceled.code, "CANCELED");
@@ -612,10 +679,22 @@ check("summarizeLinuxDesktopUiResult cancel/timeout/missing/ok", () => {
   assert.ok(isLinuxXdotoolMissingMessage("xdotool: command not found"));
   const missing = summarizeLinuxDesktopUiResult(
     { code: 127, stderr: "xdotool: command not found" },
-    { type: "moveMouse" }
+    { type: "moveMouse", engine: "xdotool" }
   );
   assert.strictEqual(missing.code, "XDOTOOL_MISSING");
-  const ok = summarizeLinuxDesktopUiResult({ code: 0, stdout: "" }, { type: "hotkey", keys: "^s" });
+  assert.ok(isLinuxWtypeMissingMessage("wtype: command not found"));
+  const wMissing = summarizeLinuxDesktopUiResult(
+    { code: 127, stderr: "wtype: command not found" },
+    { type: "typeText", engine: "wtype" }
+  );
+  assert.strictEqual(wMissing.code, "WTYPE_MISSING");
+  assert.ok(isLinuxYdotoolMissingMessage("cannot connect to ydotoold"));
+  const yMissing = summarizeLinuxDesktopUiResult(
+    { code: 1, stderr: "cannot connect to ydotoold" },
+    { type: "hotkey", engine: "ydotool" }
+  );
+  assert.strictEqual(yMissing.code, "YDOTOOL_MISSING");
+  const ok = summarizeLinuxDesktopUiResult({ code: 0, stdout: "" }, { type: "hotkey", keys: "^s", engine: "xdotool" });
   assert.strictEqual(ok.ok, true);
   assert.strictEqual(ok.engine, "xdotool");
 });

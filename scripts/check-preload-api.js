@@ -141,16 +141,16 @@ if (!/function\s+runMacosDesktopUiAction\s*\(/.test(main) || !/function\s+runDes
   console.error("MISSING runMacosDesktopUiAction / runDesktopMouseKeyboardAction wiring in main.js");
   failed += 1;
 }
-if (!/function\s+runLinuxDesktopUiAction\s*\(/.test(main) || !/buildLinuxXdotoolMouseCommand/.test(main) || !/buildLinuxXdotoolTypeCommand/.test(main) || !/buildLinuxXdotoolHotkeyCommand/.test(main) || !/summarizeLinuxDesktopUiResult/.test(main) || !/resolveLinuxDesktopUiSupport/.test(main)) {
-  console.error("MISSING runLinuxDesktopUiAction / xdotool wiring in main.js");
+if (!/function\s+runLinuxDesktopUiAction\s*\(/.test(main) || !/buildLinuxXdotoolMouseCommand/.test(main) || !/buildLinuxDesktopKeyboardCommand/.test(main) || !/summarizeLinuxDesktopUiResult/.test(main) || !/resolveLinuxDesktopUiSupport/.test(main) || !/whichBinary\("wtype"\)/.test(main) || !/whichBinary\("ydotool"\)/.test(main)) {
+  console.error("MISSING runLinuxDesktopUiAction / xdotool|wtype|ydotool wiring in main.js");
   failed += 1;
 }
-if (!/function\s+buildLinuxXdotoolMouseCommand\s*\(/.test(desktopHelpers) || !/function\s+buildLinuxXdotoolTypeCommand\s*\(/.test(desktopHelpers) || !/function\s+buildLinuxXdotoolHotkeyCommand\s*\(/.test(desktopHelpers) || !/function\s+resolveLinuxDesktopUiSupport\s*\(/.test(desktopHelpers) || !/LINUX_XDOTOOL_KEY_NAMES/.test(desktopHelpers)) {
-  console.error("MISSING Linux xdotool helpers in lib/desktop-helpers.js");
+if (!/function\s+buildLinuxXdotoolMouseCommand\s*\(/.test(desktopHelpers) || !/function\s+buildLinuxWtypeTypeCommand\s*\(/.test(desktopHelpers) || !/function\s+buildLinuxYdotoolHotkeyCommand\s*\(/.test(desktopHelpers) || !/function\s+buildLinuxDesktopKeyboardCommand\s*\(/.test(desktopHelpers) || !/function\s+resolveLinuxDesktopUiSupport\s*\(/.test(desktopHelpers) || !/LINUX_XDOTOOL_KEY_NAMES/.test(desktopHelpers) || !/LINUX_YDOTOOL_KEY_CODES/.test(desktopHelpers)) {
+  console.error("MISSING Linux xdotool/wtype/ydotool helpers in lib/desktop-helpers.js");
   failed += 1;
 }
-if (!/linuxUi/.test(main) || !/xdotoolReady/.test(main) || !/linux-xdotool/.test(desktopHelpers)) {
-  console.error("MISSING envInfo linuxUi / xdotoolReady / linux-xdotool guidance wiring");
+if (!/linuxUi/.test(main) || !/xdotoolReady/.test(main) || !/wtypeReady/.test(main) || !/ydotoolReady/.test(main) || !/linux-desktop-ui/.test(desktopHelpers)) {
+  console.error("MISSING envInfo linuxUi / xdotoolReady / wtypeReady / ydotoolReady / linux-desktop-ui guidance wiring");
   failed += 1;
 }
 if (!/clickAx/.test(main) || !/listAx/.test(main) || !/focusAx/.test(main) || !/setValueAx/.test(main) || !/toggleAx/.test(main) || !/selectAx/.test(main) || !/menuAx/.test(main) || !/buildMacosAxScript/.test(main) || !/summarizeMacosAxResult/.test(main) || !/resolveMacosAxQuery/.test(main) || !/AX_UNSUPPORTED/.test(main)) {
@@ -165,8 +165,8 @@ if (!/ValuePattern/.test(desktopHelpers) || !/TogglePattern/.test(desktopHelpers
   console.error("MISSING Windows UIA ValuePattern/TogglePattern/SelectionItemPattern/ExpandCollapsePattern setValue/toggle/select/menu protocol in lib/desktop-helpers.js");
   failed += 1;
 }
-if (!/macOS requiere Accessibility/.test(main) || !/runDesktopMouseKeyboardAction/.test(main) || !/clickAx\/listAx\/focusAx\/setValueAx\/toggleAx\/selectAx\/menuAx/.test(main) || !/Windows UIA \+ macOS AX/.test(main) || !/menuAx nested path via ExpandCollapse/.test(main) || !/Linux\(xdotool/.test(main) || !/Linux necesita xdotool/.test(main)) {
-  console.error("MISSING macOS Accessibility / Linux xdotool desktop_action MCP description / shared UI runner in main.js");
+if (!/macOS requiere Accessibility/.test(main) || !/runDesktopMouseKeyboardAction/.test(main) || !/clickAx\/listAx\/focusAx\/setValueAx\/toggleAx\/selectAx\/menuAx/.test(main) || !/Windows UIA \+ macOS AX/.test(main) || !/menuAx nested path via ExpandCollapse/.test(main) || !/Linux\(xdotool/.test(main) || !/wtype\/ydotool/.test(main) || !/Linux mouse necesita xdotool/.test(main)) {
+  console.error("MISSING macOS Accessibility / Linux xdotool|wtype|ydotool desktop_action MCP description / shared UI runner in main.js");
   failed += 1;
 }
 if (!/resolveMacosScreenshotBin/.test(main) || !/\/usr\/sbin\/screencapture/.test(main)) {
