@@ -46,11 +46,15 @@ const {
   buildMacosOsascriptCommand,
   buildMacosMouseJxaScript,
   buildMacosMouseScrollJxaScript,
+  buildMacosMouseDragJxaScript,
   buildWindowsMousePowerShell,
   buildWindowsMouseScrollPowerShell,
+  buildWindowsMouseDragPowerShell,
   resolveDesktopMouseClickOptions,
   resolveDesktopMouseScrollOptions,
+  resolveDesktopMouseDragOptions,
   isDesktopMouseScrollAction,
+  isDesktopMouseDragAction,
   buildMacosTypeTextScript,
   buildMacosHotkeyScript,
   resolveMacosAxQuery,
@@ -2273,6 +2277,7 @@ ipcMain.handle("desktop:action", async (_evt, opts = {}) => {
     type === "rightClick" ||
     type === "middleClick" ||
     isDesktopMouseScrollAction(type) ||
+    isDesktopMouseDragAction(type) ||
     type === "typeText" ||
     type === "hotkey" ||
     type === "clickAx" ||
@@ -2306,7 +2311,7 @@ async function runDesktopMouseKeyboardAction(type, opts = {}) {
       type,
       code: "AX_UNSUPPORTED",
       error:
-        "AX_UNSUPPORTED: clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx (Windows UIA + macOS AX) need Windows or macOS. On Linux use moveMouse/click/scroll via xdotool (X11/XWayland) or ydotool (Wayland/uinput), or typeText/hotkey via xdotool/wtype/ydotool, or openPath/openUrl/wait/screenshot."
+        "AX_UNSUPPORTED: clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx (Windows UIA + macOS AX) need Windows or macOS. On Linux use moveMouse/click/scroll/drag via xdotool (X11/XWayland) or ydotool (Wayland/uinput), or typeText/hotkey via xdotool/wtype/ydotool, or openPath/openUrl/wait/screenshot."
     };
   }
   if (process.platform === "darwin") return runMacosDesktopUiAction(type, opts);
@@ -2373,7 +2378,7 @@ async function runLinuxDesktopUiAction(type, opts = {}) {
           ok: false,
           code: "LINUX_UI_NO_DISPLAY",
           error:
-            "LINUX_UI_NO_DISPLAY: moveMouse/click/scroll need xdotool + DISPLAY (X11/XWayland) or ydotool (+ ydotoold). typeText/hotkey can use " +
+            "LINUX_UI_NO_DISPLAY: moveMouse/click/scroll/drag need xdotool + DISPLAY (X11/XWayland) or ydotool (+ ydotoold). typeText/hotkey can use " +
             engine +
             " on Wayland."
         },
@@ -2401,6 +2406,34 @@ async function runLinuxDesktopUiAction(type, opts = {}) {
             dx: scrollOpts.dx,
             dy: scrollOpts.dy,
             moveCursor: scrollOpts.moveCursor
+          },
+          metaBase
+        )
+      );
+    }
+    if (isDesktopMouseDragAction(type)) {
+      const dragOpts = resolveDesktopMouseDragOptions(type, opts);
+      if (!dragOpts.ok) {
+        return Object.assign({ type, ok: false, code: dragOpts.code, error: dragOpts.error }, metaBase);
+      }
+      const built = buildLinuxDesktopMouseCommand("drag", dragOpts.x, dragOpts.y, engine, bin, {
+        toX: dragOpts.toX,
+        toY: dragOpts.toY,
+        button: dragOpts.button,
+        steps: dragOpts.steps
+      });
+      const result = await trackedExec(built.command, { timeout, __stdoutLimit: 4000, __stderrLimit: 4000 });
+      return summarizeLinuxDesktopUiResult(
+        result,
+        Object.assign(
+          {
+            type: "drag",
+            x: dragOpts.x,
+            y: dragOpts.y,
+            toX: dragOpts.toX,
+            toY: dragOpts.toY,
+            button: dragOpts.button,
+            steps: dragOpts.steps
           },
           metaBase
         )
@@ -2583,6 +2616,29 @@ async function runWindowsDesktopUiAction(type, opts = {}) {
       await runPowerShell(ps)
     );
   }
+  if (isDesktopMouseDragAction(type)) {
+    const dragOpts = resolveDesktopMouseDragOptions(type, opts);
+    if (!dragOpts.ok) {
+      return { ok: false, type, code: dragOpts.code, error: dragOpts.error };
+    }
+    const ps = buildWindowsMouseDragPowerShell(dragOpts.x, dragOpts.y, dragOpts.toX, dragOpts.toY, {
+      button: dragOpts.button,
+      steps: dragOpts.steps
+    });
+    return Object.assign(
+      {
+        ok: true,
+        type: "drag",
+        x: dragOpts.x,
+        y: dragOpts.y,
+        toX: dragOpts.toX,
+        toY: dragOpts.toY,
+        button: dragOpts.button,
+        steps: dragOpts.steps
+      },
+      await runPowerShell(ps)
+    );
+  }
   if (type === "typeText") {
     const text = String(opts.text || "").slice(0, 4000);
     const ps = "Add-Type -AssemblyName System.Windows.Forms;[System.Windows.Forms.SendKeys]::SendWait(" + psQuote(text.replace(/[+^%~(){}\[\]]/g, "{$&}")) + ")";
@@ -2647,6 +2703,28 @@ async function runMacosDesktopUiAction(type, opts = {}) {
       dx: scrollOpts.dx,
       dy: scrollOpts.dy,
       moveCursor: scrollOpts.moveCursor,
+      engine: "jxa-cgevent"
+    });
+  }
+  if (isDesktopMouseDragAction(type)) {
+    const dragOpts = resolveDesktopMouseDragOptions(type, opts);
+    if (!dragOpts.ok) {
+      return { ok: false, type, code: dragOpts.code, error: dragOpts.error };
+    }
+    const script = buildMacosMouseDragJxaScript(dragOpts.x, dragOpts.y, dragOpts.toX, dragOpts.toY, {
+      button: dragOpts.button,
+      steps: dragOpts.steps
+    });
+    const cmd = buildMacosOsascriptCommand(script, "JavaScript");
+    const result = await trackedExec(cmd, { timeout, __stdoutLimit: 4000, __stderrLimit: 4000 });
+    return summarizeMacosDesktopUiResult(result, {
+      type: "drag",
+      x: dragOpts.x,
+      y: dragOpts.y,
+      toX: dragOpts.toX,
+      toY: dragOpts.toY,
+      button: dragOpts.button,
+      steps: dragOpts.steps,
       engine: "jxa-cgevent"
     });
   }
@@ -3406,7 +3484,7 @@ const ORACLE_BUILTIN_MCP_TOOLS = [
   { name: "git_commit", description: "Commit git (Full Access; stagedOnly omite add -A; amend=true → --amend; noEdit con amend; AMEND_PUBLISHED si HEAD ya esta en upstream (usa forceAmend solo con OK del usuario); errores tipados NO_STAGED/AMEND_NOOP/AMEND_PUBLISHED/NOTHING_TO_COMMIT; sin push)", server: "oracle-builtin" },
   { name: "git_stash", description: "git stash list/show/push/pop/apply/drop/branch/rename (mutaciones: Full Access; apply/pop restoreIndex=--index; branch=stash branch; rename=store+drop; sin push remoto)", server: "oracle-builtin" },
   { name: "cancel_exec", description: "Cancelar comandos locales en curso", server: "oracle-builtin" },
-  { name: "desktop_action", description: "Control de escritorio (Full Access; openPath/openUrl/wait + restartYdotoold(confirm:true, optional timeoutMs/socketWaitMs 0-15000 + intervalMs/pollIntervalMs 50-2000 + maxAttempts/socketWaitMaxAttempts 0-40 (0=auto)) + enableYdotoold(confirm:true, inactive/not-enabled, optional timeoutMs/socketWaitMs + intervalMs + maxAttempts) Linux systemd --user + moveMouse/click/doubleClick/rightClick/middleClick (button left|right|middle + clicks 1-3) /scroll (dy/dx or direction up|down|left|right + amount; optional x,y) /typeText/hotkey en Windows/macOS/Linux(xdotool X11/XWayland; wtype/ydotool en Wayland; ydotool también moveMouse/click/scroll); clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx Windows UIA + macOS AX; menuAx nested path via ExpandCollapse/AX; macOS requiere Accessibility; Linux mouse: xdotool+DISPLAY o ydotool+ydotoold; teclado Wayland: wtype/ydotool)", server: "oracle-builtin" },
+  { name: "desktop_action", description: "Control de escritorio (Full Access; openPath/openUrl/wait + restartYdotoold(confirm:true, optional timeoutMs/socketWaitMs 0-15000 + intervalMs/pollIntervalMs 50-2000 + maxAttempts/socketWaitMaxAttempts 0-40 (0=auto)) + enableYdotoold(confirm:true, inactive/not-enabled, optional timeoutMs/socketWaitMs + intervalMs + maxAttempts) Linux systemd --user + moveMouse/click/doubleClick/rightClick/middleClick (button left|right|middle + clicks 1-3) /scroll (dy/dx or direction up|down|left|right + amount; optional x,y) /drag|dragTo (from x,y + toX,toY or dx,dy; button; optional steps 1-40) /typeText/hotkey en Windows/macOS/Linux(xdotool X11/XWayland; wtype/ydotool en Wayland; ydotool también moveMouse/click/scroll/drag); clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx Windows UIA + macOS AX; menuAx nested path via ExpandCollapse/AX; macOS requiere Accessibility; Linux mouse: xdotool+DISPLAY o ydotool+ydotoold; teclado Wayland: wtype/ydotool)", server: "oracle-builtin" },
   { name: "open_preview", description: "Servir carpeta estatica y abrir navegador", server: "oracle-builtin" },
   { name: "http_request", description: "HTTP GET/POST generico con timeout + cancel (Stop)", server: "oracle-builtin" },
   { name: "download_file", description: "Descargar URL al workspace (Full Access)", server: "oracle-builtin" },
@@ -3467,7 +3545,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.83",
+          version: "2.9.84",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -3775,6 +3853,7 @@ async function executeBuiltinMcpTool(tool, args) {
       action === "rightClick" ||
       action === "middleClick" ||
       isDesktopMouseScrollAction(action) ||
+      isDesktopMouseDragAction(action) ||
       action === "typeText" ||
       action === "hotkey" ||
       action === "clickAx" ||
@@ -3790,7 +3869,7 @@ async function executeBuiltinMcpTool(tool, args) {
     return {
       ok: false,
       error:
-        "desktop_action unknown action: use openPath/openUrl/openScreenshotSettings/openAccessibilitySettings/wait/restartYdotoold/enableYdotoold/moveMouse/click/doubleClick/rightClick/middleClick/scroll/typeText/hotkey/clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx"
+        "desktop_action unknown action: use openPath/openUrl/openScreenshotSettings/openAccessibilitySettings/wait/restartYdotoold/enableYdotoold/moveMouse/click/doubleClick/rightClick/middleClick/scroll/drag/dragTo/typeText/hotkey/clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx"
     };
   }
   if (tool === "open_preview") {
@@ -3835,7 +3914,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.83",
+      version: "2.9.84",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,

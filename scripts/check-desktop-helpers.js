@@ -65,6 +65,8 @@ const {
   DESKTOP_MOUSE_SCROLL_DELTA_MAX,
   DESKTOP_MOUSE_SCROLL_DEFAULT,
   DESKTOP_MOUSE_SCROLL_WHEEL_DELTA,
+  DESKTOP_MOUSE_DRAG_STEPS_MAX,
+  DESKTOP_MOUSE_DRAG_STEPS_DEFAULT,
   normalizeDesktopMouseButton,
   normalizeDesktopMouseClickCount,
   resolveDesktopMouseClickOptions,
@@ -76,8 +78,19 @@ const {
   buildMacosMouseScrollJxaScript,
   buildLinuxXdotoolScrollCommand,
   buildLinuxYdotoolScrollCommand,
+  isDesktopMouseDragAction,
+  normalizeDesktopMouseDragSteps,
+  resolveDesktopMouseDragOptions,
+  formatDesktopMouseDragDelta,
+  desktopMouseDragWaypoints,
+  buildWindowsMouseDragPowerShell,
+  buildMacosMouseDragJxaScript,
+  buildLinuxXdotoolDragCommand,
+  buildLinuxYdotoolDragCommand,
   linuxXdotoolBtnNumber,
   linuxYdotoolBtnCode,
+  linuxYdotoolBtnDownCode,
+  linuxYdotoolBtnUpCode,
   windowsMouseButtonFlags,
   buildWindowsMousePowerShell,
   YDOTOOLD_SYSTEMD_UNIT_CANDIDATES,
@@ -824,6 +837,86 @@ check("resolveDesktopMouseScrollOptions dx/dy/direction + builders", () => {
   assert.strictEqual(routed.command, "xdotool mousemove --sync 5 6 click 5");
   const routedY = buildLinuxDesktopMouseCommand("scroll", 0, 0, "ydotool", "ydotool", { dx: 1, dy: -1 });
   assert.strictEqual(routedY.command, "ydotool mousemove -w -- 1 1");
+});
+
+check("resolveDesktopMouseDragOptions + builders", () => {
+  assert.strictEqual(isDesktopMouseDragAction("drag"), true);
+  assert.strictEqual(isDesktopMouseDragAction("dragTo"), true);
+  assert.strictEqual(isDesktopMouseDragAction("mouseDrag"), true);
+  assert.strictEqual(isDesktopMouseDragAction("clickDrag"), true);
+  assert.strictEqual(isDesktopMouseDragAction("scroll"), false);
+  assert.strictEqual(isLinuxDesktopMouseAction("drag"), true);
+  assert.strictEqual(normalizeDesktopMouseDragSteps(99), DESKTOP_MOUSE_DRAG_STEPS_MAX);
+  assert.strictEqual(normalizeDesktopMouseDragSteps(0), DESKTOP_MOUSE_DRAG_STEPS_DEFAULT);
+  assert.strictEqual(linuxYdotoolBtnDownCode("left"), "0x40");
+  assert.strictEqual(linuxYdotoolBtnUpCode("right"), "0x81");
+  assert.strictEqual(linuxYdotoolBtnDownCode("middle"), "0x42");
+  const abs = resolveDesktopMouseDragOptions("drag", { x: 10, y: 20, toX: 110, toY: 40 });
+  assert.strictEqual(abs.ok, true);
+  assert.strictEqual(abs.type, "drag");
+  assert.strictEqual(abs.x, 10);
+  assert.strictEqual(abs.y, 20);
+  assert.strictEqual(abs.toX, 110);
+  assert.strictEqual(abs.toY, 40);
+  assert.strictEqual(abs.button, "left");
+  assert.strictEqual(abs.steps, DESKTOP_MOUSE_DRAG_STEPS_DEFAULT);
+  const rel = resolveDesktopMouseDragOptions("dragTo", { fromX: 5, fromY: 6, dx: 10, dy: -2, button: "right", steps: 3 });
+  assert.strictEqual(rel.ok, true);
+  assert.strictEqual(rel.x, 5);
+  assert.strictEqual(rel.y, 6);
+  assert.strictEqual(rel.toX, 15);
+  assert.strictEqual(rel.toY, 4);
+  assert.strictEqual(rel.button, "right");
+  assert.strictEqual(rel.steps, 3);
+  const nested = resolveDesktopMouseDragOptions("mouseDrag", { from: { x: 1, y: 2 }, to: { x: 3, y: 4 } });
+  assert.strictEqual(nested.ok, true);
+  assert.strictEqual(nested.toX, 3);
+  assert.strictEqual(nested.toY, 4);
+  const bad = resolveDesktopMouseDragOptions("drag", { x: 1, y: 2 });
+  assert.strictEqual(bad.ok, false);
+  assert.strictEqual(bad.code, "BAD_MOUSE_DRAG");
+  const badBtn = resolveDesktopMouseDragOptions("drag", { x: 1, y: 2, toX: 3, toY: 4, button: "side" });
+  assert.strictEqual(badBtn.ok, false);
+  assert.strictEqual(badBtn.code, "BAD_MOUSE_BUTTON");
+  assert.strictEqual(formatDesktopMouseDragDelta({ x: 1, y: 2, toX: 3, toY: 4 }), "@1,2→3,4");
+  assert.strictEqual(formatDesktopMouseDragDelta({ x: 1, y: 2, toX: 3, toY: 4, button: "right" }), "@1,2→3,4 right");
+  const pts = desktopMouseDragWaypoints(0, 0, 100, 0, 3);
+  assert.strictEqual(pts.length, 3);
+  assert.strictEqual(pts[0].x, 25);
+  assert.strictEqual(pts[1].x, 50);
+  assert.strictEqual(pts[2].x, 75);
+  const ps = buildWindowsMouseDragPowerShell(1, 2, 11, 12, { button: "left", steps: 2 });
+  assert.match(ps, /SetCursorPos\(1,2\)/);
+  assert.match(ps, /mouse_event\(2,/); // left down
+  assert.match(ps, /SetCursorPos\(11,12\)/);
+  assert.match(ps, /mouse_event\(4,/); // left up
+  const jxa = buildMacosMouseDragJxaScript(1, 2, 11, 12, { button: "right", steps: 1 });
+  assert.match(jxa, /kCGEventRightMouseDown/);
+  assert.match(jxa, /kCGEventRightMouseDragged/);
+  assert.match(jxa, /kCGEventRightMouseUp/);
+  const xd = buildLinuxXdotoolDragCommand(10, 20, 30, 40, "xdotool", { steps: 1 });
+  assert.match(xd, /^xdotool mousemove --sync 10 20 mousedown 1 /);
+  assert.match(xd, /mousemove --sync 30 40 mouseup 1$/);
+  assert.match(xd, /mousemove --sync 20 30/); // midpoint for 1 step
+  const yd = buildLinuxYdotoolDragCommand(10, 20, 30, 40, "ydotool", { button: "middle", steps: 1 });
+  assert.match(yd, /ydotool mousemove --absolute -x 10 -y 20 && ydotool click 0x42/);
+  assert.match(yd, /ydotool click 0x82$/);
+  const routed = buildLinuxDesktopMouseCommand("drag", 5, 6, "xdotool", "xdotool", {
+    toX: 15,
+    toY: 16,
+    steps: 1
+  });
+  assert.strictEqual(routed.engine, "xdotool");
+  assert.match(routed.command, /mousedown 1/);
+  const routedY = buildLinuxDesktopMouseCommand("dragTo", 1, 2, "ydotool", "ydotool", {
+    toX: 3,
+    toY: 4,
+    button: "left",
+    steps: 1
+  });
+  assert.strictEqual(routedY.engine, "ydotool");
+  assert.match(routedY.command, /click 0x40/);
+  assert.match(routedY.command, /click 0x80$/);
 });
 
 check("buildLinuxXdotool mouse/type/hotkey commands", () => {
