@@ -82,6 +82,7 @@ const {
   resolveDesktopMouseActionCoords,
   pickDesktopMouseCoordMeta,
   formatDesktopMouseDisplayOkSuffix,
+  formatDesktopMouseWorkAreaOkSuffix,
   normalizeDesktopDisplayName,
   normalizeDesktopDisplayScaleFactor,
   formatDesktopDisplayScaleSuffix,
@@ -90,6 +91,11 @@ const {
   formatDesktopDisplaysDetailSummary,
   formatDesktopDisplayKnownList,
   matchDesktopDisplayByName,
+  normalizeDesktopRect,
+  normalizeDesktopDisplayWorkArea,
+  resolveDesktopMouseClampRegion,
+  summarizeDesktopRectUnion,
+  pickDesktopMouseClampBounds,
   normalizeDesktopMouseButton,
   normalizeDesktopMouseClickCount,
   resolveDesktopMouseClickOptions,
@@ -1112,6 +1118,121 @@ check("per-display mouse targeting / origin offset", () => {
   assert.strictEqual(meta.offsetApplied, true);
   assert.strictEqual(meta.relativeX, 100);
   assert.ok(meta.displayOrigin && meta.displayOrigin.x === -1920);
+});
+
+check("workArea clamp region / usable bounds targeting", () => {
+  assert.strictEqual(resolveDesktopMouseClampRegion({}), "bounds");
+  assert.strictEqual(resolveDesktopMouseClampRegion({ clampRegion: "workArea" }), "workArea");
+  assert.strictEqual(resolveDesktopMouseClampRegion({ useWorkArea: true }), "workArea");
+  assert.strictEqual(resolveDesktopMouseClampRegion({ region: "usable" }), "workArea");
+  assert.strictEqual(resolveDesktopMouseClampRegion({ clampRegion: "full" }), "bounds");
+  assert.deepStrictEqual(normalizeDesktopRect({ x: 10.2, y: -5.8, width: 100.1, height: 50.9 }), {
+    x: 10,
+    y: -6,
+    width: 100,
+    height: 51
+  });
+  assert.strictEqual(normalizeDesktopRect({ x: 0, y: 0, width: 0, height: 10 }), null);
+  const wa = normalizeDesktopDisplayWorkArea(
+    { workArea: { x: 0, y: 0, width: 1920, height: 1040 } },
+    { x: 0, y: 0, width: 1920, height: 1080 }
+  );
+  assert.deepStrictEqual(wa, { x: 0, y: 0, width: 1920, height: 1040 });
+  const fallbackWa = normalizeDesktopDisplayWorkArea({}, { x: 0, y: 0, width: 800, height: 600 });
+  assert.deepStrictEqual(fallbackWa, { x: 0, y: 0, width: 800, height: 600 });
+  const bounds = summarizeDesktopScreenBounds(
+    [
+      {
+        id: 1,
+        label: "Built-in",
+        scaleFactor: 2,
+        bounds: { x: 0, y: 0, width: 1512, height: 982 },
+        workArea: { x: 0, y: 0, width: 1512, height: 940 }
+      },
+      {
+        id: 2,
+        name: "HDMI-1",
+        scaleFactor: 1,
+        bounds: { x: -1920, y: 0, width: 1920, height: 1080 },
+        workArea: { x: -1920, y: 0, width: 1920, height: 1040 }
+      }
+    ],
+    { primaryId: 1 }
+  );
+  assert.strictEqual(bounds.ok, true);
+  assert.ok(bounds.workArea && bounds.workArea.ok);
+  assert.strictEqual(bounds.workArea.minX, -1920);
+  assert.strictEqual(bounds.workArea.minY, 0);
+  assert.strictEqual(bounds.workArea.maxY, 1039);
+  assert.strictEqual(bounds.displays[0].workArea.height, 940);
+  assert.match(bounds.chips[0].label, /work 1512×940/);
+  assert.match(bounds.detailSummary, /work 1512×940/);
+  assert.match(bounds.workArea.summary, /workArea/);
+  const picked = pickDesktopMouseClampBounds(bounds, { clampRegion: "workArea" });
+  assert.strictEqual(picked.region, "workArea");
+  assert.strictEqual(picked.bounds.maxY, 1039);
+  const fullPick = pickDesktopMouseClampBounds(bounds, {});
+  assert.strictEqual(fullPick.region, "bounds");
+  assert.strictEqual(fullPick.bounds.maxY, 1079);
+  // Virtual-desktop workArea clamp: bottom taskbar strip is outside usable area.
+  const clampedWa = resolveDesktopMouseActionCoords({ x: 100, y: 1070 }, bounds, {
+    clampRegion: "workArea"
+  });
+  assert.strictEqual(clampedWa.ok, true);
+  assert.strictEqual(clampedWa.y, 1039);
+  assert.strictEqual(clampedWa.clamped, true);
+  assert.strictEqual(clampedWa.clampRegion, "workArea");
+  assert.strictEqual(formatDesktopMouseWorkAreaOkSuffix(clampedWa), " (workArea)");
+  const rejectWa = resolveDesktopMouseActionCoords({ x: 100, y: 1070 }, bounds, {
+    clampRegion: "workArea",
+    screenClamp: "reject"
+  });
+  assert.strictEqual(rejectWa.ok, false);
+  assert.strictEqual(rejectWa.code, "OUT_OF_SCREEN");
+  assert.match(rejectWa.error, /work area/i);
+  // Display-targeted relative coords use workArea origin (dock inset on Y).
+  const docked = summarizeDesktopScreenBounds(
+    [
+      {
+        id: 1,
+        label: "Built-in",
+        bounds: { x: 0, y: 0, width: 1512, height: 982 },
+        workArea: { x: 0, y: 25, width: 1512, height: 915 }
+      }
+    ],
+    { primaryId: 1 }
+  );
+  const relWa = resolveDesktopMouseActionCoords({ x: 10, y: 20 }, docked, {
+    display: "primary",
+    useWorkArea: true
+  });
+  assert.strictEqual(relWa.ok, true);
+  assert.strictEqual(relWa.x, 10);
+  assert.strictEqual(relWa.y, 45); // 25 workArea origin + 20 relative
+  assert.strictEqual(relWa.offsetApplied, true);
+  assert.strictEqual(relWa.clampRegion, "workArea");
+  assert.strictEqual(relWa.displayOrigin.y, 25);
+  assert.match(formatDesktopMouseDisplayOkSuffix(relWa), /workArea/);
+  assert.strictEqual(formatDesktopMouseWorkAreaOkSuffix(relWa), "");
+  const scoped = desktopMouseDisplayBounds(docked.displays[0], 0, { clampRegion: "workArea" });
+  assert.strictEqual(scoped.minY, 25);
+  assert.strictEqual(scoped.maxY, 25 + 915 - 1);
+  assert.strictEqual(scoped.region, "workArea");
+  // Overflow relative Y clamps to workArea bottom, not full display bottom.
+  const overflow = resolveDesktopMouseActionCoords({ x: 0, y: 5000 }, docked, {
+    display: "primary",
+    clampRegion: "workArea"
+  });
+  assert.strictEqual(overflow.ok, true);
+  assert.strictEqual(overflow.y, 25 + 915 - 1);
+  assert.strictEqual(overflow.clamped, true);
+  const meta = pickDesktopMouseCoordMeta(relWa, { success: true });
+  assert.strictEqual(meta.clampRegion, "workArea");
+  // Without workArea request, behavior stays full bounds.
+  const fullRel = resolveDesktopMouseActionCoords({ x: 10, y: 20 }, docked, { display: "primary" });
+  assert.strictEqual(fullRel.y, 20);
+  assert.strictEqual(fullRel.clampRegion, "bounds");
+  assert.strictEqual(fullRel.displayOrigin.y, 0);
 });
 
 check("display name + scaleFactor helpers / Settings chips", () => {
