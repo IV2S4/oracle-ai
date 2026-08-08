@@ -61,6 +61,8 @@ const {
   LINUX_YDOTOOL_BTN_LEFT_CLICK,
   LINUX_YDOTOOL_BTN_RIGHT_CLICK,
   LINUX_YDOTOOL_BTN_MIDDLE_CLICK,
+  LINUX_YDOTOOL_BTN_BACK_CLICK,
+  LINUX_YDOTOOL_BTN_FORWARD_CLICK,
   DESKTOP_MOUSE_CLICK_COUNT_MAX,
   DESKTOP_MOUSE_SCROLL_DELTA_MAX,
   DESKTOP_MOUSE_SCROLL_DEFAULT,
@@ -802,6 +804,16 @@ check("resolveDesktopMouseClickOptions button/clicks/aliases", () => {
   assert.strictEqual(normalizeDesktopMouseButton("rmb"), "right");
   assert.strictEqual(normalizeDesktopMouseButton(2), "middle");
   assert.strictEqual(normalizeDesktopMouseButton("nope"), null);
+  assert.strictEqual(normalizeDesktopMouseButton("touch"), "left");
+  assert.strictEqual(normalizeDesktopMouseButton("pen"), "left");
+  assert.strictEqual(normalizeDesktopMouseButton("stylus"), "left");
+  assert.strictEqual(normalizeDesktopMouseButton("eraser"), "right");
+  assert.strictEqual(normalizeDesktopMouseButton("barrel"), "right");
+  assert.strictEqual(normalizeDesktopMouseButton("x1"), "back");
+  assert.strictEqual(normalizeDesktopMouseButton("x2"), "forward");
+  assert.strictEqual(normalizeDesktopMouseButton("side"), "back");
+  assert.strictEqual(normalizeDesktopMouseButton(4), "back");
+  assert.strictEqual(normalizeDesktopMouseButton(5), "forward");
   assert.strictEqual(normalizeDesktopMouseClickCount(9), DESKTOP_MOUSE_CLICK_COUNT_MAX);
   assert.strictEqual(normalizeDesktopMouseClickCount(0), 1);
   const dbl = resolveDesktopMouseClickOptions("doubleClick", { x: 1, y: 2 });
@@ -816,26 +828,66 @@ check("resolveDesktopMouseClickOptions button/clicks/aliases", () => {
   const mid = resolveDesktopMouseClickOptions("click", { button: "middle", clicks: 2 });
   assert.strictEqual(mid.button, "middle");
   assert.strictEqual(mid.clicks, 2);
-  const bad = resolveDesktopMouseClickOptions("click", { button: "side" });
+  const back = resolveDesktopMouseClickOptions("backClick", {});
+  assert.strictEqual(back.ok, true);
+  assert.strictEqual(back.button, "back");
+  const fwd = resolveDesktopMouseClickOptions("forwardClick", { clicks: 2 });
+  assert.strictEqual(fwd.button, "forward");
+  assert.strictEqual(fwd.clicks, 2);
+  const pen = resolveDesktopMouseClickOptions("penClick", {});
+  assert.strictEqual(pen.button, "left");
+  const touch = resolveDesktopMouseClickOptions("click", { button: "touch" });
+  assert.strictEqual(touch.button, "left");
+  const bad = resolveDesktopMouseClickOptions("click", { button: "banana" });
   assert.strictEqual(bad.ok, false);
   assert.strictEqual(bad.code, "BAD_MOUSE_BUTTON");
   const move = resolveDesktopMouseClickOptions("moveMouse", { button: "right", clicks: 2 });
   assert.strictEqual(move.type, "moveMouse");
   assert.strictEqual(move.clicks, 0);
   assert.strictEqual(linuxXdotoolBtnNumber("right"), 3);
+  assert.strictEqual(linuxXdotoolBtnNumber("back"), 8);
+  assert.strictEqual(linuxXdotoolBtnNumber("forward"), 9);
   assert.strictEqual(linuxYdotoolBtnCode("right"), LINUX_YDOTOOL_BTN_RIGHT_CLICK);
   assert.strictEqual(linuxYdotoolBtnCode("middle"), LINUX_YDOTOOL_BTN_MIDDLE_CLICK);
-  assert.deepStrictEqual(windowsMouseButtonFlags("right"), { down: 0x0008, up: 0x0010 });
-  assert.deepStrictEqual(windowsMouseButtonFlags("middle"), { down: 0x0020, up: 0x0040 });
+  assert.strictEqual(linuxYdotoolBtnCode("back"), LINUX_YDOTOOL_BTN_BACK_CLICK);
+  assert.strictEqual(linuxYdotoolBtnCode("forward"), LINUX_YDOTOOL_BTN_FORWARD_CLICK);
+  assert.strictEqual(linuxYdotoolBtnDownCode("back"), "0x43");
+  assert.strictEqual(linuxYdotoolBtnUpCode("forward"), "0x84");
+  assert.deepStrictEqual(windowsMouseButtonFlags("right"), { down: 0x0008, up: 0x0010, data: 0 });
+  assert.deepStrictEqual(windowsMouseButtonFlags("middle"), { down: 0x0020, up: 0x0040, data: 0 });
+  assert.deepStrictEqual(windowsMouseButtonFlags("back"), { down: 0x0080, up: 0x0100, data: 0x0001 });
+  assert.deepStrictEqual(windowsMouseButtonFlags("forward"), { down: 0x0080, up: 0x0100, data: 0x0002 });
   const psRight = buildWindowsMousePowerShell("click", 5, 6, { button: "right" });
   assert.match(psRight, /SetCursorPos\(5,6\)/);
   assert.match(psRight, /mouse_event\(8,/);
   assert.match(psRight, /mouse_event\(16,/);
+  const psBack = buildWindowsMousePowerShell("backClick", 5, 6, {});
+  assert.match(psBack, /mouse_event\(128,0,0,1,/);
+  assert.match(psBack, /mouse_event\(256,0,0,1,/);
+  const psFwd = buildWindowsMousePowerShell("click", 1, 2, { button: "forward" });
+  assert.match(psFwd, /mouse_event\(128,0,0,2,/);
+  assert.match(psFwd, /mouse_event\(256,0,0,2,/);
   const psDbl = buildWindowsMousePowerShell("doubleClick", 1, 2, {});
   assert.strictEqual((psDbl.match(/mouse_event\(2,/g) || []).length, 2);
+  const jxaBack = buildMacosMouseJxaScript("backClick", 10, 20, {});
+  assert.match(jxaBack, /kCGEventOtherMouseDown/);
+  assert.match(jxaBack, /, 3\);/);
+  const jxaFwd = buildMacosMouseJxaScript("click", 10, 20, { button: "forward" });
+  assert.match(jxaFwd, /, 4\);/);
+  const xdBack = buildLinuxXdotoolMouseCommand("backClick", 3, 4, "xdotool", {});
+  assert.match(xdBack, /click 8/);
+  const ydFwd = buildLinuxYdotoolMouseCommand("forwardClick", 3, 4, "ydotool", {});
+  assert.match(ydFwd, /click 0xC4/);
+  const dragBack = buildWindowsMouseDragPowerShell(1, 2, 11, 12, { button: "back", steps: 1 });
+  assert.match(dragBack, /mouse_event\(128,0,0,1,/);
+  assert.match(dragBack, /mouse_event\(256,0,0,1,/);
   assert.strictEqual(isLinuxDesktopMouseAction("doubleClick"), true);
   assert.strictEqual(isLinuxDesktopMouseAction("rightClick"), true);
   assert.strictEqual(isLinuxDesktopMouseAction("middleClick"), true);
+  assert.strictEqual(isLinuxDesktopMouseAction("backClick"), true);
+  assert.strictEqual(isLinuxDesktopMouseAction("forwardClick"), true);
+  assert.strictEqual(isLinuxDesktopMouseAction("touchClick"), true);
+  assert.strictEqual(isLinuxDesktopMouseAction("penClick"), true);
 });
 
 check("resolveDesktopMouseScrollOptions dx/dy/direction + builders", () => {
@@ -939,11 +991,15 @@ check("resolveDesktopMouseDragOptions + builders", () => {
   const bad = resolveDesktopMouseDragOptions("drag", { x: 1, y: 2 });
   assert.strictEqual(bad.ok, false);
   assert.strictEqual(bad.code, "BAD_MOUSE_DRAG");
-  const badBtn = resolveDesktopMouseDragOptions("drag", { x: 1, y: 2, toX: 3, toY: 4, button: "side" });
+  const badBtn = resolveDesktopMouseDragOptions("drag", { x: 1, y: 2, toX: 3, toY: 4, button: "banana" });
   assert.strictEqual(badBtn.ok, false);
   assert.strictEqual(badBtn.code, "BAD_MOUSE_BUTTON");
+  const sideDrag = resolveDesktopMouseDragOptions("drag", { x: 1, y: 2, toX: 3, toY: 4, button: "side" });
+  assert.strictEqual(sideDrag.ok, true);
+  assert.strictEqual(sideDrag.button, "back");
   assert.strictEqual(formatDesktopMouseDragDelta({ x: 1, y: 2, toX: 3, toY: 4 }), "@1,2→3,4");
   assert.strictEqual(formatDesktopMouseDragDelta({ x: 1, y: 2, toX: 3, toY: 4, button: "right" }), "@1,2→3,4 right");
+  assert.strictEqual(formatDesktopMouseDragDelta({ x: 1, y: 2, toX: 3, toY: 4, button: "back" }), "@1,2→3,4 back");
   const pts = desktopMouseDragWaypoints(0, 0, 100, 0, 3);
   assert.strictEqual(pts.length, 3);
   assert.strictEqual(pts[0].x, 25);
@@ -1686,6 +1742,8 @@ check("buildLinuxWtype/Ydotool type/hotkey/mouse commands", () => {
   assert.strictEqual(LINUX_YDOTOOL_BTN_LEFT_CLICK, "0xC0");
   assert.strictEqual(LINUX_YDOTOOL_BTN_RIGHT_CLICK, "0xC1");
   assert.strictEqual(LINUX_YDOTOOL_BTN_MIDDLE_CLICK, "0xC2");
+  assert.strictEqual(LINUX_YDOTOOL_BTN_BACK_CLICK, "0xC3");
+  assert.strictEqual(LINUX_YDOTOOL_BTN_FORWARD_CLICK, "0xC4");
   assert.strictEqual(
     buildLinuxYdotoolMouseCommand("moveMouse", 100, 200),
     "ydotool mousemove --absolute -x 100 -y 200"

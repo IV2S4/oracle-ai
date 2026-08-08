@@ -2365,6 +2365,19 @@ ipcMain.handle("desktop:action", async (_evt, opts = {}) => {
     type === "dblClick" ||
     type === "rightClick" ||
     type === "middleClick" ||
+    type === "backClick" ||
+    type === "x1Click" ||
+    type === "forwardClick" ||
+    type === "x2Click" ||
+    type === "touchClick" ||
+    type === "penClick" ||
+    type === "stylusClick" ||
+    type === "fingerClick" ||
+    type === "browserBack" ||
+    type === "browserForward" ||
+    type === "sideClick" ||
+    type === "extraClick" ||
+    type === "fwdClick" ||
     isDesktopMouseScrollAction(type) ||
     isDesktopMouseDragAction(type) ||
     type === "typeText" ||
@@ -2731,7 +2744,20 @@ async function runWindowsDesktopUiAction(type, opts = {}) {
     type === "doubleClick" ||
     type === "dblClick" ||
     type === "rightClick" ||
-    type === "middleClick"
+    type === "middleClick" ||
+    type === "backClick" ||
+    type === "x1Click" ||
+    type === "forwardClick" ||
+    type === "x2Click" ||
+    type === "touchClick" ||
+    type === "penClick" ||
+    type === "stylusClick" ||
+    type === "fingerClick" ||
+    type === "browserBack" ||
+    type === "browserForward" ||
+    type === "sideClick" ||
+    type === "extraClick" ||
+    type === "fwdClick"
   ) {
     const clickOpts = resolveDesktopMouseClickOptions(type, opts);
     if (!clickOpts.ok) {
@@ -2869,7 +2895,20 @@ async function runMacosDesktopUiAction(type, opts = {}) {
     type === "doubleClick" ||
     type === "dblClick" ||
     type === "rightClick" ||
-    type === "middleClick"
+    type === "middleClick" ||
+    type === "backClick" ||
+    type === "x1Click" ||
+    type === "forwardClick" ||
+    type === "x2Click" ||
+    type === "touchClick" ||
+    type === "penClick" ||
+    type === "stylusClick" ||
+    type === "fingerClick" ||
+    type === "browserBack" ||
+    type === "browserForward" ||
+    type === "sideClick" ||
+    type === "extraClick" ||
+    type === "fwdClick"
   ) {
     const clickOpts = resolveDesktopMouseClickOptions(type, opts);
     if (!clickOpts.ok) {
@@ -3736,7 +3775,7 @@ const ORACLE_BUILTIN_MCP_TOOLS = [
   { name: "git_commit", description: "Commit git (Full Access; stagedOnly omite add -A; amend=true → --amend; noEdit con amend; AMEND_PUBLISHED si HEAD ya esta en upstream (usa forceAmend solo con OK del usuario); errores tipados NO_STAGED/AMEND_NOOP/AMEND_PUBLISHED/NOTHING_TO_COMMIT; sin push)", server: "oracle-builtin" },
   { name: "git_stash", description: "git stash list/show/push/pop/apply/drop/branch/rename (mutaciones: Full Access; apply/pop restoreIndex=--index; branch=stash branch; rename=store+drop; sin push remoto)", server: "oracle-builtin" },
   { name: "cancel_exec", description: "Cancelar comandos locales en curso", server: "oracle-builtin" },
-  { name: "desktop_action", description: "Control de escritorio (Full Access; openPath/openUrl/wait + restartYdotoold(confirm:true, optional timeoutMs/socketWaitMs 0-15000 + intervalMs/pollIntervalMs 50-2000 + maxAttempts/socketWaitMaxAttempts 0-40 (0=auto); omit → Settings live defaults envInfo.ydotoolSocketWaitMs/IntervalMs/MaxAttempts synced via desktop:setYdotoolSocketWait; explícito gana) + enableYdotoold(confirm:true, inactive/not-enabled, optional timeoutMs/socketWaitMs + intervalMs + maxAttempts; same Settings defaults) Linux systemd --user + moveMouse/click/doubleClick/rightClick/middleClick (button left|right|middle + clicks 1-3) /scroll (dy/dx or direction up|down|left|right + amount; optional x,y) /drag|dragTo (from x,y + toX,toY or dx,dy; button; optional steps 1-40) /typeText/hotkey en Windows/macOS/Linux(xdotool X11/XWayland; wtype/ydotool en Wayland; ydotool también moveMouse/click/scroll/drag); coords usan escritorio virtual multi-monitor (pueden ser negativas; clamp a envInfo.screenBounds o workArea (clampRegion:\"workArea\" / useWorkArea:true excluye taskbar/dock; Settings Active displays live default = envInfo.desktopMouseClampRegion (factory envInfo.desktopMouseClampRegionDefault; MCP+IPC sync via desktop:setMouseClampRegion; omit → preferencia; explícito gana); envInfo.screenWorkArea); screenClamp reject|off (Settings Active displays live default = envInfo.desktopMouseScreenClamp (factory envInfo.desktopMouseScreenClampDefault; MCP+IPC sync via desktop:setMouseScreenClamp; omit → preferencia; explícito gana); screenClamp:\"reject\" → OUT_OF_SCREEN; screenClamp:false/off disables); opcional displayId|displayIndex|display:\"primary\"|displayName|display:\"internal\"|\"external\"|\"rot90\"|internal:true|external:true|rotation:90 → coords relativas al monitor + offset de origen (nombre case-insensitive; con workArea el origen es workArea; Settings Active displays live default = envInfo.desktopMouseDisplayTarget (factory envInfo.desktopMouseDisplayTargetDefault; none=virtual; primary|index:N|id/name|internal|external|rotN; MCP+IPC sync via desktop:setMouseDisplayTarget; omit → preferencia; explícito gana); envInfo.screenBounds.displays incluye label/scaleFactor/rotation/internal/workArea; chips en Settings muestran internal/external + rot≠0); coordSpace:absolute para no offset); clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx Windows UIA + macOS AX; menuAx nested path via ExpandCollapse/AX; macOS requiere Accessibility; Linux mouse: xdotool+DISPLAY o ydotool+ydotoold; teclado Wayland: wtype/ydotool)", server: "oracle-builtin" },
+  { name: "desktop_action", description: "Control de escritorio (Full Access; openPath/openUrl/wait + restartYdotoold(confirm:true, optional timeoutMs/socketWaitMs 0-15000 + intervalMs/pollIntervalMs 50-2000 + maxAttempts/socketWaitMaxAttempts 0-40 (0=auto); omit → Settings live defaults envInfo.ydotoolSocketWaitMs/IntervalMs/MaxAttempts synced via desktop:setYdotoolSocketWait; explícito gana) + enableYdotoold(confirm:true, inactive/not-enabled, optional timeoutMs/socketWaitMs + intervalMs + maxAttempts; same Settings defaults) Linux systemd --user + moveMouse/click/doubleClick/rightClick/middleClick/backClick/forwardClick/touchClick/penClick (button left|right|middle|back|forward + clicks 1-3; aliases x1/x2/4/5; touch/pen→left, eraser/barrel→right) /scroll (dy/dx or direction up|down|left|right + amount; optional x,y) /drag|dragTo (from x,y + toX,toY or dx,dy; button; optional steps 1-40) /typeText/hotkey en Windows/macOS/Linux(xdotool X11/XWayland; wtype/ydotool en Wayland; ydotool también moveMouse/click/scroll/drag); coords usan escritorio virtual multi-monitor (pueden ser negativas; clamp a envInfo.screenBounds o workArea (clampRegion:\"workArea\" / useWorkArea:true excluye taskbar/dock; Settings Active displays live default = envInfo.desktopMouseClampRegion (factory envInfo.desktopMouseClampRegionDefault; MCP+IPC sync via desktop:setMouseClampRegion; omit → preferencia; explícito gana); envInfo.screenWorkArea); screenClamp reject|off (Settings Active displays live default = envInfo.desktopMouseScreenClamp (factory envInfo.desktopMouseScreenClampDefault; MCP+IPC sync via desktop:setMouseScreenClamp; omit → preferencia; explícito gana); screenClamp:\"reject\" → OUT_OF_SCREEN; screenClamp:false/off disables); opcional displayId|displayIndex|display:\"primary\"|displayName|display:\"internal\"|\"external\"|\"rot90\"|internal:true|external:true|rotation:90 → coords relativas al monitor + offset de origen (nombre case-insensitive; con workArea el origen es workArea; Settings Active displays live default = envInfo.desktopMouseDisplayTarget (factory envInfo.desktopMouseDisplayTargetDefault; none=virtual; primary|index:N|id/name|internal|external|rotN; MCP+IPC sync via desktop:setMouseDisplayTarget; omit → preferencia; explícito gana); envInfo.screenBounds.displays incluye label/scaleFactor/rotation/internal/workArea; chips en Settings muestran internal/external + rot≠0); coordSpace:absolute para no offset); clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx Windows UIA + macOS AX; menuAx nested path via ExpandCollapse/AX; macOS requiere Accessibility; Linux mouse: xdotool+DISPLAY o ydotool+ydotoold; teclado Wayland: wtype/ydotool)", server: "oracle-builtin" },
   { name: "open_preview", description: "Servir carpeta estatica y abrir navegador", server: "oracle-builtin" },
   { name: "http_request", description: "HTTP GET/POST generico con timeout + cancel (Stop)", server: "oracle-builtin" },
   { name: "download_file", description: "Descargar URL al workspace (Full Access)", server: "oracle-builtin" },
@@ -3797,7 +3836,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.94",
+          version: "2.9.95",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -4104,6 +4143,19 @@ async function executeBuiltinMcpTool(tool, args) {
       action === "dblClick" ||
       action === "rightClick" ||
       action === "middleClick" ||
+      action === "backClick" ||
+      action === "x1Click" ||
+      action === "forwardClick" ||
+      action === "x2Click" ||
+      action === "touchClick" ||
+      action === "penClick" ||
+      action === "stylusClick" ||
+      action === "fingerClick" ||
+      action === "browserBack" ||
+      action === "browserForward" ||
+      action === "sideClick" ||
+      action === "extraClick" ||
+      action === "fwdClick" ||
       isDesktopMouseScrollAction(action) ||
       isDesktopMouseDragAction(action) ||
       action === "typeText" ||
@@ -4121,7 +4173,7 @@ async function executeBuiltinMcpTool(tool, args) {
     return {
       ok: false,
       error:
-        "desktop_action unknown action: use openPath/openUrl/openScreenshotSettings/openAccessibilitySettings/wait/restartYdotoold/enableYdotoold/moveMouse/click/doubleClick/rightClick/middleClick/scroll/drag/dragTo/typeText/hotkey/clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx"
+        "desktop_action unknown action: use openPath/openUrl/openScreenshotSettings/openAccessibilitySettings/wait/restartYdotoold/enableYdotoold/moveMouse/click/doubleClick/rightClick/middleClick/backClick/forwardClick/touchClick/penClick/scroll/drag/dragTo/typeText/hotkey/clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx"
     };
   }
   if (tool === "open_preview") {
@@ -4166,7 +4218,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.94",
+      version: "2.9.95",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,

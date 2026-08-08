@@ -1,6 +1,6 @@
 {
   "name": "oracle-ai",
-  "version": "2.9.94",
+  "version": "2.9.95",
   "description": "ORACLE - Neural Command Deck (agent + web + Gmail/Calendar)",
   "author": "ORACLE",
   "main": "main.js",
