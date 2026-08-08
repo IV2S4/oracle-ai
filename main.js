@@ -55,6 +55,11 @@ const {
   buildWindowsUiaPowerShellCommand,
   summarizeWindowsUiaResult,
   summarizeMacosDesktopUiResult,
+  resolveLinuxDesktopUiSupport,
+  buildLinuxXdotoolMouseCommand,
+  buildLinuxXdotoolTypeCommand,
+  buildLinuxXdotoolHotkeyCommand,
+  summarizeLinuxDesktopUiResult,
   pickLinuxScreenshotCli,
   buildLinuxScreenshotArgs,
   buildMacosScreenshotArgs,
@@ -1698,7 +1703,7 @@ ipcMain.handle("desktop:action", async (_evt, opts = {}) => {
   throw new Error("UNKNOWN_DESKTOP_ACTION");
 });
 
-/** Shared mouse/keyboard for IPC + MCP (Windows PowerShell / macOS osascript). */
+/** Shared mouse/keyboard for IPC + MCP (Windows PowerShell / macOS osascript / Linux xdotool). */
 async function runDesktopMouseKeyboardAction(type, opts = {}) {
   if (
     type === "clickAx" ||
@@ -1716,12 +1721,86 @@ async function runDesktopMouseKeyboardAction(type, opts = {}) {
       type,
       code: "AX_UNSUPPORTED",
       error:
-        "AX_UNSUPPORTED: clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx (Windows UIA + macOS AX) need Windows or macOS. On Linux use openPath/openUrl/wait/screenshot."
+        "AX_UNSUPPORTED: clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx (Windows UIA + macOS AX) need Windows or macOS. On Linux use moveMouse/click/typeText/hotkey via xdotool (X11/XWayland), or openPath/openUrl/wait/screenshot."
     };
   }
   if (process.platform === "darwin") return runMacosDesktopUiAction(type, opts);
   if (process.platform === "win32") return runWindowsDesktopUiAction(type, opts);
+  if (process.platform === "linux" || process.platform === "android") {
+    return runLinuxDesktopUiAction(type, opts);
+  }
   return Object.assign({ type }, describeDesktopUiUnsupported(process.platform));
+}
+
+/** Linux mouse/keyboard via xdotool (X11 / XWayland); Stop cancels via trackedExec. */
+async function runLinuxDesktopUiAction(type, opts = {}) {
+  const display = detectDisplayServer();
+  const xdotoolPath = await whichBinary("xdotool");
+  const support = resolveLinuxDesktopUiSupport({
+    display,
+    hasXdotool: !!xdotoolPath
+  });
+  if (!support.ok) {
+    return Object.assign({ type, ok: false }, support);
+  }
+  const bin = xdotoolPath || "xdotool";
+  const timeout = Math.min(Math.max(Number(opts.timeout) || 20000, 1000), 60000);
+  if (type === "moveMouse" || type === "click") {
+    const x = Math.max(0, Math.round(Number(opts.x) || 0));
+    const y = Math.max(0, Math.round(Number(opts.y) || 0));
+    const cmd = buildLinuxXdotoolMouseCommand(type, x, y, bin);
+    const result = await trackedExec(cmd, { timeout, __stdoutLimit: 4000, __stderrLimit: 4000 });
+    return summarizeLinuxDesktopUiResult(result, {
+      type,
+      x,
+      y,
+      engine: "xdotool",
+      display: support.display,
+      x11: support.x11,
+      wayland: support.wayland
+    });
+  }
+  if (type === "typeText") {
+    const text = String(opts.text || "").slice(0, 4000);
+    const cmd = buildLinuxXdotoolTypeCommand(text, bin);
+    const result = await trackedExec(cmd, { timeout, __stdoutLimit: 4000, __stderrLimit: 4000 });
+    return summarizeLinuxDesktopUiResult(result, {
+      type,
+      chars: text.length,
+      engine: "xdotool",
+      display: support.display,
+      x11: support.x11,
+      wayland: support.wayland
+    });
+  }
+  if (type === "hotkey") {
+    const keys = String(opts.keys || "").slice(0, 80);
+    const built = buildLinuxXdotoolHotkeyCommand(keys, bin);
+    if (built.error) {
+      return {
+        ok: false,
+        type,
+        keys,
+        code: built.error,
+        error: built.error === "NO_KEYS" ? "NO_KEYS" : "BAD_KEYS: use ^s / ctrl+s / cmd+s / {ENTER}"
+      };
+    }
+    const result = await trackedExec(built.command, {
+      timeout,
+      __stdoutLimit: 4000,
+      __stderrLimit: 4000
+    });
+    return summarizeLinuxDesktopUiResult(result, {
+      type,
+      keys,
+      modifiers: built.parsed && built.parsed.modifiers,
+      engine: "xdotool",
+      display: support.display,
+      x11: support.x11,
+      wayland: support.wayland
+    });
+  }
+  return Object.assign({ type }, describeDesktopUiUnsupported("linux"));
 }
 
 async function runWindowsDesktopUiAction(type, opts = {}) {
@@ -2571,7 +2650,7 @@ const ORACLE_BUILTIN_MCP_TOOLS = [
   { name: "git_commit", description: "Commit git (Full Access; stagedOnly omite add -A; amend=true → --amend; noEdit con amend; AMEND_PUBLISHED si HEAD ya esta en upstream (usa forceAmend solo con OK del usuario); errores tipados NO_STAGED/AMEND_NOOP/AMEND_PUBLISHED/NOTHING_TO_COMMIT; sin push)", server: "oracle-builtin" },
   { name: "git_stash", description: "git stash list/show/push/pop/apply/drop/branch/rename (mutaciones: Full Access; apply/pop restoreIndex=--index; branch=stash branch; rename=store+drop; sin push remoto)", server: "oracle-builtin" },
   { name: "cancel_exec", description: "Cancelar comandos locales en curso", server: "oracle-builtin" },
-  { name: "desktop_action", description: "Control de escritorio (Full Access; openPath/openUrl/wait + moveMouse/click/typeText/hotkey en Windows/macOS; clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx Windows UIA + macOS AX; menuAx nested path via ExpandCollapse/AX; macOS requiere Accessibility)", server: "oracle-builtin" },
+  { name: "desktop_action", description: "Control de escritorio (Full Access; openPath/openUrl/wait + moveMouse/click/typeText/hotkey en Windows/macOS/Linux(xdotool X11/XWayland); clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx Windows UIA + macOS AX; menuAx nested path via ExpandCollapse/AX; macOS requiere Accessibility; Linux necesita xdotool+DISPLAY)", server: "oracle-builtin" },
   { name: "open_preview", description: "Servir carpeta estatica y abrir navegador", server: "oracle-builtin" },
   { name: "http_request", description: "HTTP GET/POST generico con timeout + cancel (Stop)", server: "oracle-builtin" },
   { name: "download_file", description: "Descargar URL al workspace (Full Access)", server: "oracle-builtin" },
@@ -2632,7 +2711,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.66",
+          version: "2.9.67",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -2982,7 +3061,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.66",
+      version: "2.9.67",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,
@@ -3319,6 +3398,14 @@ ipcMain.handle("system:envInfo", async () => {
     waylandStack: display.wayland ? waylandStack : null
   });
   const accessGuide = describeAccessibilityPermissionGuidance(process.env, process.platform);
+  const xdotoolPath =
+    display.platform === "linux" || display.platform === "android"
+      ? await whichBinary("xdotool")
+      : "";
+  const linuxUi =
+    display.platform === "linux" || display.platform === "android"
+      ? resolveLinuxDesktopUiSupport({ display, hasXdotool: !!xdotoolPath })
+      : null;
   const [node, npm, python, git] = await Promise.all([
     run("node -v"),
     run("npm -v"),
@@ -3351,6 +3438,15 @@ ipcMain.handle("system:envInfo", async () => {
     accessibilitySettingsTitle: accessGuide.title || "",
     canOpenAccessibilitySettings: !!accessGuide.canOpenSettings,
     macosAccessibilityUrl: display.platform === "darwin" ? macosAccessibilitySettingsUrl() : "",
+    xdotool: xdotoolPath || "",
+    xdotoolReady: !!(linuxUi && linuxUi.ok),
+    linuxUi,
+    linuxUiReady: linuxUi ? (linuxUi.ok ? "ok" : String(linuxUi.code || "missing")) : "n/a",
+    linuxUiSummary: linuxUi
+      ? (linuxUi.ok
+          ? ("xdotool ready · DISPLAY=" + (linuxUi.display || display.display || "?"))
+          : String(linuxUi.error || linuxUi.code || "unavailable").slice(0, 240))
+      : "",
     waylandCapture: display.wayland ? waylandStack : null,
     waylandCaptureReady: display.wayland ? (waylandStack && waylandStack.ready) || "missing" : "n/a",
     waylandCaptureSummary: display.wayland ? ((waylandStack && waylandStack.summary) || "") : ""

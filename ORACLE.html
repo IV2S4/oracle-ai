@@ -741,7 +741,8 @@ body{
       accessSettingsTitle:"Accessibility permissions",
       accessSettingsMacos:"Allow Accessibility for ORACLE (or Electron) so macOS moveMouse/click/clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx/typeText/hotkey works. Opens Privacy → Accessibility. Quit and relaunch after enabling.",
       accessOpenSettings:"Open Accessibility settings",
-      accessSettingsUnsupported:"No Accessibility deep-link on this OS — mouse/keyboard desktopAction is Windows/macOS only (Linux unsupported).",
+      accessSettingsLinux:"Linux moveMouse/click/typeText/hotkey use xdotool on X11/XWayland (needs DISPLAY). Install xdotool; pure Wayland without XWayland is unsupported. clickAx stays Windows/macOS-only.",
+      accessSettingsUnsupported:"No Accessibility deep-link on this OS — mouse/keyboard is Windows (UIA), macOS (Accessibility), or Linux (xdotool).",
       keySet:"Set", keyEmpty:"Empty", keyFromFile:"From file",
       modelReady:"Ready", modelNeedsKey:"Needs key", modelNeedsLocal:"Start local server",
       voiceSec:"Language & voice", language:"Language", autoOpt:"Auto (PC language)", readVoice:"Reading voice", readReplies:"Read replies", readRepliesD:"The AI also answers out loud.",
@@ -822,7 +823,8 @@ body{
       accessSettingsTitle:"Permisos de Accesibilidad",
       accessSettingsMacos:"Autoriza Accesibilidad para ORACLE (o Electron) para que moveMouse/click/clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx/typeText/hotkey funcionen en macOS. Abre Privacidad → Accesibilidad. Cierra y vuelve a abrir la app tras activarlo.",
       accessOpenSettings:"Abrir Accesibilidad",
-      accessSettingsUnsupported:"Sin deep-link de Accesibilidad en este SO — mouse/keyboard desktopAction es Windows/macOS (Linux no soportado).",
+      accessSettingsLinux:"En Linux, moveMouse/click/typeText/hotkey usan xdotool en X11/XWayland (necesita DISPLAY). Instala xdotool; Wayland puro sin XWayland no está soportado. clickAx sigue siendo Windows/macOS.",
+      accessSettingsUnsupported:"Sin deep-link de Accesibilidad en este SO — mouse/keyboard es Windows (UIA), macOS (Accesibilidad) o Linux (xdotool).",
       keySet:"OK", keyEmpty:"Vacía", keyFromFile:"Desde archivo",
       modelReady:"Listo", modelNeedsKey:"Falta clave", modelNeedsLocal:"Arranca el servidor local",
       voiceSec:"Idioma y voz", language:"Idioma", autoOpt:"Auto (idioma del PC)", readVoice:"Voz de lectura", readReplies:"Leer respuestas", readRepliesD:"La IA responde también en voz alta.",
@@ -866,7 +868,7 @@ body{
 
   function detectLang() { try { var n = (navigator.language || "es").slice(0, 2).toLowerCase(); for (var i = 0; i < LANGS.length; i++) if (LANGS[i].code === n) return n; return "es"; } catch (e) { return "es"; } }
 
-  var ORACLE_FALLBACK_VERSION = "2.9.66";
+  var ORACLE_FALLBACK_VERSION = "2.9.67";
   var activeProviderAbort = null;
   var LOCAL_PROBE_DEBOUNCE_MS = 450;
   var LOCAL_PROBE_AGE_TICK_MS = 1000;
@@ -3556,7 +3558,7 @@ body{
     if (S.workspace.root) {
       s += "\n\nHerramientas locales disponibles en ORACLE: el usuario puede elegir una carpeta raiz, buscar archivos, abrirlos, editarlos y guardarlos con backup .oracle.bak. Antes de escribir archivos, usa {\"type\":\"listFiles\",\"limit\":80}, {\"type\":\"searchFiles\",\"query\":\"texto\"} o {\"type\":\"readFile\",\"path\":\"C:/ruta\"} para inspeccionar el proyecto. Si necesitas modificar archivos, indica ruta exacta, cambio propuesto y contenido final o parche claro.";
       if (S.workspace.fullAccess) s += "\nFull Access esta activado: puedes crear carpetas, escribir archivos y ejecutar comandos locales. Cuando el usuario pida crear una carpeta, app, sitio, script, bot, dashboard, juego, automatizacion o cambios en archivos, NO te limites a explicar: devuelve tambien un bloque final con JSON valido en este formato exacto: ```oracle-actions\n{\"actions\":[{\"type\":\"mkdir\",\"path\":\"C:/ruta\"},{\"type\":\"writeFile\",\"path\":\"C:/ruta/archivo.txt\",\"text\":\"contenido completo\"},{\"type\":\"runCommand\",\"command\":\"comando\",\"cwd\":\"C:/ruta\"}]}\n```. Elige una carpeta clara dentro del workspace o ruta indicada por el usuario. Para una web estatica crea como minimo index.html, styles.css y app.js cuando aplique. Para una app Node crea package.json y scripts utiles. Para Python crea .py/requirements si aplica. Para proyectos mas grandes crea estructura profesional, README breve y comando de arranque. Usa solo acciones necesarias. No incluyas acciones destructivas salvo que el usuario lo pida explicitamente.";
-      if (S.workspace.fullAccess) s += "\nControl de escritorio tambien disponible con Full Access: puedes usar {\"type\":\"desktopAction\",\"action\":\"openPath\",\"path\":\"C:/ruta\"}, {\"type\":\"desktopAction\",\"action\":\"openUrl\",\"url\":\"https://...\"}, {\"type\":\"desktopAction\",\"action\":\"openScreenshotSettings\"} (macOS Screen Recording pane), {\"type\":\"desktopAction\",\"action\":\"openAccessibilitySettings\"} (macOS Accessibility pane; required for mouse/keyboard/AX), {\"type\":\"desktopAction\",\"action\":\"moveMouse\",\"x\":500,\"y\":300}, {\"type\":\"desktopAction\",\"action\":\"click\",\"x\":500,\"y\":300}, {\"type\":\"desktopAction\",\"action\":\"clickAx\",\"role\":\"button\",\"title\":\"Save\"} (Windows UIA + macOS AX role+title; aliases name/label; optional process/index/match=contains|exact), {\"type\":\"desktopAction\",\"action\":\"listAx\",\"role\":\"button\",\"title\":\"OK\",\"limit\":20} (Windows UIA + macOS discover matches), {\"type\":\"desktopAction\",\"action\":\"focusAx\",\"role\":\"textfield\",\"title\":\"Name\"} (Windows UIA + macOS focus match), {\"type\":\"desktopAction\",\"action\":\"setValueAx\",\"role\":\"textfield\",\"title\":\"Name\",\"value\":\"...\"} (Windows UIA ValuePattern + macOS set AX value; aliases setValue/text; prefer AXTextField/Edit), {\"type\":\"desktopAction\",\"action\":\"toggleAx\",\"role\":\"checkbox\",\"title\":\"Dark Mode\",\"checked\":true} (Windows UIA TogglePattern + macOS toggle; omit checked to flip; aliases state/on), {\"type\":\"desktopAction\",\"action\":\"selectAx\",\"role\":\"menuitem\",\"title\":\"Copy\"} (Windows UIA SelectionItem + macOS select/click match), {\"type\":\"desktopAction\",\"action\":\"menuAx\",\"menu\":\"File\",\"item\":\"Save\"} (Windows UIA ExpandCollapse + macOS menu bar; optional submenu/submenus/process), {\"type\":\"desktopAction\",\"action\":\"menuAx\",\"path\":[\"File\",\"Export\",\"PDF\"]} (Windows UIA + macOS nested menu path; aliases menuPath or \"File > Export > PDF\"), {\"type\":\"desktopAction\",\"action\":\"typeText\",\"text\":\"...\"}, {\"type\":\"desktopAction\",\"action\":\"hotkey\",\"keys\":\"^s\"} (tambien cmd+s / {ENTER}), {\"type\":\"desktopAction\",\"action\":\"wait\",\"ms\":1000}. Prefer role+title targeting when you know a control title: clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx on Windows (UIA) and macOS (AX); coordinates when targeting misses. Windows + macOS (macOS Accessibility); Linux → DESKTOP_UI_UNSUPPORTED. Si falla con MACOS_ACCESSIBILITY_DENIED, ofrece openAccessibilitySettings y reiniciar. AX_NOT_FOUND → listAx o amplia title/process; AX_SET_VALUE_FAILED → focusAx + typeText; AX_MENU_NOT_FOUND → verifica menu/item.";
+      if (S.workspace.fullAccess) s += "\nControl de escritorio tambien disponible con Full Access: puedes usar {\"type\":\"desktopAction\",\"action\":\"openPath\",\"path\":\"C:/ruta\"}, {\"type\":\"desktopAction\",\"action\":\"openUrl\",\"url\":\"https://...\"}, {\"type\":\"desktopAction\",\"action\":\"openScreenshotSettings\"} (macOS Screen Recording pane), {\"type\":\"desktopAction\",\"action\":\"openAccessibilitySettings\"} (macOS Accessibility pane; required for mouse/keyboard/AX), {\"type\":\"desktopAction\",\"action\":\"moveMouse\",\"x\":500,\"y\":300}, {\"type\":\"desktopAction\",\"action\":\"click\",\"x\":500,\"y\":300}, {\"type\":\"desktopAction\",\"action\":\"clickAx\",\"role\":\"button\",\"title\":\"Save\"} (Windows UIA + macOS AX role+title; aliases name/label; optional process/index/match=contains|exact), {\"type\":\"desktopAction\",\"action\":\"listAx\",\"role\":\"button\",\"title\":\"OK\",\"limit\":20} (Windows UIA + macOS discover matches), {\"type\":\"desktopAction\",\"action\":\"focusAx\",\"role\":\"textfield\",\"title\":\"Name\"} (Windows UIA + macOS focus match), {\"type\":\"desktopAction\",\"action\":\"setValueAx\",\"role\":\"textfield\",\"title\":\"Name\",\"value\":\"...\"} (Windows UIA ValuePattern + macOS set AX value; aliases setValue/text; prefer AXTextField/Edit), {\"type\":\"desktopAction\",\"action\":\"toggleAx\",\"role\":\"checkbox\",\"title\":\"Dark Mode\",\"checked\":true} (Windows UIA TogglePattern + macOS toggle; omit checked to flip; aliases state/on), {\"type\":\"desktopAction\",\"action\":\"selectAx\",\"role\":\"menuitem\",\"title\":\"Copy\"} (Windows UIA SelectionItem + macOS select/click match), {\"type\":\"desktopAction\",\"action\":\"menuAx\",\"menu\":\"File\",\"item\":\"Save\"} (Windows UIA ExpandCollapse + macOS menu bar; optional submenu/submenus/process), {\"type\":\"desktopAction\",\"action\":\"menuAx\",\"path\":[\"File\",\"Export\",\"PDF\"]} (Windows UIA + macOS nested menu path; aliases menuPath or \"File > Export > PDF\"), {\"type\":\"desktopAction\",\"action\":\"typeText\",\"text\":\"...\"}, {\"type\":\"desktopAction\",\"action\":\"hotkey\",\"keys\":\"^s\"} (tambien cmd+s / {ENTER}), {\"type\":\"desktopAction\",\"action\":\"wait\",\"ms\":1000}. Prefer role+title targeting when you know a control title: clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx on Windows (UIA) and macOS (AX); coordinates when targeting misses. Windows + macOS (macOS Accessibility) + Linux xdotool (moveMouse/click/typeText/hotkey on X11/XWayland; needs DISPLAY; XDOTOOL_MISSING/LINUX_UI_NO_DISPLAY if unavailable; clickAx unsupported on Linux). Si falla con MACOS_ACCESSIBILITY_DENIED, ofrece openAccessibilitySettings y reiniciar. AX_NOT_FOUND → listAx o amplia title/process; AX_SET_VALUE_FAILED → focusAx + typeText; AX_MENU_NOT_FOUND → verifica menu/item.";
     }
     s += "\n\nSi el usuario adjunta una app, acceso directo, sitio web, video, carpeta o captura como referencia y pide crear algo parecido, sigue este flujo: 1) identifica la referencia con los metadatos disponibles; 2) infiere funciones principales; 3) si falta informacion, di que buscarias/verificarias detalles; 4) disena una version original y gratuita para el usuario; 5) propone arquitectura y archivos; 6) si hay Workspace/Full Access, guia la creacion/edicion de archivos. No copies marcas, logos, assets privados ni codigo propietario.";
     if (isBuildAppRequest(userText)) {
@@ -4005,6 +4007,9 @@ body{
             } else if (da && da.ok === false) {
               var daErr = da.error || da.stderr || a.action || "failed";
               if (da.code === "MACOS_ACCESSIBILITY_DENIED") daErr = "MACOS_ACCESSIBILITY_DENIED: " + daErr;
+              else if (da.code === "XDOTOOL_MISSING" || da.code === "LINUX_UI_NO_DISPLAY" || da.code === "LINUX_UI_FAILED") {
+                daErr = da.code + ": " + daErr;
+              }
               else if (da.code === "AX_NOT_FOUND" || da.code === "AX_INDEX_OOB" || da.code === "AX_PROCESS_NOT_FOUND" || da.code === "AX_UNSUPPORTED" || da.code === "AX_FOCUS_FAILED" || da.code === "AX_SET_VALUE_FAILED" || da.code === "AX_TOGGLE_FAILED" || da.code === "AX_SELECT_FAILED" || da.code === "AX_MENU_NOT_FOUND" || da.code === "BAD_AX_QUERY" || da.code === "BAD_AX_ROLE" || da.code === "BAD_AX_VALUE") {
                 daErr = da.code + ": " + daErr;
               }
@@ -4013,6 +4018,7 @@ body{
               lines.push("desktopAction error: " + daErr);
             } else {
               var daOk = "desktopAction OK: " + (a.action || "");
+              if (da.engine === "xdotool") daOk += " [xdotool]";
               if (da.menu || a.action === "menuAx") {
                 var menuMeta = da.menu && typeof da.menu === "object" ? da.menu : null;
                 var menuPath = (menuMeta && menuMeta.path) || da.path || null;
@@ -7075,7 +7081,9 @@ body{
           : (isMac ? "macos-accessibility" : "none");
         var body = kind === "macos-accessibility"
           ? t("accessSettingsMacos")
-          : ((guide && guide.accessibilityHint) || t("accessSettingsUnsupported"));
+          : (kind === "linux-xdotool"
+            ? ((guide && guide.accessibilityHint) || t("accessSettingsLinux"))
+            : ((guide && guide.accessibilityHint) || t("accessSettingsUnsupported")));
         h += '<div class="note" style="margin-bottom:8px;border:1px solid rgba(63,230,255,.22);padding:10px;border-radius:10px;background:rgba(63,230,255,.05)">' + icon("shield", 12, "var(--cyan)") + ' ' + esc(body) + '</div>';
         if (kind === "macos-accessibility" || (guide && guide.canOpenAccessibilitySettings)) {
           h += '<div class="workspace-actions" style="margin-bottom:10px"><button class="mini-btn" data-act="open-accessibility-settings">' + icon("shield", 14) + ' ' + esc(t("accessOpenSettings")) + '</button></div>';

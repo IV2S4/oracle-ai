@@ -55,6 +55,16 @@ const {
   isMacosAccessibilityDeniedMessage,
   describeMacosAccessibilityDenied,
   summarizeMacosDesktopUiResult,
+  LINUX_XDOTOOL_KEY_NAMES,
+  linuxDesktopUiHint,
+  mapLinuxXdotoolKeyName,
+  linuxDesktopUiHasDisplay,
+  resolveLinuxDesktopUiSupport,
+  buildLinuxXdotoolMouseCommand,
+  buildLinuxXdotoolTypeCommand,
+  buildLinuxXdotoolHotkeyCommand,
+  isLinuxXdotoolMissingMessage,
+  summarizeLinuxDesktopUiResult,
   isSafeDesktopExternalUrl,
   describeScreenshotPermissionGuidance,
   describeAccessibilityPermissionGuidance,
@@ -525,7 +535,7 @@ check("describeAccessibilityPermissionGuidance win32 has no deep-link", () => {
   assert.match(g.hint, /menuAx|ExpandCollapse/i);
 });
 
-check("describeDesktopUiUnsupported darwin keeps Accessibility URL; linux is Windows/macOS-only", () => {
+check("describeDesktopUiUnsupported darwin keeps Accessibility URL; linux mentions xdotool", () => {
   const d = describeDesktopUiUnsupported("darwin");
   assert.strictEqual(d.ok, false);
   assert.strictEqual(d.code, "DESKTOP_UI_UNSUPPORTED");
@@ -536,9 +546,78 @@ check("describeDesktopUiUnsupported darwin keeps Accessibility URL; linux is Win
   const linux = describeDesktopUiUnsupported("linux");
   assert.strictEqual(linux.ok, false);
   assert.strictEqual(linux.code, "DESKTOP_UI_UNSUPPORTED");
-  assert.match(linux.error, /Windows\/macOS/i);
-  assert.match(linux.error, /Windows UIA \+ macOS AX|clickAx\/listAx\/focusAx\/setValueAx\/toggleAx\/selectAx\/menuAx/i);
+  assert.match(linux.error, /xdotool/i);
+  assert.match(linux.error, /DISPLAY|X11|XWayland/i);
+  assert.match(linux.hint, /xdotool/i);
   assert.strictEqual(linux.accessibilitySettingsUrl, undefined);
+});
+
+check("describeAccessibilityPermissionGuidance linux is xdotool", () => {
+  const g = describeAccessibilityPermissionGuidance({ DISPLAY: ":0" }, "linux");
+  assert.strictEqual(g.kind, "linux-xdotool");
+  assert.strictEqual(g.canOpenSettings, false);
+  assert.match(g.hint, /xdotool/i);
+  assert.match(g.hint, /moveMouse|click|typeText|hotkey/i);
+  assert.match(linuxDesktopUiHint(), /X11|XWayland/i);
+});
+
+check("resolveLinuxDesktopUiSupport requires DISPLAY and xdotool", () => {
+  const noDisp = resolveLinuxDesktopUiSupport({
+    display: { platform: "linux", x11: false, wayland: true, display: "" },
+    hasXdotool: true
+  });
+  assert.strictEqual(noDisp.ok, false);
+  assert.strictEqual(noDisp.code, "LINUX_UI_NO_DISPLAY");
+  const missing = resolveLinuxDesktopUiSupport({
+    display: { platform: "linux", x11: true, wayland: false, display: ":0" },
+    hasXdotool: false
+  });
+  assert.strictEqual(missing.ok, false);
+  assert.strictEqual(missing.code, "XDOTOOL_MISSING");
+  const ok = resolveLinuxDesktopUiSupport({
+    display: { platform: "linux", x11: true, wayland: false, display: ":0" },
+    hasXdotool: true
+  });
+  assert.strictEqual(ok.ok, true);
+  assert.strictEqual(ok.engine, "xdotool");
+  assert.strictEqual(linuxDesktopUiHasDisplay({ display: ":1" }), true);
+  assert.strictEqual(linuxDesktopUiHasDisplay({ x11: false, display: "" }), false);
+});
+
+check("buildLinuxXdotool mouse/type/hotkey commands", () => {
+  assert.strictEqual(buildLinuxXdotoolMouseCommand("moveMouse", 10, 20), "xdotool mousemove --sync 10 20");
+  assert.strictEqual(buildLinuxXdotoolMouseCommand("click", 10, 20), "xdotool mousemove --sync 10 20 click 1");
+  const typed = buildLinuxXdotoolTypeCommand("hi\nthere");
+  assert.match(typed, /xdotool type --clearmodifiers --delay 12 -- "hi"/);
+  assert.match(typed, /xdotool key --clearmodifiers Return/);
+  assert.match(typed, /"there"/);
+  const hk = buildLinuxXdotoolHotkeyCommand("ctrl+s");
+  assert.strictEqual(hk.error, undefined);
+  assert.strictEqual(hk.command, "xdotool key --clearmodifiers ctrl+s");
+  const cmdS = buildLinuxXdotoolHotkeyCommand("cmd+shift+s");
+  assert.strictEqual(cmdS.command, "xdotool key --clearmodifiers shift+super+s");
+  const enter = buildLinuxXdotoolHotkeyCommand("{ENTER}");
+  assert.strictEqual(enter.command, "xdotool key --clearmodifiers Return");
+  assert.strictEqual(mapLinuxXdotoolKeyName("ESC"), "Escape");
+  assert.strictEqual(LINUX_XDOTOOL_KEY_NAMES.TAB, "Tab");
+  assert.strictEqual(buildLinuxXdotoolHotkeyCommand("").error, "NO_KEYS");
+});
+
+check("summarizeLinuxDesktopUiResult cancel/timeout/missing/ok", () => {
+  const canceled = summarizeLinuxDesktopUiResult({ canceled: true }, { type: "click" });
+  assert.strictEqual(canceled.code, "CANCELED");
+  assert.strictEqual(canceled.ok, false);
+  const timed = summarizeLinuxDesktopUiResult({ timedOut: true, code: 124 }, { type: "typeText" });
+  assert.strictEqual(timed.code, "TIMEOUT");
+  assert.ok(isLinuxXdotoolMissingMessage("xdotool: command not found"));
+  const missing = summarizeLinuxDesktopUiResult(
+    { code: 127, stderr: "xdotool: command not found" },
+    { type: "moveMouse" }
+  );
+  assert.strictEqual(missing.code, "XDOTOOL_MISSING");
+  const ok = summarizeLinuxDesktopUiResult({ code: 0, stdout: "" }, { type: "hotkey", keys: "^s" });
+  assert.strictEqual(ok.ok, true);
+  assert.strictEqual(ok.engine, "xdotool");
 });
 
 check("macosAccessibilityHint describes live mouse/keyboard automation", () => {
