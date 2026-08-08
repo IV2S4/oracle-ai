@@ -55,6 +55,9 @@ const {
   resolveDesktopMouseDragOptions,
   isDesktopMouseScrollAction,
   isDesktopMouseDragAction,
+  summarizeDesktopScreenBounds,
+  applyDesktopMouseScreenClamp,
+  normalizeDesktopMouseCoord,
   buildMacosTypeTextScript,
   buildMacosHotkeyScript,
   resolveMacosAxQuery,
@@ -2293,6 +2296,26 @@ ipcMain.handle("desktop:action", async (_evt, opts = {}) => {
   throw new Error("UNKNOWN_DESKTOP_ACTION");
 });
 
+/**
+ * Virtual desktop bounds from Electron screen (multi-monitor; may include negative origins).
+ * Pure summarize lives in lib/desktop-helpers.js for unit tests.
+ */
+function probeDesktopScreenBounds() {
+  try {
+    const displays = typeof screen.getAllDisplays === "function" ? screen.getAllDisplays() : [];
+    const primary = typeof screen.getPrimaryDisplay === "function" ? screen.getPrimaryDisplay() : null;
+    return summarizeDesktopScreenBounds(displays, { primaryId: primary && primary.id });
+  } catch (_e) {
+    return summarizeDesktopScreenBounds([], {});
+  }
+}
+
+/** Apply virtual-desktop clamp to mouse point / drag endpoints; returns error object when reject mode fails. */
+function clampDesktopMouseActionCoords(coords, opts = {}) {
+  const bounds = probeDesktopScreenBounds();
+  return applyDesktopMouseScreenClamp(coords, bounds && bounds.ok ? bounds : null, opts || {});
+}
+
 /** Shared mouse/keyboard for IPC + MCP (Windows PowerShell / macOS osascript / Linux xdotool|wtype|ydotool). */
 async function runDesktopMouseKeyboardAction(type, opts = {}) {
   if (
@@ -2390,7 +2413,28 @@ async function runLinuxDesktopUiAction(type, opts = {}) {
       if (!scrollOpts.ok) {
         return Object.assign({ type, ok: false, code: scrollOpts.code, error: scrollOpts.error }, metaBase);
       }
-      const built = buildLinuxDesktopMouseCommand("scroll", scrollOpts.x, scrollOpts.y, engine, bin, {
+      let sx = scrollOpts.x;
+      let sy = scrollOpts.y;
+      let scrollClampMeta = null;
+      if (scrollOpts.moveCursor) {
+        scrollClampMeta = clampDesktopMouseActionCoords({ x: sx, y: sy }, opts);
+        if (!scrollClampMeta.ok) {
+          return Object.assign(
+            { type: "scroll", ok: false, code: scrollClampMeta.code, error: scrollClampMeta.error },
+            metaBase,
+            {
+              x: scrollClampMeta.x,
+              y: scrollClampMeta.y,
+              rawX: scrollClampMeta.rawX,
+              rawY: scrollClampMeta.rawY,
+              screenBounds: scrollClampMeta.screenBounds || null
+            }
+          );
+        }
+        sx = scrollClampMeta.x;
+        sy = scrollClampMeta.y;
+      }
+      const built = buildLinuxDesktopMouseCommand("scroll", sx, sy, engine, bin, {
         dx: scrollOpts.dx,
         dy: scrollOpts.dy,
         moveCursor: scrollOpts.moveCursor
@@ -2401,11 +2445,15 @@ async function runLinuxDesktopUiAction(type, opts = {}) {
         Object.assign(
           {
             type: "scroll",
-            x: scrollOpts.moveCursor ? scrollOpts.x : undefined,
-            y: scrollOpts.moveCursor ? scrollOpts.y : undefined,
+            x: scrollOpts.moveCursor ? sx : undefined,
+            y: scrollOpts.moveCursor ? sy : undefined,
             dx: scrollOpts.dx,
             dy: scrollOpts.dy,
-            moveCursor: scrollOpts.moveCursor
+            moveCursor: scrollOpts.moveCursor,
+            clamped: scrollClampMeta ? !!scrollClampMeta.clamped : undefined,
+            rawX: scrollClampMeta && scrollClampMeta.clamped ? scrollClampMeta.rawX : undefined,
+            rawY: scrollClampMeta && scrollClampMeta.clamped ? scrollClampMeta.rawY : undefined,
+            screenBounds: scrollClampMeta && scrollClampMeta.screenBounds ? scrollClampMeta.screenBounds : undefined
           },
           metaBase
         )
@@ -2416,9 +2464,30 @@ async function runLinuxDesktopUiAction(type, opts = {}) {
       if (!dragOpts.ok) {
         return Object.assign({ type, ok: false, code: dragOpts.code, error: dragOpts.error }, metaBase);
       }
-      const built = buildLinuxDesktopMouseCommand("drag", dragOpts.x, dragOpts.y, engine, bin, {
-        toX: dragOpts.toX,
-        toY: dragOpts.toY,
+      const dragClamp = clampDesktopMouseActionCoords(
+        { x: dragOpts.x, y: dragOpts.y, toX: dragOpts.toX, toY: dragOpts.toY },
+        opts
+      );
+      if (!dragClamp.ok) {
+        return Object.assign(
+          { type: "drag", ok: false, code: dragClamp.code, error: dragClamp.error },
+          metaBase,
+          {
+            x: dragClamp.x,
+            y: dragClamp.y,
+            toX: dragClamp.toX,
+            toY: dragClamp.toY,
+            rawX: dragClamp.rawX,
+            rawY: dragClamp.rawY,
+            rawToX: dragClamp.rawToX,
+            rawToY: dragClamp.rawToY,
+            screenBounds: dragClamp.screenBounds || null
+          }
+        );
+      }
+      const built = buildLinuxDesktopMouseCommand("drag", dragClamp.x, dragClamp.y, engine, bin, {
+        toX: dragClamp.toX,
+        toY: dragClamp.toY,
         button: dragOpts.button,
         steps: dragOpts.steps
       });
@@ -2428,12 +2497,18 @@ async function runLinuxDesktopUiAction(type, opts = {}) {
         Object.assign(
           {
             type: "drag",
-            x: dragOpts.x,
-            y: dragOpts.y,
-            toX: dragOpts.toX,
-            toY: dragOpts.toY,
+            x: dragClamp.x,
+            y: dragClamp.y,
+            toX: dragClamp.toX,
+            toY: dragClamp.toY,
             button: dragOpts.button,
-            steps: dragOpts.steps
+            steps: dragOpts.steps,
+            clamped: !!dragClamp.clamped,
+            rawX: dragClamp.clamped ? dragClamp.rawX : undefined,
+            rawY: dragClamp.clamped ? dragClamp.rawY : undefined,
+            rawToX: dragClamp.clamped ? dragClamp.rawToX : undefined,
+            rawToY: dragClamp.clamped ? dragClamp.rawToY : undefined,
+            screenBounds: dragClamp.screenBounds || undefined
           },
           metaBase
         )
@@ -2443,8 +2518,25 @@ async function runLinuxDesktopUiAction(type, opts = {}) {
     if (!clickOpts.ok) {
       return Object.assign({ type, ok: false, code: clickOpts.code, error: clickOpts.error }, metaBase);
     }
-    const x = Math.max(0, Math.round(Number(opts.x) || 0));
-    const y = Math.max(0, Math.round(Number(opts.y) || 0));
+    const clickClamp = clampDesktopMouseActionCoords(
+      { x: normalizeDesktopMouseCoord(opts.x, 0), y: normalizeDesktopMouseCoord(opts.y, 0) },
+      opts
+    );
+    if (!clickClamp.ok) {
+      return Object.assign(
+        { type: clickOpts.type === "moveMouse" ? "moveMouse" : type, ok: false, code: clickClamp.code, error: clickClamp.error },
+        metaBase,
+        {
+          x: clickClamp.x,
+          y: clickClamp.y,
+          rawX: clickClamp.rawX,
+          rawY: clickClamp.rawY,
+          screenBounds: clickClamp.screenBounds || null
+        }
+      );
+    }
+    const x = clickClamp.x;
+    const y = clickClamp.y;
     const built = buildLinuxDesktopMouseCommand(clickOpts.type, x, y, engine, bin, {
       button: clickOpts.button,
       clicks: clickOpts.clicks
@@ -2458,7 +2550,11 @@ async function runLinuxDesktopUiAction(type, opts = {}) {
           x,
           y,
           button: clickOpts.type === "click" ? clickOpts.button : undefined,
-          clicks: clickOpts.type === "click" ? clickOpts.clicks : undefined
+          clicks: clickOpts.type === "click" ? clickOpts.clicks : undefined,
+          clamped: !!clickClamp.clamped,
+          rawX: clickClamp.clamped ? clickClamp.rawX : undefined,
+          rawY: clickClamp.clamped ? clickClamp.rawY : undefined,
+          screenBounds: clickClamp.screenBounds || undefined
         },
         metaBase
       )
@@ -2577,8 +2673,25 @@ async function runWindowsDesktopUiAction(type, opts = {}) {
     if (!clickOpts.ok) {
       return { ok: false, type, code: clickOpts.code, error: clickOpts.error };
     }
-    const x = Math.max(0, Math.round(Number(opts.x) || 0));
-    const y = Math.max(0, Math.round(Number(opts.y) || 0));
+    const clickClamp = clampDesktopMouseActionCoords(
+      { x: normalizeDesktopMouseCoord(opts.x, 0), y: normalizeDesktopMouseCoord(opts.y, 0) },
+      opts
+    );
+    if (!clickClamp.ok) {
+      return {
+        ok: false,
+        type: clickOpts.type === "moveMouse" ? "moveMouse" : type,
+        code: clickClamp.code,
+        error: clickClamp.error,
+        x: clickClamp.x,
+        y: clickClamp.y,
+        rawX: clickClamp.rawX,
+        rawY: clickClamp.rawY,
+        screenBounds: clickClamp.screenBounds || null
+      };
+    }
+    const x = clickClamp.x;
+    const y = clickClamp.y;
     const ps = buildWindowsMousePowerShell(clickOpts.type, x, y, {
       button: clickOpts.button,
       clicks: clickOpts.clicks
@@ -2590,7 +2703,11 @@ async function runWindowsDesktopUiAction(type, opts = {}) {
         x,
         y,
         button: clickOpts.type === "click" ? clickOpts.button : undefined,
-        clicks: clickOpts.type === "click" ? clickOpts.clicks : undefined
+        clicks: clickOpts.type === "click" ? clickOpts.clicks : undefined,
+        clamped: !!clickClamp.clamped,
+        rawX: clickClamp.clamped ? clickClamp.rawX : undefined,
+        rawY: clickClamp.clamped ? clickClamp.rawY : undefined,
+        screenBounds: clickClamp.screenBounds || undefined
       },
       await runPowerShell(ps)
     );
@@ -2600,18 +2717,43 @@ async function runWindowsDesktopUiAction(type, opts = {}) {
     if (!scrollOpts.ok) {
       return { ok: false, type, code: scrollOpts.code, error: scrollOpts.error };
     }
-    const ps = buildWindowsMouseScrollPowerShell(scrollOpts.x, scrollOpts.y, scrollOpts.dx, scrollOpts.dy, {
+    let sx = scrollOpts.x;
+    let sy = scrollOpts.y;
+    let scrollClampMeta = null;
+    if (scrollOpts.moveCursor) {
+      scrollClampMeta = clampDesktopMouseActionCoords({ x: sx, y: sy }, opts);
+      if (!scrollClampMeta.ok) {
+        return {
+          ok: false,
+          type: "scroll",
+          code: scrollClampMeta.code,
+          error: scrollClampMeta.error,
+          x: scrollClampMeta.x,
+          y: scrollClampMeta.y,
+          rawX: scrollClampMeta.rawX,
+          rawY: scrollClampMeta.rawY,
+          screenBounds: scrollClampMeta.screenBounds || null
+        };
+      }
+      sx = scrollClampMeta.x;
+      sy = scrollClampMeta.y;
+    }
+    const ps = buildWindowsMouseScrollPowerShell(sx, sy, scrollOpts.dx, scrollOpts.dy, {
       moveCursor: scrollOpts.moveCursor
     });
     return Object.assign(
       {
         ok: true,
         type: "scroll",
-        x: scrollOpts.moveCursor ? scrollOpts.x : undefined,
-        y: scrollOpts.moveCursor ? scrollOpts.y : undefined,
+        x: scrollOpts.moveCursor ? sx : undefined,
+        y: scrollOpts.moveCursor ? sy : undefined,
         dx: scrollOpts.dx,
         dy: scrollOpts.dy,
-        moveCursor: scrollOpts.moveCursor
+        moveCursor: scrollOpts.moveCursor,
+        clamped: scrollClampMeta ? !!scrollClampMeta.clamped : undefined,
+        rawX: scrollClampMeta && scrollClampMeta.clamped ? scrollClampMeta.rawX : undefined,
+        rawY: scrollClampMeta && scrollClampMeta.clamped ? scrollClampMeta.rawY : undefined,
+        screenBounds: scrollClampMeta && scrollClampMeta.screenBounds ? scrollClampMeta.screenBounds : undefined
       },
       await runPowerShell(ps)
     );
@@ -2621,7 +2763,28 @@ async function runWindowsDesktopUiAction(type, opts = {}) {
     if (!dragOpts.ok) {
       return { ok: false, type, code: dragOpts.code, error: dragOpts.error };
     }
-    const ps = buildWindowsMouseDragPowerShell(dragOpts.x, dragOpts.y, dragOpts.toX, dragOpts.toY, {
+    const dragClamp = clampDesktopMouseActionCoords(
+      { x: dragOpts.x, y: dragOpts.y, toX: dragOpts.toX, toY: dragOpts.toY },
+      opts
+    );
+    if (!dragClamp.ok) {
+      return {
+        ok: false,
+        type: "drag",
+        code: dragClamp.code,
+        error: dragClamp.error,
+        x: dragClamp.x,
+        y: dragClamp.y,
+        toX: dragClamp.toX,
+        toY: dragClamp.toY,
+        rawX: dragClamp.rawX,
+        rawY: dragClamp.rawY,
+        rawToX: dragClamp.rawToX,
+        rawToY: dragClamp.rawToY,
+        screenBounds: dragClamp.screenBounds || null
+      };
+    }
+    const ps = buildWindowsMouseDragPowerShell(dragClamp.x, dragClamp.y, dragClamp.toX, dragClamp.toY, {
       button: dragOpts.button,
       steps: dragOpts.steps
     });
@@ -2629,12 +2792,18 @@ async function runWindowsDesktopUiAction(type, opts = {}) {
       {
         ok: true,
         type: "drag",
-        x: dragOpts.x,
-        y: dragOpts.y,
-        toX: dragOpts.toX,
-        toY: dragOpts.toY,
+        x: dragClamp.x,
+        y: dragClamp.y,
+        toX: dragClamp.toX,
+        toY: dragClamp.toY,
         button: dragOpts.button,
-        steps: dragOpts.steps
+        steps: dragOpts.steps,
+        clamped: !!dragClamp.clamped,
+        rawX: dragClamp.clamped ? dragClamp.rawX : undefined,
+        rawY: dragClamp.clamped ? dragClamp.rawY : undefined,
+        rawToX: dragClamp.clamped ? dragClamp.rawToX : undefined,
+        rawToY: dragClamp.clamped ? dragClamp.rawToY : undefined,
+        screenBounds: dragClamp.screenBounds || undefined
       },
       await runPowerShell(ps)
     );
@@ -2669,8 +2838,25 @@ async function runMacosDesktopUiAction(type, opts = {}) {
     if (!clickOpts.ok) {
       return { ok: false, type, code: clickOpts.code, error: clickOpts.error };
     }
-    const x = Math.max(0, Math.round(Number(opts.x) || 0));
-    const y = Math.max(0, Math.round(Number(opts.y) || 0));
+    const clickClamp = clampDesktopMouseActionCoords(
+      { x: normalizeDesktopMouseCoord(opts.x, 0), y: normalizeDesktopMouseCoord(opts.y, 0) },
+      opts
+    );
+    if (!clickClamp.ok) {
+      return {
+        ok: false,
+        type: clickOpts.type === "moveMouse" ? "moveMouse" : type,
+        code: clickClamp.code,
+        error: clickClamp.error,
+        x: clickClamp.x,
+        y: clickClamp.y,
+        rawX: clickClamp.rawX,
+        rawY: clickClamp.rawY,
+        screenBounds: clickClamp.screenBounds || null
+      };
+    }
+    const x = clickClamp.x;
+    const y = clickClamp.y;
     const script = buildMacosMouseJxaScript(clickOpts.type, x, y, {
       button: clickOpts.button,
       clicks: clickOpts.clicks
@@ -2683,6 +2869,10 @@ async function runMacosDesktopUiAction(type, opts = {}) {
       y,
       button: clickOpts.type === "click" ? clickOpts.button : undefined,
       clicks: clickOpts.type === "click" ? clickOpts.clicks : undefined,
+      clamped: !!clickClamp.clamped,
+      rawX: clickClamp.clamped ? clickClamp.rawX : undefined,
+      rawY: clickClamp.clamped ? clickClamp.rawY : undefined,
+      screenBounds: clickClamp.screenBounds || undefined,
       engine: "jxa-cgevent"
     });
   }
@@ -2691,18 +2881,43 @@ async function runMacosDesktopUiAction(type, opts = {}) {
     if (!scrollOpts.ok) {
       return { ok: false, type, code: scrollOpts.code, error: scrollOpts.error };
     }
-    const script = buildMacosMouseScrollJxaScript(scrollOpts.x, scrollOpts.y, scrollOpts.dx, scrollOpts.dy, {
+    let sx = scrollOpts.x;
+    let sy = scrollOpts.y;
+    let scrollClampMeta = null;
+    if (scrollOpts.moveCursor) {
+      scrollClampMeta = clampDesktopMouseActionCoords({ x: sx, y: sy }, opts);
+      if (!scrollClampMeta.ok) {
+        return {
+          ok: false,
+          type: "scroll",
+          code: scrollClampMeta.code,
+          error: scrollClampMeta.error,
+          x: scrollClampMeta.x,
+          y: scrollClampMeta.y,
+          rawX: scrollClampMeta.rawX,
+          rawY: scrollClampMeta.rawY,
+          screenBounds: scrollClampMeta.screenBounds || null
+        };
+      }
+      sx = scrollClampMeta.x;
+      sy = scrollClampMeta.y;
+    }
+    const script = buildMacosMouseScrollJxaScript(sx, sy, scrollOpts.dx, scrollOpts.dy, {
       moveCursor: scrollOpts.moveCursor
     });
     const cmd = buildMacosOsascriptCommand(script, "JavaScript");
     const result = await trackedExec(cmd, { timeout, __stdoutLimit: 4000, __stderrLimit: 4000 });
     return summarizeMacosDesktopUiResult(result, {
       type: "scroll",
-      x: scrollOpts.moveCursor ? scrollOpts.x : undefined,
-      y: scrollOpts.moveCursor ? scrollOpts.y : undefined,
+      x: scrollOpts.moveCursor ? sx : undefined,
+      y: scrollOpts.moveCursor ? sy : undefined,
       dx: scrollOpts.dx,
       dy: scrollOpts.dy,
       moveCursor: scrollOpts.moveCursor,
+      clamped: scrollClampMeta ? !!scrollClampMeta.clamped : undefined,
+      rawX: scrollClampMeta && scrollClampMeta.clamped ? scrollClampMeta.rawX : undefined,
+      rawY: scrollClampMeta && scrollClampMeta.clamped ? scrollClampMeta.rawY : undefined,
+      screenBounds: scrollClampMeta && scrollClampMeta.screenBounds ? scrollClampMeta.screenBounds : undefined,
       engine: "jxa-cgevent"
     });
   }
@@ -2711,7 +2926,28 @@ async function runMacosDesktopUiAction(type, opts = {}) {
     if (!dragOpts.ok) {
       return { ok: false, type, code: dragOpts.code, error: dragOpts.error };
     }
-    const script = buildMacosMouseDragJxaScript(dragOpts.x, dragOpts.y, dragOpts.toX, dragOpts.toY, {
+    const dragClamp = clampDesktopMouseActionCoords(
+      { x: dragOpts.x, y: dragOpts.y, toX: dragOpts.toX, toY: dragOpts.toY },
+      opts
+    );
+    if (!dragClamp.ok) {
+      return {
+        ok: false,
+        type: "drag",
+        code: dragClamp.code,
+        error: dragClamp.error,
+        x: dragClamp.x,
+        y: dragClamp.y,
+        toX: dragClamp.toX,
+        toY: dragClamp.toY,
+        rawX: dragClamp.rawX,
+        rawY: dragClamp.rawY,
+        rawToX: dragClamp.rawToX,
+        rawToY: dragClamp.rawToY,
+        screenBounds: dragClamp.screenBounds || null
+      };
+    }
+    const script = buildMacosMouseDragJxaScript(dragClamp.x, dragClamp.y, dragClamp.toX, dragClamp.toY, {
       button: dragOpts.button,
       steps: dragOpts.steps
     });
@@ -2719,12 +2955,18 @@ async function runMacosDesktopUiAction(type, opts = {}) {
     const result = await trackedExec(cmd, { timeout, __stdoutLimit: 4000, __stderrLimit: 4000 });
     return summarizeMacosDesktopUiResult(result, {
       type: "drag",
-      x: dragOpts.x,
-      y: dragOpts.y,
-      toX: dragOpts.toX,
-      toY: dragOpts.toY,
+      x: dragClamp.x,
+      y: dragClamp.y,
+      toX: dragClamp.toX,
+      toY: dragClamp.toY,
       button: dragOpts.button,
       steps: dragOpts.steps,
+      clamped: !!dragClamp.clamped,
+      rawX: dragClamp.clamped ? dragClamp.rawX : undefined,
+      rawY: dragClamp.clamped ? dragClamp.rawY : undefined,
+      rawToX: dragClamp.clamped ? dragClamp.rawToX : undefined,
+      rawToY: dragClamp.clamped ? dragClamp.rawToY : undefined,
+      screenBounds: dragClamp.screenBounds || undefined,
       engine: "jxa-cgevent"
     });
   }
@@ -3484,7 +3726,7 @@ const ORACLE_BUILTIN_MCP_TOOLS = [
   { name: "git_commit", description: "Commit git (Full Access; stagedOnly omite add -A; amend=true → --amend; noEdit con amend; AMEND_PUBLISHED si HEAD ya esta en upstream (usa forceAmend solo con OK del usuario); errores tipados NO_STAGED/AMEND_NOOP/AMEND_PUBLISHED/NOTHING_TO_COMMIT; sin push)", server: "oracle-builtin" },
   { name: "git_stash", description: "git stash list/show/push/pop/apply/drop/branch/rename (mutaciones: Full Access; apply/pop restoreIndex=--index; branch=stash branch; rename=store+drop; sin push remoto)", server: "oracle-builtin" },
   { name: "cancel_exec", description: "Cancelar comandos locales en curso", server: "oracle-builtin" },
-  { name: "desktop_action", description: "Control de escritorio (Full Access; openPath/openUrl/wait + restartYdotoold(confirm:true, optional timeoutMs/socketWaitMs 0-15000 + intervalMs/pollIntervalMs 50-2000 + maxAttempts/socketWaitMaxAttempts 0-40 (0=auto)) + enableYdotoold(confirm:true, inactive/not-enabled, optional timeoutMs/socketWaitMs + intervalMs + maxAttempts) Linux systemd --user + moveMouse/click/doubleClick/rightClick/middleClick (button left|right|middle + clicks 1-3) /scroll (dy/dx or direction up|down|left|right + amount; optional x,y) /drag|dragTo (from x,y + toX,toY or dx,dy; button; optional steps 1-40) /typeText/hotkey en Windows/macOS/Linux(xdotool X11/XWayland; wtype/ydotool en Wayland; ydotool también moveMouse/click/scroll/drag); clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx Windows UIA + macOS AX; menuAx nested path via ExpandCollapse/AX; macOS requiere Accessibility; Linux mouse: xdotool+DISPLAY o ydotool+ydotoold; teclado Wayland: wtype/ydotool)", server: "oracle-builtin" },
+  { name: "desktop_action", description: "Control de escritorio (Full Access; openPath/openUrl/wait + restartYdotoold(confirm:true, optional timeoutMs/socketWaitMs 0-15000 + intervalMs/pollIntervalMs 50-2000 + maxAttempts/socketWaitMaxAttempts 0-40 (0=auto)) + enableYdotoold(confirm:true, inactive/not-enabled, optional timeoutMs/socketWaitMs + intervalMs + maxAttempts) Linux systemd --user + moveMouse/click/doubleClick/rightClick/middleClick (button left|right|middle + clicks 1-3) /scroll (dy/dx or direction up|down|left|right + amount; optional x,y) /drag|dragTo (from x,y + toX,toY or dx,dy; button; optional steps 1-40) /typeText/hotkey en Windows/macOS/Linux(xdotool X11/XWayland; wtype/ydotool en Wayland; ydotool también moveMouse/click/scroll/drag); coords usan escritorio virtual multi-monitor (pueden ser negativas; clamp a envInfo.screenBounds; screenClamp reject|off); clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx Windows UIA + macOS AX; menuAx nested path via ExpandCollapse/AX; macOS requiere Accessibility; Linux mouse: xdotool+DISPLAY o ydotool+ydotoold; teclado Wayland: wtype/ydotool)", server: "oracle-builtin" },
   { name: "open_preview", description: "Servir carpeta estatica y abrir navegador", server: "oracle-builtin" },
   { name: "http_request", description: "HTTP GET/POST generico con timeout + cancel (Stop)", server: "oracle-builtin" },
   { name: "download_file", description: "Descargar URL al workspace (Full Access)", server: "oracle-builtin" },
@@ -3545,7 +3787,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.84",
+          version: "2.9.85",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -3914,7 +4156,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.84",
+      version: "2.9.85",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,
@@ -4277,6 +4519,7 @@ ipcMain.handle("system:envInfo", async () => {
     run(process.platform === "win32" ? "python --version" : "python3 --version"),
     run("git --version")
   ]);
+  const screenBounds = probeDesktopScreenBounds();
   return {
     platform: process.platform,
     arch: process.arch,
@@ -4286,6 +4529,8 @@ ipcMain.handle("system:envInfo", async () => {
     fullAccess,
     node, npm, python, git,
     versions: process.versions,
+    screenBounds: screenBounds && screenBounds.ok ? screenBounds : null,
+    screenBoundsSummary: screenBounds && screenBounds.ok ? (screenBounds.summary || "") : "",
     displayServer: display.sessionType,
     wayland: !!display.wayland,
     x11: !!display.x11,

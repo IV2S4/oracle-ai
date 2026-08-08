@@ -153,6 +153,14 @@ if (!/resolveDesktopMouseClickOptions/.test(main) || !/buildWindowsMousePowerShe
   console.error("MISSING desktop mouse button/doubleClick/rightClick/middleClick/scroll wiring in main.js");
   failed += 1;
 }
+if (!/function\s+summarizeDesktopScreenBounds\s*\(/.test(desktopHelpers) || !/function\s+clampDesktopMousePoint\s*\(/.test(desktopHelpers) || !/function\s+applyDesktopMouseScreenClamp\s*\(/.test(desktopHelpers) || !/function\s+resolveDesktopMouseScreenClampMode\s*\(/.test(desktopHelpers) || !/OUT_OF_SCREEN/.test(desktopHelpers)) {
+  console.error("MISSING multi-monitor screen bounds clamp helpers in lib/desktop-helpers.js");
+  failed += 1;
+}
+if (!/function\s+probeDesktopScreenBounds\s*\(/.test(main) || !/function\s+clampDesktopMouseActionCoords\s*\(/.test(main) || !/applyDesktopMouseScreenClamp/.test(main) || !/screenBounds/.test(main) || !/screenBoundsSummary/.test(main) || !/screenClamp/.test(main)) {
+  console.error("MISSING probeDesktopScreenBounds / clampDesktopMouseActionCoords / envInfo.screenBounds wiring in main.js");
+  failed += 1;
+}
 if (!/linuxUi/.test(main) || !/xdotoolReady/.test(main) || !/wtypeReady/.test(main) || !/ydotoolReady/.test(main) || !/linux-desktop-ui/.test(desktopHelpers)) {
   console.error("MISSING envInfo linuxUi / xdotoolReady / wtypeReady / ydotoolReady / linux-desktop-ui guidance wiring");
   failed += 1;

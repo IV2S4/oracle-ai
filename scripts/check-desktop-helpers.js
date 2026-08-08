@@ -67,6 +67,12 @@ const {
   DESKTOP_MOUSE_SCROLL_WHEEL_DELTA,
   DESKTOP_MOUSE_DRAG_STEPS_MAX,
   DESKTOP_MOUSE_DRAG_STEPS_DEFAULT,
+  normalizeDesktopMouseCoord,
+  resolveDesktopMouseScreenClampMode,
+  formatDesktopScreenBoundsSummary,
+  summarizeDesktopScreenBounds,
+  clampDesktopMousePoint,
+  applyDesktopMouseScreenClamp,
   normalizeDesktopMouseButton,
   normalizeDesktopMouseClickCount,
   resolveDesktopMouseClickOptions,
@@ -917,6 +923,81 @@ check("resolveDesktopMouseDragOptions + builders", () => {
   assert.strictEqual(routedY.engine, "ydotool");
   assert.match(routedY.command, /click 0x40/);
   assert.match(routedY.command, /click 0x80$/);
+  // Multi-monitor: negative from/to + relative dx left of primary.
+  const neg = resolveDesktopMouseDragOptions("drag", { x: -100, y: 50, toX: -20, toY: 60 });
+  assert.strictEqual(neg.ok, true);
+  assert.strictEqual(neg.x, -100);
+  assert.strictEqual(neg.toX, -20);
+  const relLeft = resolveDesktopMouseDragOptions("dragTo", { fromX: -10, fromY: 5, dx: -30, dy: 0 });
+  assert.strictEqual(relLeft.ok, true);
+  assert.strictEqual(relLeft.toX, -40);
+  assert.strictEqual(relLeft.toY, 5);
+});
+
+check("multi-monitor screen bounds clamp / reject / off", () => {
+  assert.strictEqual(normalizeDesktopMouseCoord(-12.4), -12);
+  assert.strictEqual(resolveDesktopMouseScreenClampMode({}), "clamp");
+  assert.strictEqual(resolveDesktopMouseScreenClampMode({ screenClamp: "reject" }), "reject");
+  assert.strictEqual(resolveDesktopMouseScreenClampMode({ screenClamp: false }), "off");
+  assert.strictEqual(resolveDesktopMouseScreenClampMode({ clamp: "off" }), "off");
+  const empty = summarizeDesktopScreenBounds([]);
+  assert.strictEqual(empty.ok, false);
+  assert.strictEqual(empty.code, "NO_DISPLAYS");
+  const bounds = summarizeDesktopScreenBounds(
+    [
+      { id: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 } },
+      { id: 2, bounds: { x: -1920, y: 100, width: 1920, height: 1080 } }
+    ],
+    { primaryId: 1 }
+  );
+  assert.strictEqual(bounds.ok, true);
+  assert.strictEqual(bounds.minX, -1920);
+  assert.strictEqual(bounds.minY, 0);
+  assert.strictEqual(bounds.maxX, 1919);
+  assert.strictEqual(bounds.maxY, 1179);
+  assert.strictEqual(bounds.displayCount, 2);
+  assert.strictEqual(bounds.width, 3840);
+  assert.match(bounds.summary, /2 displays/);
+  assert.match(formatDesktopScreenBoundsSummary(bounds), /3840×1180/);
+  const leftMon = clampDesktopMousePoint(-100, 150, bounds);
+  assert.strictEqual(leftMon.ok, true);
+  assert.strictEqual(leftMon.x, -100);
+  assert.strictEqual(leftMon.clamped, false);
+  const far = clampDesktopMousePoint(-5000, 50, bounds);
+  assert.strictEqual(far.ok, true);
+  assert.strictEqual(far.x, -1920);
+  assert.strictEqual(far.clamped, true);
+  const rej = clampDesktopMousePoint(-5000, 50, bounds, { mode: "reject" });
+  assert.strictEqual(rej.ok, false);
+  assert.strictEqual(rej.code, "OUT_OF_SCREEN");
+  const off = clampDesktopMousePoint(-5000, 50, bounds, { mode: "off" });
+  assert.strictEqual(off.ok, true);
+  assert.strictEqual(off.x, -5000);
+  assert.strictEqual(off.outOfBounds, true);
+  const legacy = clampDesktopMousePoint(-5, 10, null, { mode: "clamp" });
+  assert.strictEqual(legacy.x, 0);
+  assert.strictEqual(legacy.clamped, true);
+  const dragClamp = applyDesktopMouseScreenClamp(
+    { x: -5000, y: 10, toX: 5000, toY: 2000 },
+    bounds,
+    { screenClamp: "clamp" }
+  );
+  assert.strictEqual(dragClamp.ok, true);
+  assert.strictEqual(dragClamp.x, -1920);
+  assert.strictEqual(dragClamp.toX, 1919);
+  assert.strictEqual(dragClamp.toY, 1179);
+  assert.strictEqual(dragClamp.clamped, true);
+  const dragReject = applyDesktopMouseScreenClamp(
+    { x: -5000, y: 10, toX: 100, toY: 100 },
+    bounds,
+    { screenClamp: "reject" }
+  );
+  assert.strictEqual(dragReject.ok, false);
+  assert.strictEqual(dragReject.code, "OUT_OF_SCREEN");
+  const scrollNeg = resolveDesktopMouseScrollOptions("scroll", { dy: 2, x: -50, y: 20 });
+  assert.strictEqual(scrollNeg.ok, true);
+  assert.strictEqual(scrollNeg.x, -50);
+  assert.strictEqual(scrollNeg.moveCursor, true);
 });
 
 check("buildLinuxXdotool mouse/type/hotkey commands", () => {
