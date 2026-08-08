@@ -34,6 +34,9 @@ const {
   parseMacosAxToggleState,
   formatMacosAxMenuPath,
   normalizeMacosAxMenuPath,
+  normalizeMacosAxMatchMode,
+  resolveMacosAxNamedFilter,
+  formatMacosAxQueryLabel,
   resolveMacosAxQuery,
   buildMacosAxScript,
   parseMacosAxScriptOutput,
@@ -3825,10 +3828,35 @@ check("normalizeMacosAxMode + sanitizeMacosAxValue + parseMacosAxToggleState", (
   assert.strictEqual(parseMacosAxToggleState("maybe").ok, false);
 });
 
+check("normalizeMacosAxMatchMode + named filter + query label", () => {
+  assert.strictEqual(normalizeMacosAxMatchMode("exact"), "exact");
+  assert.strictEqual(normalizeMacosAxMatchMode("equals"), "exact");
+  assert.strictEqual(normalizeMacosAxMatchMode("startsWith"), "startsWith");
+  assert.strictEqual(normalizeMacosAxMatchMode("prefix"), "startsWith");
+  assert.strictEqual(normalizeMacosAxMatchMode("ends-with"), "endsWith");
+  assert.strictEqual(normalizeMacosAxMatchMode("suffix"), "endsWith");
+  assert.strictEqual(normalizeMacosAxMatchMode("contains"), "contains");
+  assert.strictEqual(normalizeMacosAxMatchMode("nope"), "contains");
+  assert.strictEqual(resolveMacosAxNamedFilter({ named: true }), true);
+  assert.strictEqual(resolveMacosAxNamedFilter({ hasName: 1 }), true);
+  assert.strictEqual(resolveMacosAxNamedFilter({}), false);
+  assert.strictEqual(
+    formatMacosAxQueryLabel({ role: "AXButton", title: "Save", match: "startsWith", named: true, process: "TextEdit", index: 2 }),
+    'role=AXButton title="Save" match=startsWith named process=TextEdit index=2'
+  );
+});
+
 check("resolveMacosAxQuery requires role or title and accepts aliases", () => {
   const bad = resolveMacosAxQuery({});
   assert.strictEqual(bad.ok, false);
   assert.strictEqual(bad.code, "BAD_AX_QUERY");
+  const browse = resolveMacosAxQuery({ action: "listAx", process: "TextEdit", named: true, limit: 10 });
+  assert.strictEqual(browse.ok, true);
+  assert.strictEqual(browse.mode, "list");
+  assert.strictEqual(browse.role, "");
+  assert.strictEqual(browse.title, "");
+  assert.strictEqual(browse.named, true);
+  assert.strictEqual(browse.process, "TextEdit");
   const q = resolveMacosAxQuery({ action: "listAx", role: "button", name: "Save", process: "TextEdit", index: 1 });
   assert.strictEqual(q.ok, true);
   assert.strictEqual(q.mode, "list");
@@ -3837,9 +3865,15 @@ check("resolveMacosAxQuery requires role or title and accepts aliases", () => {
   assert.strictEqual(q.process, "TextEdit");
   assert.strictEqual(q.index, 1);
   assert.strictEqual(q.match, "contains");
+  assert.strictEqual(q.named, false);
   const exact = resolveMacosAxQuery({ title: "OK", match: "exact" });
   assert.strictEqual(exact.ok, true);
   assert.strictEqual(exact.match, "exact");
+  const prefix = resolveMacosAxQuery({ title: "Sav", match: "startsWith", named: true });
+  assert.strictEqual(prefix.match, "startsWith");
+  assert.strictEqual(prefix.named, true);
+  const suffix = resolveMacosAxQuery({ title: "ve", matchMode: "endsWith" });
+  assert.strictEqual(suffix.match, "endsWith");
   assert.strictEqual(resolveMacosAxQuery({ role: "nope", title: "x" }).code, "BAD_AX_ROLE");
   assert.strictEqual(resolveMacosAxQuery({ title: "x", index: -1 }).code, "BAD_AX_INDEX");
   const focus = resolveMacosAxQuery({ action: "focusAx", role: "textfield", title: "Name" });
@@ -3942,6 +3976,24 @@ check("buildMacosAxScript emits System Events AX search + click/list/focus/setva
   const list = buildMacosAxScript("list", { role: "AXButton", title: "OK", limit: 5 });
   assert.match(list, /set axAction to "list"/);
   assert.match(list, /AX_DONE/);
+  const prefix = buildMacosAxScript("list", {
+    role: "AXButton",
+    title: "Sav",
+    match: "startsWith",
+    named: true,
+    limit: 8
+  });
+  assert.match(prefix, /set matchMode to "startsWith"/);
+  assert.match(prefix, /set requireNamed to true/);
+  assert.match(prefix, /starts with matchTitle/);
+  assert.match(prefix, /requireNamed/);
+  const suffix = buildMacosAxScript("click", { title: "Save", match: "endsWith" });
+  assert.match(suffix, /set matchMode to "endsWith"/);
+  assert.match(suffix, /ends with matchTitle/);
+  const browse = buildMacosAxScript("list", { process: "TextEdit", named: true, limit: 12 });
+  assert.match(browse, /set matchRole to ""/);
+  assert.match(browse, /set matchTitle to ""/);
+  assert.match(browse, /set requireNamed to true/);
   const focus = buildMacosAxScript("focus", { role: "AXTextField", title: "Name" });
   assert.match(focus, /set axAction to "focus"/);
   assert.match(focus, /set focused of target to true/);
@@ -4083,10 +4135,32 @@ check("parseMacosAxScriptOutput + summarizeMacosAxResult", () => {
   assert.strictEqual(menuNestedOk.item, "PDF");
   const missing = summarizeMacosAxResult(
     { code: 1, stdout: "", stderr: "execution error: AX_NOT_FOUND (-2700)" },
-    { type: "clickAx" }
+    { type: "clickAx", role: "AXButton", title: "Save", match: "startsWith", process: "TextEdit" }
   );
   assert.strictEqual(missing.ok, false);
   assert.strictEqual(missing.code, "AX_NOT_FOUND");
+  assert.match(missing.error, /role=AXButton/);
+  assert.match(missing.error, /match=startsWith/);
+  assert.match(missing.error, /listAx/);
+  assert.match(missing.query, /role=AXButton/);
+  const oob = summarizeMacosAxResult(
+    {
+      code: 1,
+      stdout: "AX_HIT\t0\tAXButton\tSave\t\nAX_HIT\t1\tAXButton\tCancel\t\nAX_DONE\t2\n",
+      stderr: "execution error: AX_INDEX_OOB (-2700)"
+    },
+    { type: "clickAx", role: "AXButton", title: "S", index: 5 }
+  );
+  assert.strictEqual(oob.ok, false);
+  assert.strictEqual(oob.code, "AX_INDEX_OOB");
+  assert.strictEqual(oob.total, 2);
+  assert.strictEqual(oob.hits.length, 2);
+  assert.match(oob.error, /total=2/);
+  assert.match(oob.error, /index=5/);
+  assert.strictEqual(
+    describeMacosAxFailure("AX_NOT_FOUND", "x", { role: "AXButton", named: true }).includes("named"),
+    true
+  );
   const setFail = summarizeMacosAxResult(
     { code: 1, stdout: "", stderr: 'execution error: AX_SET_VALUE_FAILED (-2700)' },
     { type: "setValueAx" }
@@ -4206,6 +4280,41 @@ check("Windows UIA role map + query + script protocol for click/list/focus/setVa
   const listScript = buildWindowsUiaScript("list", listQ);
   assert.match(listScript, /\$action='list'/);
   assert.match(listScript, /if\(\$action -eq 'list'\)\{Oracle-UiaEmit 'AX_DONE'/);
+  const prefixQ = resolveWindowsUiaQuery({
+    action: "listAx",
+    role: "button",
+    title: "Sav",
+    match: "startsWith",
+    named: true,
+    limit: 8
+  });
+  assert.strictEqual(prefixQ.match, "startsWith");
+  assert.strictEqual(prefixQ.named, true);
+  const prefixScript = buildWindowsUiaScript("list", prefixQ);
+  assert.match(prefixScript, /\$matchMode='startsWith'/);
+  assert.match(prefixScript, /\$requireNamed=\$true/);
+  assert.match(prefixScript, /Oracle-UiaTitleMatch/);
+  assert.match(prefixScript, /StartsWith/);
+  const suffixScript = buildWindowsUiaScript("click", resolveWindowsUiaQuery({
+    action: "clickAx",
+    title: "OK",
+    match: "endsWith"
+  }));
+  assert.match(suffixScript, /\$matchMode='endsWith'/);
+  assert.match(suffixScript, /EndsWith/);
+  const browseQ = resolveWindowsUiaQuery({ action: "listAx", process: "notepad", named: true });
+  assert.strictEqual(browseQ.ok, true);
+  assert.strictEqual(browseQ.role, "");
+  assert.strictEqual(browseQ.named, true);
+  const browseScript = buildWindowsUiaScript("list", browseQ);
+  assert.match(browseScript, /\$wantTitle=''/);
+  assert.match(browseScript, /\$requireNamed=\$true/);
+  const menuPrefix = buildWindowsUiaMenuScript({
+    path: ["File", "Save"],
+    match: "startsWith"
+  });
+  assert.match(menuPrefix, /\$matchMode='startsWith'/);
+  assert.match(menuPrefix, /StartsWith/);
   const focusScript = buildWindowsUiaScript("focus", focusQ);
   assert.match(focusScript, /SetFocus/);
   assert.match(focusScript, /AX_FOCUSED/);
@@ -4341,10 +4450,25 @@ check("Windows UIA role map + query + script protocol for click/list/focus/setVa
   assert.strictEqual(listed.hits.length, 2);
   const missing = summarizeWindowsUiaResult(
     { code: 1, stdout: "AX_ERROR\tAX_NOT_FOUND\n", stderr: "" },
-    { type: "clickAx" }
+    { type: "clickAx", role: "AXButton", title: "Save", match: "startsWith", named: true, process: "notepad" }
   );
   assert.strictEqual(missing.ok, false);
   assert.strictEqual(missing.code, "AX_NOT_FOUND");
+  assert.match(missing.error, /role=AXButton/);
+  assert.match(missing.error, /match=startsWith/);
+  assert.match(missing.error, /named/);
+  assert.match(missing.query, /process=notepad/);
+  const oobUia = summarizeWindowsUiaResult(
+    {
+      code: 1,
+      stdout: "AX_HIT\t0\tButton\tSave\t\nAX_HIT\t1\tButton\tCancel\t\nAX_ERROR\tAX_INDEX_OOB\n",
+      stderr: ""
+    },
+    { type: "clickAx", role: "AXButton", title: "S", index: 9 }
+  );
+  assert.strictEqual(oobUia.code, "AX_INDEX_OOB");
+  assert.strictEqual(oobUia.hits.length, 2);
+  assert.match(oobUia.error, /index=9/);
   const canceled = summarizeWindowsUiaResult({ canceled: true, code: 130 }, { type: "listAx" });
   assert.strictEqual(canceled.code, "CANCELED");
   assert.match(canceled.error, /Windows UIA/);
