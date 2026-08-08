@@ -192,8 +192,12 @@ const {
   DESKTOP_HOTKEY_SEQUENCE_STEP_GAP_MS_DEFAULT,
   DESKTOP_HOTKEY_SEQUENCE_STEP_GAP_MS_MAX,
   normalizeDesktopHotkeySequenceStepGapMs,
+  normalizeDesktopHotkeySequenceStepGapPreference,
+  formatDesktopHotkeySequenceStepGapLabel,
   hasExplicitDesktopHotkeySequenceStepGap,
   resolveDesktopHotkeySequenceStepGapMs,
+  applyDesktopHotkeySequenceStepGapDefault,
+  summarizeDesktopHotkeySequenceStepGapPreference,
   splitDesktopHotkeyKeysString,
   hasDesktopHotkeySequence,
   resolveDesktopHotkeyThenTypeText,
@@ -2105,6 +2109,26 @@ check("hotkey chord sequence / chord-then-type helpers", () => {
   assert.strictEqual(hasExplicitDesktopHotkeySequenceStepGap({ betweenMs: 100 }), true);
   assert.strictEqual(resolveDesktopHotkeySequenceStepGapMs({ stepGap: 200 }), 200);
   assert.strictEqual(resolveDesktopHotkeySequenceStepGapMs({}), 50);
+  assert.strictEqual(normalizeDesktopHotkeySequenceStepGapPreference(undefined), 50);
+  assert.strictEqual(normalizeDesktopHotkeySequenceStepGapPreference(0), 0);
+  assert.strictEqual(normalizeDesktopHotkeySequenceStepGapPreference("100"), 100);
+  assert.strictEqual(normalizeDesktopHotkeySequenceStepGapPreference(9999), 2000);
+  assert.strictEqual(formatDesktopHotkeySequenceStepGapLabel(0), "0ms (back-to-back)");
+  assert.strictEqual(formatDesktopHotkeySequenceStepGapLabel(50), "50ms step gap");
+  const appliedSeqGap = applyDesktopHotkeySequenceStepGapDefault({ action: "hotkey", keys: ["^a", "^c"] }, 100);
+  assert.strictEqual(appliedSeqGap.stepGap, 100);
+  const keepSeqGap = applyDesktopHotkeySequenceStepGapDefault({ action: "hotkey", keys: ["^a", "^c"], stepGap: 0 }, 200);
+  assert.strictEqual(keepSeqGap.stepGap, 0);
+  const clickNoSeqGap = applyDesktopHotkeySequenceStepGapDefault({ action: "click", x: 1, y: 2 }, 100);
+  assert.strictEqual(clickNoSeqGap.stepGap, undefined);
+  const viaArgSeqGap = applyDesktopHotkeySequenceStepGapDefault({ keys: ["^a", "^c"] }, 200, "hotkey");
+  assert.strictEqual(viaArgSeqGap.stepGap, 200);
+  const sumSeqGap = summarizeDesktopHotkeySequenceStepGapPreference("100");
+  assert.strictEqual(sumSeqGap.ok, true);
+  assert.strictEqual(sumSeqGap.desktopHotkeySequenceStepGapMs, 100);
+  assert.strictEqual(sumSeqGap.desktopHotkeySequenceStepGapMsDefault, 50);
+  const appliedThenResolve = applyDesktopHotkeySequenceStepGapDefault({ action: "hotkey", keys: ["^a", "^c"] }, 200);
+  assert.strictEqual(resolveDesktopHotkeySequenceStepGapMs(appliedThenResolve), 200);
   assert.deepStrictEqual(splitDesktopHotkeyKeysString("^a → ^c"), ["^a", "^c"]);
   assert.deepStrictEqual(splitDesktopHotkeyKeysString("ctrl+a -> ctrl+c"), ["ctrl+a", "ctrl+c"]);
   assert.deepStrictEqual(splitDesktopHotkeyKeysString("^a then ^c"), ["^a", "^c"]);

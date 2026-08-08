@@ -107,6 +107,10 @@ const {
   applyDesktopHotkeyTimesGapDefault,
   summarizeDesktopHotkeyTimesGapPreference,
   resolveDesktopHotkeyTimesGapMs,
+  DESKTOP_HOTKEY_SEQUENCE_STEP_GAP_MS_DEFAULT,
+  normalizeDesktopHotkeySequenceStepGapPreference,
+  applyDesktopHotkeySequenceStepGapDefault,
+  summarizeDesktopHotkeySequenceStepGapPreference,
   hasDesktopHotkeySequence,
   buildLinuxDesktopHotkeySequenceCommand,
   buildWindowsHotkeySequencePowerShell,
@@ -316,6 +320,12 @@ let desktopHotkeyHoldPreference = DESKTOP_HOTKEY_HOLD_MS_DEFAULT;
  */
 let desktopHotkeyTimesPreference = DESKTOP_HOTKEY_TIMES_DEFAULT;
 let desktopHotkeyTimesGapPreference = DESKTOP_HOTKEY_TIMES_GAP_MS_DEFAULT;
+/**
+ * Live Settings → Active displays hotkey sequence step-gap preference (0..2000 ms; factory 50).
+ * Synced from the renderer so MCP desktop_action / IPC desktop:action share the agent default
+ * when stepGap / sequenceGap / between / betweenMs / stepGapMs are omitted on chord sequences.
+ */
+let desktopHotkeySequenceStepGapPreference = DESKTOP_HOTKEY_SEQUENCE_STEP_GAP_MS_DEFAULT;
 /**
  * Live Settings → Accessibility ydotool socket-wait prefs (budget / interval / maxAttempts).
  * Synced from the renderer so MCP desktop_action restartYdotoold / enableYdotoold share
@@ -2502,6 +2512,16 @@ ipcMain.handle("desktop:getHotkeyTimesGap", async () =>
   summarizeDesktopHotkeyTimesGapPreference(desktopHotkeyTimesGapPreference)
 );
 
+ipcMain.handle("desktop:setHotkeySequenceStepGap", async (_evt, gap) => {
+  const summary = summarizeDesktopHotkeySequenceStepGapPreference(gap);
+  desktopHotkeySequenceStepGapPreference = summary.desktopHotkeySequenceStepGapMs;
+  return summary;
+});
+
+ipcMain.handle("desktop:getHotkeySequenceStepGap", async () =>
+  summarizeDesktopHotkeySequenceStepGapPreference(desktopHotkeySequenceStepGapPreference)
+);
+
 ipcMain.handle("desktop:setYdotoolSocketWait", async (_evt, prefs) => {
   const summary = summarizeYdotoolSocketWaitPreference(prefs);
   ydotoolSocketWaitPreference = normalizeYdotoolSocketWaitPreference(summary);
@@ -2647,6 +2667,7 @@ async function runDesktopMouseKeyboardAction(type, opts = {}) {
   opts = applyDesktopHotkeyHoldDefault(opts, desktopHotkeyHoldPreference, type);
   opts = applyDesktopHotkeyTimesDefault(opts, desktopHotkeyTimesPreference, type);
   opts = applyDesktopHotkeyTimesGapDefault(opts, desktopHotkeyTimesGapPreference, type);
+  opts = applyDesktopHotkeySequenceStepGapDefault(opts, desktopHotkeySequenceStepGapPreference, type);
   if (
     type === "clickAx" ||
     type === "listAx" ||
@@ -4157,7 +4178,7 @@ const ORACLE_BUILTIN_MCP_TOOLS = [
   { name: "git_commit", description: "Commit git (Full Access; stagedOnly omite add -A; amend=true → --amend; noEdit con amend; AMEND_PUBLISHED si HEAD ya esta en upstream (usa forceAmend solo con OK del usuario); errores tipados NO_STAGED/AMEND_NOOP/AMEND_PUBLISHED/NOTHING_TO_COMMIT; sin push)", server: "oracle-builtin" },
   { name: "git_stash", description: "git stash list/show/push/pop/apply/drop/branch/rename (mutaciones: Full Access; apply/pop restoreIndex=--index; branch=stash branch; rename=store+drop; sin push remoto)", server: "oracle-builtin" },
   { name: "cancel_exec", description: "Cancelar comandos locales en curso", server: "oracle-builtin" },
-  { name: "desktop_action", description: "Control de escritorio (Full Access; openPath/openUrl/wait + restartYdotoold(confirm:true, optional timeoutMs/socketWaitMs 0-15000 + intervalMs/pollIntervalMs 50-2000 + maxAttempts/socketWaitMaxAttempts 0-40 (0=auto); omit → Settings live defaults envInfo.ydotoolSocketWaitMs/IntervalMs/MaxAttempts synced via desktop:setYdotoolSocketWait; explícito gana) + enableYdotoold(confirm:true, inactive/not-enabled, optional timeoutMs/socketWaitMs + intervalMs + maxAttempts; same Settings defaults) Linux systemd --user + moveMouse/click/doubleClick/rightClick/middleClick/backClick/forwardClick/touchClick/penClick (button left|right|middle|back|forward + clicks 1-3; aliases x1/x2/4/5; touch/pen→left, eraser/barrel→right; omit button → Settings live default envInfo.desktopMouseButton (factory envInfo.desktopMouseButtonDefault; MCP+IPC sync via desktop:setMouseButton; explícito + rightClick/middleClick/backClick/forwardClick/touchClick/penClick ganan); omit clicks/count/repeat/clickCount → Settings live default envInfo.desktopMouseClickCount (factory envInfo.desktopMouseClickCountDefault; MCP+IPC sync via desktop:setMouseClickCount; explícito + doubleClick ganan) /scroll (dy/dx or direction up|down|left|right + amount; optional x,y; omit amount/notches/ticks/count and dy/dx/delta* → Settings live default envInfo.desktopMouseScrollAmount (factory envInfo.desktopMouseScrollAmountDefault; MCP+IPC sync via desktop:setMouseScrollAmount; explícito gana; direction-only still uses Settings amount) /drag|dragTo (from x,y + toX,toY or dx,dy; button omit → same Settings default; omit steps/stepCount/segments → Settings live default envInfo.desktopMouseDragSteps (factory envInfo.desktopMouseDragStepsDefault; MCP+IPC sync via desktop:setMouseDragSteps; explícito gana; steps 1-40)) /typeText (omit delay/keyDelay/delayMs/typeDelay/perKeyDelay → Settings live default envInfo.desktopTypeTextDelay (factory envInfo.desktopTypeTextDelayDefault=12ms; MCP+IPC sync via desktop:setTypeTextDelay; explícito gana; 0=fast; max 500ms))/hotkey (omit hold/holdMs/holdDelay/pressMs/duration/durationMs → Settings live default envInfo.desktopHotkeyHoldMs (factory envInfo.desktopHotkeyHoldMsDefault=0 tap; MCP+IPC sync via desktop:setHotkeyHold; explícito gana; 0=tap; max 5000ms hold key-down→up); omit times/repeat/presses/hotkeyTimes/taps → Settings live default envInfo.desktopHotkeyTimes (factory envInfo.desktopHotkeyTimesDefault=1; MCP+IPC sync via desktop:setHotkeyTimes; explícito gana; 1-10 multi-tap); omit gap/gapMs/timesGap/timesGapMs/interPressGap/pressGap/tapGap → Settings live default envInfo.desktopHotkeyTimesGapMs (factory envInfo.desktopHotkeyTimesGapMsDefault=50ms; MCP+IPC sync via desktop:setHotkeyTimesGap; explícito gana; 0=back-to-back; max 2000ms); chord sequences: keys array / \"^a → ^c\" / sequence|chords of {keys}|{text}; chord-then-type via text/thenType/typeAfter + optional thenEnter; stepGap/sequenceGap/between/betweenMs 0-2000 between steps factory 50; max 12 steps) en Windows/macOS/Linux(xdotool X11/XWayland; wtype/ydotool en Wayland; ydotool también moveMouse/click/scroll/drag); coords usan escritorio virtual multi-monitor (pueden ser negativas; clamp a envInfo.screenBounds o workArea (clampRegion:\"workArea\" / useWorkArea:true excluye taskbar/dock; Settings Active displays live default = envInfo.desktopMouseClampRegion (factory envInfo.desktopMouseClampRegionDefault; MCP+IPC sync via desktop:setMouseClampRegion; omit → preferencia; explícito gana); envInfo.screenWorkArea); screenClamp reject|off (Settings Active displays live default = envInfo.desktopMouseScreenClamp (factory envInfo.desktopMouseScreenClampDefault; MCP+IPC sync via desktop:setMouseScreenClamp; omit → preferencia; explícito gana); screenClamp:\"reject\" → OUT_OF_SCREEN; screenClamp:false/off disables); opcional displayId|displayIndex|display:\"primary\"|displayName|display:\"internal\"|\"external\"|\"rot90\"|internal:true|external:true|rotation:90 → coords relativas al monitor + offset de origen (nombre case-insensitive; con workArea el origen es workArea; Settings Active displays live default = envInfo.desktopMouseDisplayTarget (factory envInfo.desktopMouseDisplayTargetDefault; none=virtual; primary|index:N|id/name|internal|external|rotN; MCP+IPC sync via desktop:setMouseDisplayTarget; omit → preferencia; explícito gana); envInfo.screenBounds.displays incluye label/scaleFactor/rotation/internal/workArea; chips en Settings muestran internal/external + rot≠0); coordSpace:absolute para no offset); clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx Windows UIA + macOS AX; menuAx nested path via ExpandCollapse/AX; macOS requiere Accessibility; Linux mouse: xdotool+DISPLAY o ydotool+ydotoold; teclado Wayland: wtype/ydotool)", server: "oracle-builtin" },
+  { name: "desktop_action", description: "Control de escritorio (Full Access; openPath/openUrl/wait + restartYdotoold(confirm:true, optional timeoutMs/socketWaitMs 0-15000 + intervalMs/pollIntervalMs 50-2000 + maxAttempts/socketWaitMaxAttempts 0-40 (0=auto); omit → Settings live defaults envInfo.ydotoolSocketWaitMs/IntervalMs/MaxAttempts synced via desktop:setYdotoolSocketWait; explícito gana) + enableYdotoold(confirm:true, inactive/not-enabled, optional timeoutMs/socketWaitMs + intervalMs + maxAttempts; same Settings defaults) Linux systemd --user + moveMouse/click/doubleClick/rightClick/middleClick/backClick/forwardClick/touchClick/penClick (button left|right|middle|back|forward + clicks 1-3; aliases x1/x2/4/5; touch/pen→left, eraser/barrel→right; omit button → Settings live default envInfo.desktopMouseButton (factory envInfo.desktopMouseButtonDefault; MCP+IPC sync via desktop:setMouseButton; explícito + rightClick/middleClick/backClick/forwardClick/touchClick/penClick ganan); omit clicks/count/repeat/clickCount → Settings live default envInfo.desktopMouseClickCount (factory envInfo.desktopMouseClickCountDefault; MCP+IPC sync via desktop:setMouseClickCount; explícito + doubleClick ganan) /scroll (dy/dx or direction up|down|left|right + amount; optional x,y; omit amount/notches/ticks/count and dy/dx/delta* → Settings live default envInfo.desktopMouseScrollAmount (factory envInfo.desktopMouseScrollAmountDefault; MCP+IPC sync via desktop:setMouseScrollAmount; explícito gana; direction-only still uses Settings amount) /drag|dragTo (from x,y + toX,toY or dx,dy; button omit → same Settings default; omit steps/stepCount/segments → Settings live default envInfo.desktopMouseDragSteps (factory envInfo.desktopMouseDragStepsDefault; MCP+IPC sync via desktop:setMouseDragSteps; explícito gana; steps 1-40)) /typeText (omit delay/keyDelay/delayMs/typeDelay/perKeyDelay → Settings live default envInfo.desktopTypeTextDelay (factory envInfo.desktopTypeTextDelayDefault=12ms; MCP+IPC sync via desktop:setTypeTextDelay; explícito gana; 0=fast; max 500ms))/hotkey (omit hold/holdMs/holdDelay/pressMs/duration/durationMs → Settings live default envInfo.desktopHotkeyHoldMs (factory envInfo.desktopHotkeyHoldMsDefault=0 tap; MCP+IPC sync via desktop:setHotkeyHold; explícito gana; 0=tap; max 5000ms hold key-down→up); omit times/repeat/presses/hotkeyTimes/taps → Settings live default envInfo.desktopHotkeyTimes (factory envInfo.desktopHotkeyTimesDefault=1; MCP+IPC sync via desktop:setHotkeyTimes; explícito gana; 1-10 multi-tap); omit gap/gapMs/timesGap/timesGapMs/interPressGap/pressGap/tapGap → Settings live default envInfo.desktopHotkeyTimesGapMs (factory envInfo.desktopHotkeyTimesGapMsDefault=50ms; MCP+IPC sync via desktop:setHotkeyTimesGap; explícito gana; 0=back-to-back; max 2000ms); chord sequences: keys array / \"^a → ^c\" / sequence|chords of {keys}|{text}; chord-then-type via text/thenType/typeAfter + optional thenEnter; omit stepGap/sequenceGap/between/betweenMs/stepGapMs → Settings live default envInfo.desktopHotkeySequenceStepGapMs (factory envInfo.desktopHotkeySequenceStepGapMsDefault=50ms; MCP+IPC sync via desktop:setHotkeySequenceStepGap; explícito gana; 0=back-to-back; max 2000ms between steps); max 12 steps) en Windows/macOS/Linux(xdotool X11/XWayland; wtype/ydotool en Wayland; ydotool también moveMouse/click/scroll/drag); coords usan escritorio virtual multi-monitor (pueden ser negativas; clamp a envInfo.screenBounds o workArea (clampRegion:\"workArea\" / useWorkArea:true excluye taskbar/dock; Settings Active displays live default = envInfo.desktopMouseClampRegion (factory envInfo.desktopMouseClampRegionDefault; MCP+IPC sync via desktop:setMouseClampRegion; omit → preferencia; explícito gana); envInfo.screenWorkArea); screenClamp reject|off (Settings Active displays live default = envInfo.desktopMouseScreenClamp (factory envInfo.desktopMouseScreenClampDefault; MCP+IPC sync via desktop:setMouseScreenClamp; omit → preferencia; explícito gana); screenClamp:\"reject\" → OUT_OF_SCREEN; screenClamp:false/off disables); opcional displayId|displayIndex|display:\"primary\"|displayName|display:\"internal\"|\"external\"|\"rot90\"|internal:true|external:true|rotation:90 → coords relativas al monitor + offset de origen (nombre case-insensitive; con workArea el origen es workArea; Settings Active displays live default = envInfo.desktopMouseDisplayTarget (factory envInfo.desktopMouseDisplayTargetDefault; none=virtual; primary|index:N|id/name|internal|external|rotN; MCP+IPC sync via desktop:setMouseDisplayTarget; omit → preferencia; explícito gana); envInfo.screenBounds.displays incluye label/scaleFactor/rotation/internal/workArea; chips en Settings muestran internal/external + rot≠0); coordSpace:absolute para no offset); clickAx/listAx/focusAx/setValueAx/toggleAx/selectAx/menuAx Windows UIA + macOS AX; menuAx nested path via ExpandCollapse/AX; macOS requiere Accessibility; Linux mouse: xdotool+DISPLAY o ydotool+ydotoold; teclado Wayland: wtype/ydotool)", server: "oracle-builtin" },
   { name: "open_preview", description: "Servir carpeta estatica y abrir navegador", server: "oracle-builtin" },
   { name: "http_request", description: "HTTP GET/POST generico con timeout + cancel (Stop)", server: "oracle-builtin" },
   { name: "download_file", description: "Descargar URL al workspace (Full Access)", server: "oracle-builtin" },
@@ -4218,7 +4239,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.105",
+          version: "2.9.106",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -4600,7 +4621,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.105",
+      version: "2.9.106",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,
@@ -5066,6 +5087,13 @@ ipcMain.handle("system:envInfo", async () => {
     /** Live Settings preference synced via desktop:setHotkeyTimesGap (MCP + IPC share this). */
     desktopHotkeyTimesGapMs: normalizeDesktopHotkeyTimesGapPreference(
       desktopHotkeyTimesGapPreference
+    ),
+    desktopHotkeySequenceStepGapMsDefault: normalizeDesktopHotkeySequenceStepGapPreference(
+      DESKTOP_HOTKEY_SEQUENCE_STEP_GAP_MS_DEFAULT
+    ),
+    /** Live Settings preference synced via desktop:setHotkeySequenceStepGap (MCP + IPC share this). */
+    desktopHotkeySequenceStepGapMs: normalizeDesktopHotkeySequenceStepGapPreference(
+      desktopHotkeySequenceStepGapPreference
     ),
     displayServer: display.sessionType,
     wayland: !!display.wayland,
