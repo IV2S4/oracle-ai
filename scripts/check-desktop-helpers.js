@@ -62,6 +62,8 @@ const {
   YDOTOOLD_SYSTEMD_UNIT_CANDIDATES,
   listYdotoolSocketCandidates,
   parseSystemctlShowOutput,
+  sanitizeSystemdJournalSnippet,
+  summarizeSystemdUnitLastExit,
   summarizeYdotooldSystemdUnit,
   summarizeYdotoolStack,
   formatYdotoolStackNote,
@@ -792,9 +794,11 @@ check("parseSystemctlShowOutput + summarizeYdotooldSystemdUnit", () => {
   assert.ok(YDOTOOLD_SYSTEMD_UNIT_CANDIDATES.includes("ydotoold.service"));
   const parsed = parseSystemctlShowOutput(
     "Id=ydotoold.service\nLoadState=loaded\nActiveState=active\nSubState=running\nUnitFileState=enabled\n"
+      + "Result=success\nExecMainCode=exited\nExecMainStatus=0\nNRestarts=0\nExecMainExitTimestamp=n/a\n"
   );
   assert.strictEqual(parsed.Id, "ydotoold.service");
   assert.strictEqual(parsed.ActiveState, "active");
+  assert.strictEqual(parsed.Result, "success");
   const active = summarizeYdotooldSystemdUnit({
     systemctl: true,
     busOk: true,
@@ -802,10 +806,14 @@ check("parseSystemctlShowOutput + summarizeYdotooldSystemdUnit", () => {
     loadState: parsed.LoadState,
     activeState: parsed.ActiveState,
     subState: parsed.SubState,
-    unitFileState: parsed.UnitFileState
+    unitFileState: parsed.UnitFileState,
+    result: parsed.Result,
+    execMainCode: parsed.ExecMainCode,
+    execMainStatus: parsed.ExecMainStatus
   });
   assert.strictEqual(active.ok, true);
   assert.strictEqual(active.active, true);
+  assert.strictEqual(active.failed, false);
   assert.strictEqual(active.enabled, true);
   assert.match(active.label, /systemd: running/);
   const inactive = summarizeYdotooldSystemdUnit({
@@ -838,6 +846,113 @@ check("parseSystemctlShowOutput + summarizeYdotooldSystemdUnit", () => {
   });
   assert.strictEqual(notFound.notFound, true);
   assert.match(notFound.summary, /not installed/i);
+});
+
+check("sanitizeSystemdJournalSnippet + summarizeSystemdUnitLastExit + failed unit", () => {
+  const snip = sanitizeSystemdJournalSnippet(
+    "line1\n\n  ydotoold: cannot open /dev/uinput  \nfailed to bind socket\nextra\nmore\n",
+    { maxLines: 2, maxChars: 80 }
+  );
+  assert.deepStrictEqual(snip.lines, ["extra", "more"]);
+  assert.match(snip.text, /extra · more/);
+  const last = summarizeSystemdUnitLastExit({
+    result: "exit-code",
+    execMainCode: "exited",
+    execMainStatus: 1,
+    nRestarts: 3,
+    execMainExitTimestamp: "Fri 2026-08-08 03:55:01 UTC",
+    activeState: "failed"
+  });
+  assert.strictEqual(last.failed, true);
+  assert.match(last.summary, /Result=exit-code/);
+  assert.match(last.summary, /status=1/);
+  assert.match(last.summary, /NRestarts=3/);
+  const epoch = summarizeSystemdUnitLastExit({
+    result: "success",
+    execMainExitTimestamp: "n/a",
+    activeState: "active"
+  });
+  assert.strictEqual(epoch.failed, false);
+  assert.strictEqual(epoch.execMainExitTimestamp, "");
+  const failed = summarizeYdotooldSystemdUnit({
+    systemctl: true,
+    busOk: true,
+    unit: "ydotoold.service",
+    loadState: "loaded",
+    activeState: "failed",
+    subState: "failed",
+    unitFileState: "enabled",
+    result: "exit-code",
+    execMainCode: "exited",
+    execMainStatus: 1,
+    nRestarts: 2,
+    execMainExitTimestamp: "Fri 2026-08-08 03:55:01 UTC",
+    journal: "cannot open /dev/uinput\nsocket bind failed\n"
+  });
+  assert.strictEqual(failed.failed, true);
+  assert.strictEqual(failed.ok, false);
+  assert.match(failed.label, /failed/i);
+  assert.match(failed.summary, /Result=exit-code/);
+  assert.match(failed.summary, /journal:/i);
+  assert.match(failed.journalText, /uinput|socket/i);
+  assert.match(failed.hint, /journalctl --user -u ydotoold/);
+  assert.match(failed.hint, /systemctl --user restart ydotoold/);
+});
+
+check("summarizeYdotoolStack surfaces systemd-failed + journal", () => {
+  const s = summarizeYdotoolStack({
+    linux: true,
+    ydotool: true,
+    ydotoold: true,
+    socket: false,
+    uinputDevice: true,
+    uinputAccessible: false,
+    inInputGroup: true,
+    systemd: summarizeYdotooldSystemdUnit({
+      systemctl: true,
+      busOk: true,
+      unit: "ydotoold.service",
+      loadState: "loaded",
+      activeState: "failed",
+      subState: "failed",
+      unitFileState: "enabled",
+      result: "exit-code",
+      execMainCode: "exited",
+      execMainStatus: 1,
+      journal: "Permission denied on /dev/uinput"
+    })
+  });
+  assert.strictEqual(s.ready, "partial");
+  assert.ok(s.missing.includes("systemd-failed"));
+  assert.ok(s.missing.includes("socket"));
+  assert.strictEqual(s.systemd.failed, true);
+  assert.match(s.summary, /Result=exit-code|status=1/);
+  assert.match(formatYdotoolStackNote(s), /journalctl|Permission denied|restart/i);
+  const liveSocketFailedUnit = summarizeYdotoolStack({
+    linux: true,
+    ydotool: true,
+    ydotoold: true,
+    socket: true,
+    socketPath: "/tmp/.ydotool_socket",
+    uinputDevice: true,
+    uinputAccessible: true,
+    inInputGroup: true,
+    systemdResult: "signal",
+    systemdSystemctl: true,
+    systemdBusOk: true,
+    systemdUnit: "ydotoold.service",
+    systemdLoadState: "loaded",
+    systemdActiveState: "failed",
+    systemdSubState: "failed",
+    systemdUnitFileState: "enabled",
+    systemdExecMainCode: "killed",
+    systemdExecMainStatus: 9,
+    systemdJournal: "ydotoold killed by SIGKILL"
+  });
+  assert.strictEqual(liveSocketFailedUnit.ready, "ok");
+  assert.strictEqual(liveSocketFailedUnit.systemd.failed, true);
+  assert.match(liveSocketFailedUnit.summary, /systemd unit failed/);
+  assert.match(liveSocketFailedUnit.hint, /journal|restart|SIGKILL/i);
 });
 
 check("summarizeYdotoolStack ready when client + socket", () => {
@@ -931,6 +1046,7 @@ check("summarizeYdotoolStack missing everything", () => {
 check("linuxDesktopUiHint mentions ydotoolStack and systemd", () => {
   assert.match(linuxDesktopUiHint(), /ydotoolStack/i);
   assert.match(linuxDesktopUiHint(), /systemd/i);
+  assert.match(linuxDesktopUiHint(), /last-exit|journalctl/i);
 });
 
 check("macosAccessibilityHint describes live mouse/keyboard automation", () => {

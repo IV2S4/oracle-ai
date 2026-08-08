@@ -1463,7 +1463,40 @@ function probeLinuxInputGroupMembership() {
 }
 
 /**
+ * Fetch recent journalctl --user lines for a ydotoold unit (failed-unit diagnostics).
+ * Returns raw text; sanitize/shape in summarizeYdotooldSystemdUnit.
+ */
+async function probeYdotooldSystemdJournal(unit) {
+  const unitName = String(unit || "").trim();
+  if (!unitName) return "";
+  const journalctlPath = await whichBinary("journalctl");
+  if (!journalctlPath) return "";
+  return new Promise((resolve) => {
+    execFile(
+      journalctlPath,
+      [
+        "--user",
+        "-u", unitName,
+        "-n", "12",
+        "--no-pager",
+        "-o", "cat",
+        "--no-hostname"
+      ],
+      { timeout: 4000, windowsHide: true, env: process.env },
+      (err, stdout) => {
+        if (err && !stdout) {
+          resolve("");
+          return;
+        }
+        resolve(String(stdout || ""));
+      }
+    );
+  });
+}
+
+/**
  * Probe systemd --user unit status for ydotoold (ydotoold.service / ydotool.service).
+ * When the unit is failed (or Result≠success), also pulls last-exit fields + journal snippet.
  * Pure status shaping lives in summarizeYdotooldSystemdUnit.
  */
 async function probeYdotooldSystemdUnit() {
@@ -1483,7 +1516,13 @@ async function probeYdotooldSystemdUnit() {
         "-p", "LoadState",
         "-p", "ActiveState",
         "-p", "SubState",
-        "-p", "UnitFileState"
+        "-p", "UnitFileState",
+        "-p", "Result",
+        "-p", "ExecMainCode",
+        "-p", "ExecMainStatus",
+        "-p", "NRestarts",
+        "-p", "ExecMainExitTimestamp",
+        "-p", "ExecMainStartTimestamp"
       ],
       { timeout: 4000, windowsHide: true, env: process.env },
       (err, stdout, stderr) => {
@@ -1520,6 +1559,14 @@ async function probeYdotooldSystemdUnit() {
       sawNotFound = true;
       continue;
     }
+    const active = String(parsed.ActiveState || "").toLowerCase();
+    const result = String(parsed.Result || "").toLowerCase();
+    const wantsJournal =
+      active === "failed"
+      || (result && result !== "success" && result !== "null" && result !== "-" && result !== "n/a");
+    const journal = wantsJournal
+      ? await probeYdotooldSystemdJournal(parsed.Id || unit)
+      : "";
     return summarizeYdotooldSystemdUnit({
       systemctl: true,
       busOk: true,
@@ -1527,7 +1574,13 @@ async function probeYdotooldSystemdUnit() {
       loadState: parsed.LoadState,
       activeState: parsed.ActiveState,
       subState: parsed.SubState,
-      unitFileState: parsed.UnitFileState
+      unitFileState: parsed.UnitFileState,
+      result: parsed.Result,
+      execMainCode: parsed.ExecMainCode,
+      execMainStatus: parsed.ExecMainStatus,
+      nRestarts: parsed.NRestarts,
+      execMainExitTimestamp: parsed.ExecMainExitTimestamp,
+      journal
     });
   }
 
@@ -2952,7 +3005,7 @@ async function ensureMcpBridge(forceRestart) {
         send(200, {
           ok: true,
           oracle: true,
-          version: "2.9.71",
+          version: "2.9.72",
           workspace: workspaceRoot || "",
           fullAccess,
           bridgePort: MCP_BRIDGE_PORT,
@@ -3302,7 +3355,7 @@ async function executeBuiltinMcpTool(tool, args) {
       git,
       workspace: workspaceRoot || "",
       fullAccess: !!fullAccess,
-      version: "2.9.71",
+      version: "2.9.72",
       displayServer: display.sessionType,
       wayland: !!display.wayland,
       x11: !!display.x11,
