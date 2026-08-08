@@ -172,6 +172,8 @@ const {
   DESKTOP_HOTKEY_TIMES_MAX,
   DESKTOP_HOTKEY_TIMES_DEFAULT,
   DESKTOP_HOTKEY_TIMES_GAP_MS,
+  DESKTOP_HOTKEY_TIMES_GAP_MS_DEFAULT,
+  DESKTOP_HOTKEY_TIMES_GAP_MS_MAX,
   hasExplicitDesktopHotkeyTimes,
   normalizeDesktopHotkeyTimes,
   normalizeDesktopHotkeyTimesPreference,
@@ -179,6 +181,13 @@ const {
   resolveDesktopHotkeyTimes,
   applyDesktopHotkeyTimesDefault,
   summarizeDesktopHotkeyTimesPreference,
+  hasExplicitDesktopHotkeyTimesGap,
+  normalizeDesktopHotkeyTimesGapMs,
+  normalizeDesktopHotkeyTimesGapPreference,
+  formatDesktopHotkeyTimesGapLabel,
+  resolveDesktopHotkeyTimesGapMs,
+  applyDesktopHotkeyTimesGapDefault,
+  summarizeDesktopHotkeyTimesGapPreference,
   expandShellCommandTimes,
   expandPowerShellCommandTimes,
   resolveMacosHotkeyKeyCode,
@@ -2000,6 +2009,70 @@ check("persisted Settings hotkey times / multi-tap helpers", () => {
   assert.match(yd2.command, /sleep 0\.05/);
   const routed = buildLinuxDesktopKeyboardCommand("hotkey", { keys: "^z", times: 3 }, "xdotool");
   assert.strictEqual(routed.times, 3);
+});
+
+check("persisted Settings hotkey multi-tap gap helpers", () => {
+  assert.strictEqual(DESKTOP_HOTKEY_TIMES_GAP_MS_DEFAULT, 50);
+  assert.strictEqual(DESKTOP_HOTKEY_TIMES_GAP_MS_MAX, 2000);
+  assert.strictEqual(DESKTOP_HOTKEY_TIMES_GAP_MS, DESKTOP_HOTKEY_TIMES_GAP_MS_DEFAULT);
+  assert.strictEqual(normalizeDesktopHotkeyTimesGapPreference(undefined), 50);
+  assert.strictEqual(normalizeDesktopHotkeyTimesGapPreference(""), 50);
+  assert.strictEqual(normalizeDesktopHotkeyTimesGapPreference(0), 0);
+  assert.strictEqual(normalizeDesktopHotkeyTimesGapPreference(100), 100);
+  assert.strictEqual(normalizeDesktopHotkeyTimesGapPreference("200"), 200);
+  assert.strictEqual(normalizeDesktopHotkeyTimesGapPreference(5000), DESKTOP_HOTKEY_TIMES_GAP_MS_MAX);
+  assert.strictEqual(normalizeDesktopHotkeyTimesGapPreference(-1), 50);
+  assert.strictEqual(normalizeDesktopHotkeyTimesGapPreference("banana"), 50);
+  assert.strictEqual(formatDesktopHotkeyTimesGapLabel(0), "0ms (back-to-back)");
+  assert.strictEqual(formatDesktopHotkeyTimesGapLabel(50), "50ms gap");
+  assert.strictEqual(hasExplicitDesktopHotkeyTimesGap({}), false);
+  assert.strictEqual(hasExplicitDesktopHotkeyTimesGap({ gap: 0 }), true);
+  assert.strictEqual(hasExplicitDesktopHotkeyTimesGap({ gapMs: 100 }), true);
+  assert.strictEqual(hasExplicitDesktopHotkeyTimesGap({ timesGap: 200 }), true);
+  assert.strictEqual(hasExplicitDesktopHotkeyTimesGap({ tapGap: 50 }), true);
+  assert.strictEqual(hasExplicitDesktopHotkeyTimesGap({ gap: "" }), false);
+  const applied = applyDesktopHotkeyTimesGapDefault({ action: "hotkey", keys: "^z" }, 100);
+  assert.strictEqual(applied.gap, 100);
+  const keep = applyDesktopHotkeyTimesGapDefault({ action: "hotkey", keys: "^z", gap: 0 }, 200);
+  assert.strictEqual(keep.gap, 0);
+  const clickLeft = applyDesktopHotkeyTimesGapDefault({ action: "click", x: 1, y: 2 }, 100);
+  assert.strictEqual(clickLeft.gap, undefined);
+  const viaArg = applyDesktopHotkeyTimesGapDefault({ keys: "^z" }, 200, "hotkey");
+  assert.strictEqual(viaArg.gap, 200);
+  const sum = summarizeDesktopHotkeyTimesGapPreference("100");
+  assert.strictEqual(sum.ok, true);
+  assert.strictEqual(sum.desktopHotkeyTimesGapMs, 100);
+  assert.strictEqual(sum.desktopHotkeyTimesGapMsDefault, 50);
+  assert.strictEqual(resolveDesktopHotkeyTimesGapMs({ gap: 0 }), 0);
+  assert.strictEqual(resolveDesktopHotkeyTimesGapMs({ gapMs: 200 }), 200);
+  assert.strictEqual(resolveDesktopHotkeyTimesGapMs({}), 50);
+  assert.match(expandShellCommandTimes("xdotool key a", 3, 100), /sleep 0\.1/);
+  assert.strictEqual(expandShellCommandTimes("xdotool key a", 2, 0), "xdotool key a && xdotool key a");
+  assert.match(expandPowerShellCommandTimes("SendWait('a')", 2, 200), /Start-Sleep -Milliseconds 200/);
+  const winGap = buildWindowsHotkeyPowerShell("^z", 0, 2, 100);
+  assert.strictEqual(winGap.gap, 100);
+  assert.match(winGap.command, /Start-Sleep -Milliseconds 100/);
+  const winZero = buildWindowsHotkeyPowerShell("^z", 0, 2, 0);
+  assert.strictEqual(winZero.gap, 0);
+  assert.doesNotMatch(winZero.command, /Start-Sleep -Milliseconds/);
+  const macGap = buildMacosHotkeyScript("^z", 0, 2, 100);
+  assert.strictEqual(macGap.gap, 100);
+  assert.match(macGap.script, /delay 0\.1/);
+  const macZero = buildMacosHotkeyScript("^z", 0, 2, 0);
+  assert.strictEqual(macZero.gap, 0);
+  assert.doesNotMatch(macZero.script, /delay /);
+  const xdGap = buildLinuxXdotoolHotkeyCommand("^z", "xdotool", 0, 2, 200);
+  assert.strictEqual(xdGap.gap, 200);
+  assert.match(xdGap.command, /sleep 0\.2/);
+  const wtGap = buildLinuxWtypeHotkeyCommand("^z", "wtype", 0, 2, 100);
+  assert.strictEqual(wtGap.gap, 100);
+  assert.match(wtGap.command, /sleep 0\.1/);
+  const ydGap = buildLinuxYdotoolHotkeyCommand("^z", "ydotool", 0, 2, 100);
+  assert.strictEqual(ydGap.gap, 100);
+  assert.match(ydGap.command, /sleep 0\.1/);
+  const routedGap = buildLinuxDesktopKeyboardCommand("hotkey", { keys: "^z", times: 2, gap: 200 }, "xdotool");
+  assert.strictEqual(routedGap.gap, 200);
+  assert.match(routedGap.command, /sleep 0\.2/);
 });
 
 check("persisted Settings hotkey hold default helpers", () => {
